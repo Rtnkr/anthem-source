@@ -76,7 +76,7 @@ struct OutputCanvas: View {
         let verses = translation?.verses(for: ref) ?? []
         let multi = verses.count > 1
         let plain = verses.map { theme.showVerseNumbers && multi ? "\($0.number) \($0.text)" : $0.text }.joined(separator: " ")
-        var label = ref.label
+        var label = translation?.label(ref) ?? ref.label
         if theme.showTranslation, let id = translation?.id { label += " (\(id))" }
         return textGroup(verses: verses, plain: plain, showNumbers: theme.showVerseNumbers, reference: label)
     }

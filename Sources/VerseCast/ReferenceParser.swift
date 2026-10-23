@@ -51,6 +51,8 @@ enum ReferenceParser {
     /// Splits text into lowercase tokens (numbers like "8.28" become "8 colon 28", dashes become "to").
     /// "|" marks a sentence boundary so a command can be judged against its own sentence, not the whole text.
     static let boundary = "|"
+    /// Stands for the operator's main translation in a switch command ("…in English").
+    static let primaryTranslation = "@primary"
 
     private static func rawTokens(_ text: String) -> [String] {
         var t = text.lowercased()
@@ -166,7 +168,8 @@ enum ReferenceParser {
                 continue
             }
             // A translation named anywhere in the sentence ("…in NIV", "switch to ESV", "put that in an IV") switches to it.
-            if commands, let alias = aliases.first(where: { starts(t, $0.tokens, at: i) }) {
+            if commands, let alias = aliases.first(where: { starts(t, $0.tokens, at: i) }),
+               !languageSwitches.contains(alias.id) || endsSentence(t, after: i + alias.tokens.count) {
                 found.append(Found(kind: .command(.switchTranslation(alias.id)), start: i, end: i + alias.tokens.count))
                 i += alias.tokens.count
                 continue
@@ -268,6 +271,17 @@ enum ReferenceParser {
         return nil
     }
 
+    /// Switches named by language ("in Telugu", "in English") — words a bilingual preacher also uses in passing
+    /// ("in Telugu we say…"), so they only count at the end of a sentence.
+    private static let languageSwitches: Set<String> = ["TELUGU", "TEL ERV", primaryTranslation]
+    private static let trailingFillers: Set<String> = ["please", "now", "also", "too", "here", "for", "us", "me", "everyone", "bible", "version"]
+
+    private static func endsSentence(_ t: [String], after i: Int) -> Bool {
+        var j = i
+        while j < t.count, trailingFillers.contains(t[j]) || fillers.contains(t[j]) { j += 1 }
+        return j < t.count && t[j] == boundary
+    }
+
     private static func starts(_ t: [String], _ phrase: [String], at i: Int) -> Bool {
         !phrase.isEmpty && i + phrase.count <= t.count && Array(t[i..<(i + phrase.count)]) == phrase
     }
@@ -334,16 +348,25 @@ enum ReferenceParser {
             "NKJV": ["new king james version", "new king james", "nkjb", "nkjd", "nkjy", "nkj"],
             "NIV": ["new international version", "new international", "an iv", "in iv", "a niv"],
             "NIRV": ["new international readers version", "niv readers", "nerv"],
-            "ESV": ["english standard version", "english standard", "es v"],
+            "ESV": ["english standard version", "english standard", "in english standard", "es v"],
             "NASB": ["new american standard bible", "new american standard", "nasp", "nas b"],
             "NLT": ["new living translation", "new living", "nld", "nlb", "nlte"],
             "AMP": ["amplified bible", "amplified"],
             "MSG": ["the message bible", "the message translation"],
+            // "Telugu" alone is an everyday word in a bilingual sermon, so it only counts as a request:
+            // "put this in Telugu", "Telugu version", "Telugu lo".
+            "TELUGU": ["in telugu", "to telugu", "into telugu", "telugu version", "telugu bible", "telugu translation",
+                       "telugu lo", "telugu low", "in telegu", "telegu version", "in tellugu", "in the telugu"],
+            "TEL ERV": ["easy telugu", "simple telugu", "telugu easy to read", "telugu erv", "telugu e r v"],
         ]
         var out: [(tokens: [String], id: String)] = []
         for tr in translations {
-            out.append(([tr.id.lowercased()], tr.id))
+            if !tr.id.contains(" "), tr.id != "TELUGU" { out.append(([tr.id.lowercased()], tr.id)) }
             for n in names[tr.id] ?? [] { out.append((n.split(separator: " ").map(String.init), tr.id)) }
+        }
+        // "…in English" goes back to the main translation.
+        for n in ["in english", "back to english", "english version", "english bible", "into english"] {
+            out.append((n.split(separator: " ").map(String.init), primaryTranslation))
         }
         return out.sorted { $0.tokens.count > $1.tokens.count }
     }

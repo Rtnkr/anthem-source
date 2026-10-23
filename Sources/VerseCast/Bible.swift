@@ -1,4 +1,5 @@
 import Foundation
+import SQLite3
 
 struct VerseRef: Hashable, Codable {
     var book: Int
@@ -30,6 +31,14 @@ struct Translation: Identifiable {
     let name: String        // full name from the file
     let verses: [Int: [Int: [Int: String]]]   // book -> chapter -> verse -> text
     let flat: [VerseEntry]
+    var bookNames: [Int: String] = [:]         // the translation's own book names (e.g. Telugu), when it has them
+
+    /// "John 3:16", or "యోహాను సువార్త 3:16" for a translation that names its books.
+    func label(_ ref: VerseRef) -> String {
+        guard let name = bookNames[ref.book] else { return ref.label }
+        let base = "\(name) \(ref.chapter):\(ref.start)"
+        return ref.end > ref.start ? "\(base)-\(ref.end)" : base
+    }
 
     func hasChapter(_ book: Int, _ chapter: Int) -> Bool {
         verses[book]?[chapter] != nil
@@ -98,21 +107,27 @@ struct Translation: Identifiable {
 private final class BibleXMLParser: NSObject, XMLParserDelegate {
     var name = ""
     var verses: [Int: [Int: [Int: String]]] = [:]
+    var bookNames: [Int: String] = [:]
     private var book = 0, chapter = 0, verse = 0, bookCount = 0
     private var buffer = ""
     private var inVerse = false
+    private var skipDepth = 0                  // inside a footnote/style run whose text isn't part of the verse
 
     private static let bookTags: Set<String> = ["BIBLEBOOK", "book", "b"]
     private static let chapterTags: Set<String> = ["CHAPTER", "chapter", "c"]
     private static let verseTags: Set<String> = ["VERS", "verse", "v"]
+    private static let skipTags: Set<String> = ["NOTE", "STYLE", "note"]
 
     func parser(_ parser: XMLParser, didStartElement el: String, namespaceURI: String?,
                 qualifiedName: String?, attributes a: [String: String]) {
+        if Self.skipTags.contains(el) { skipDepth += 1; return }
         if el == "XMLBIBLE" { name = a["biblename"] ?? name }
         else if el == "bible" { name = a["translation"] ?? name }
         else if Self.bookTags.contains(el) {
             bookCount += 1
             book = Int(a["bnumber"] ?? a["number"] ?? "") ?? bookCount
+            // English files name books in English; only keep names in another script (Telugu etc.).
+            if let n = a["bname"], n.unicodeScalars.contains(where: { $0.value > 0x24F }) { bookNames[book] = n }
         } else if Self.chapterTags.contains(el) {
             chapter = Int(a["cnumber"] ?? a["number"] ?? a["n"] ?? "") ?? 0
         } else if Self.verseTags.contains(el) {
@@ -123,13 +138,14 @@ private final class BibleXMLParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, foundCharacters string: String) {
-        if inVerse { buffer += string }
+        if inVerse, skipDepth == 0 { buffer += string }
     }
 
     func parser(_ parser: XMLParser, didEndElement el: String, namespaceURI: String?, qualifiedName: String?) {
+        if Self.skipTags.contains(el) { skipDepth = max(0, skipDepth - 1); return }
         guard Self.verseTags.contains(el), inVerse else { return }
         inVerse = false
-        var text = buffer.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        var text = BibleLoader.clean(buffer)
         // Some files run a psalm superscription into the verse ("DAVID.The LORD…").
         text = text.replacingOccurrences(of: #"([A-Z]{2}\.)([A-Z][a-z])"#, with: "$1 $2", options: .regularExpression)
         if book > 0, chapter > 0, verse > 0, !text.isEmpty {
@@ -142,36 +158,88 @@ enum BibleLoader {
     private static let shortNames: [String: String] = [
         "amp_2001": "AMP",
         "the holy bible, new international version®": "NIV",
+        "telov": "TELUGU",
+        "erv-te": "TEL ERV",
     ]
 
+    /// Collapses whitespace and drops the "౹" verse-end mark some Telugu files carry.
+    static func clean(_ raw: String) -> String {
+        raw.replacingOccurrences(of: "౹", with: " ").split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     static func load(_ url: URL) -> Translation? {
+        let stem = url.deletingPathExtension().lastPathComponent
+        let id = shortNames[stem.lowercased()] ?? stem.uppercased()
+        if ["sqlite3", "sqlite"].contains(url.pathExtension.lowercased()) { return loadMyBible(url, id: id) }
+
         guard let parser = XMLParser(contentsOf: url) else { return nil }
         let delegate = BibleXMLParser()
         parser.delegate = delegate
         guard parser.parse(), !delegate.verses.isEmpty else { return nil }
+        var tr = make(id: id, name: delegate.name, verses: delegate.verses)
+        tr.bookNames = delegate.bookNames
+        return tr
+    }
 
-        let stem = url.deletingPathExtension().lastPathComponent
-        let id = shortNames[stem.lowercased()] ?? stem.uppercased()
-
+    private static func make(id: String, name: String, verses: [Int: [Int: [Int: String]]]) -> Translation {
         var flat: [VerseEntry] = []
-        for book in delegate.verses.keys.sorted() {
-            for chapter in delegate.verses[book]!.keys.sorted() {
-                let verses = delegate.verses[book]![chapter]!
-                for v in verses.keys.sorted() {
-                    let text = verses[v]!
+        for book in verses.keys.sorted() {
+            for chapter in verses[book]!.keys.sorted() {
+                let chapterVerses = verses[book]![chapter]!
+                for v in chapterVerses.keys.sorted() {
+                    let text = chapterVerses[v]!
                     flat.append(VerseEntry(ref: VerseRef(book: book, chapter: chapter, start: v),
                                            text: text, lower: text.lowercased()))
                 }
             }
         }
-        return Translation(id: id, name: delegate.name.isEmpty ? id : delegate.name,
-                           verses: delegate.verses, flat: flat)
+        return Translation(id: id, name: name.isEmpty ? id : name, verses: verses, flat: flat)
+    }
+
+    /// MyBible (.SQLite3) modules: `verses(book_number, chapter, verse, text)`, books numbered 10, 20, … in canon order.
+    private static func loadMyBible(_ url: URL, id: String) -> Translation? {
+        var db: OpaquePointer?
+        guard sqlite3_open_v2(url.path, &db, SQLITE_OPEN_READONLY, nil) == SQLITE_OK else { sqlite3_close(db); return nil }
+        defer { sqlite3_close(db) }
+        func rows(_ sql: String, _ each: (OpaquePointer) -> Void) {
+            var stmt: OpaquePointer?
+            guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK, let stmt else { return }
+            defer { sqlite3_finalize(stmt) }
+            while sqlite3_step(stmt) == SQLITE_ROW { each(stmt) }
+        }
+        func text(_ stmt: OpaquePointer, _ col: Int32) -> String {
+            sqlite3_column_text(stmt, col).map { String(cString: $0) } ?? ""
+        }
+        var name = ""
+        rows("SELECT value FROM info WHERE name = 'description'") { name = text($0, 0) }
+        var bookIndex: [Int: Int] = [:], bookNames: [Int: String] = [:]
+        rows("SELECT book_number, long_name FROM books ORDER BY book_number") { stmt in
+            let n = bookIndex.count + 1
+            bookIndex[Int(sqlite3_column_int(stmt, 0))] = n
+            let long = text(stmt, 1)
+            if long.unicodeScalars.contains(where: { $0.value > 0x24F }) { bookNames[n] = long }
+        }
+        var verses: [Int: [Int: [Int: String]]] = [:]
+        rows("SELECT book_number, chapter, verse, text FROM verses") { stmt in
+            guard let book = bookIndex[Int(sqlite3_column_int(stmt, 0))] else { return }
+            // Drop editorial notes ("<n>[This verse may not be…]</n>") and any other markup.
+            let raw = text(stmt, 3)
+                .replacingOccurrences(of: #"<(n|f|S)>.*?</\1>"#, with: "", options: .regularExpression)
+                .replacingOccurrences(of: #"<[^>]+>"#, with: "", options: .regularExpression)
+            let clean = clean(raw)
+            guard !clean.isEmpty else { return }
+            verses[book, default: [:]][Int(sqlite3_column_int(stmt, 1)), default: [:]][Int(sqlite3_column_int(stmt, 2))] = clean
+        }
+        guard !verses.isEmpty else { return nil }
+        var tr = make(id: id, name: name, verses: verses)
+        tr.bookNames = bookNames
+        return tr
     }
 
     static func loadAll(in folder: URL) -> [Translation] {
         let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? []
         return files
-            .filter { $0.pathExtension.lowercased() == "xml" }
+            .filter { ["xml", "sqlite3", "sqlite"].contains($0.pathExtension.lowercased()) }
             .compactMap(load)
             .sorted { $0.id < $1.id }
     }

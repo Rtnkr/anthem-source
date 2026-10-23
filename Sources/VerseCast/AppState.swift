@@ -416,7 +416,8 @@ final class AppState: ObservableObject {
 
     func run(_ command: Command) {
         switch command {
-        case .switchTranslation(let id):
+        case .switchTranslation(var id):
+            if id == ReferenceParser.primaryTranslation { id = settings.primaryTranslation }
             guard translations.contains(where: { $0.id == id }), selectedID != id else { return }
             selectedID = id
             addDetection(Detection(kind: .command, title: "Switched to \(id)", subtitle: "Voice command"))
