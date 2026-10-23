@@ -47,6 +47,7 @@ final class AppState: ObservableObject {
     @Published var slideSuggestion: Int?
 
     // Semantic search
+    @Published var quotes: QuoteMatcher?
     @Published var index: SemanticIndex?
     @Published var indexProgress = 0.0
     @Published var indexBuilding = false
@@ -156,6 +157,7 @@ final class AppState: ObservableObject {
                 if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first { self.selectedID = first.id }
                 self.loading = false
                 self.buildIndex()
+                self.buildQuotes()
                 if self.preview == nil { self.goTo(VerseRef(book: 1, chapter: 1, start: 1)) }
             }
         }
@@ -168,6 +170,16 @@ final class AppState: ObservableObject {
         Task.detached(priority: .utility) {
             let built = SemanticIndex.build(from: base) { p in Task { @MainActor in self.indexProgress = p } }
             await MainActor.run { self.index = built; self.indexBuilding = false }
+        }
+    }
+
+    /// Word-for-word quote finder across every English translation (a few seconds, in the background).
+    func buildQuotes() {
+        let all = translations
+        quotes = nil
+        Task.detached(priority: .utility) {
+            let built = QuoteMatcher.build(from: all)
+            await MainActor.run { self.quotes = built }
         }
     }
 
@@ -390,8 +402,12 @@ final class AppState: ObservableObject {
 
     /// Quotes and paraphrases with no explicit reference.
     private func suggestByMeaning(from text: String) {
-        guard settings.meaningSuggestions, let index, index.isReady else { return }
+        guard settings.meaningSuggestions else { return }
         let words = text.split(separator: " ")
+        // Word-for-word quotes first: cheap, exact, and in whatever translation the preacher reads from.
+        if let quotes, let top = quotes.search(words.suffix(28).joined(separator: " "), context: verseContext).first,
+           top.score >= 0.45 { suggestQuote(top); return }
+        guard let index, index.isReady else { return }
         guard words.count >= 6, words.count - lastSuggestWords >= 4 || words.count < lastSuggestWords,
               Date().timeIntervalSince(lastSuggestAt) > 1.5 else { return }
         lastSuggestWords = words.count
@@ -411,6 +427,19 @@ final class AppState: ObservableObject {
                 }
             }
         }
+    }
+
+    private func suggestQuote(_ hit: QuoteMatcher.Hit) {
+        let ref = hit.ref
+        if case .verse(let l)? = live, l.book == ref.book, l.chapter == ref.chapter, ref.start >= l.start, ref.start <= l.end { return }
+        if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 20 { return }
+        lastRef = (ref, Date())
+        if !detections.prefix(6).contains(where: { $0.ref == ref }) {
+            addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Quoted", score: hit.score))
+            Log.write("quote: \(ref.label) matched=\(hit.matched) score=\(String(format: "%.2f", hit.score))")
+        }
+        // A long, clean match is unmistakable; shorter ones stay as a card for the operator.
+        if settings.autoQuotes, settings.verseMode == .auto, hit.score >= 0.6, hit.matched >= 6 { show(ref) }
     }
 
     private func detectWords(in text: String) {
