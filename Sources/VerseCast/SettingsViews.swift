@@ -8,7 +8,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var state: AppState
     let close: () -> Void
     @State private var page = ProcessInfo.processInfo.environment["VC_PAGE"] ?? "Scripture"
-    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Data", "externaldrive")]
+    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Linked Macs", "link"), ("Data", "externaldrive")]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -37,6 +37,7 @@ struct SettingsSheet: View {
                     case "Scripture": ScriptureSettings()
                     case "Audio": AudioSettings()
                     case "Language": LanguageSettings()
+                    case "Linked Macs": LinkSettings()
                     default: DataSettings()
                     }
                 }
@@ -217,6 +218,39 @@ struct LanguageSettings: View {
     }
 }
 
+struct LinkSettings: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Link with other Macs", detail: "VerseCast Macs on the same network show the same verse. Either Mac can drive; each keeps its own outputs and themes — e.g. one feeds the livestream, the other the projector and confidence screen.") {
+                Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("This Mac: \(state.link.name)").font(.system(size: 14, weight: .semibold))
+                if !state.settings.link {
+                    Text("Linking is off.").font(.system(size: 13)).foregroundStyle(UI.dim)
+                } else if state.link.peers.isEmpty {
+                    Text("Looking for other VerseCast Macs… Open VerseCast on the other Mac and make sure both are on the same Wi-Fi or network. If macOS asks to find devices on your local network, choose Allow.")
+                        .font(.system(size: 13)).foregroundStyle(UI.dim)
+                }
+                ForEach(state.link.peers) { p in
+                    HStack {
+                        Image(systemName: "laptopcomputer").foregroundStyle(.green)
+                        Text(p.name).font(.system(size: 14, weight: .semibold))
+                        Spacer()
+                        Text(p.listening ? "Listening to the sermon" : "Connected").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    }
+                    .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                }
+                Text("Tip: let one Mac listen (it needs the microphone). The other just follows — it can still take over with the arrow keys or a click at any time.")
+                    .font(.system(size: 12)).foregroundStyle(UI.dim).padding(.top, 6)
+            }
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 struct DataSettings: View {
     @EnvironmentObject var state: AppState
 
@@ -278,8 +312,12 @@ struct OutputSettingsSheet: View {
                 Toggle("", isOn: binding(id, \.enabled)).labelsHidden().toggleStyle(.switch)
             }
             HStack(alignment: .top, spacing: 16) {
+                field("Layout") {
+                    Picker("", selection: binding(id, \.layout)) { ForEach(OutputLayout.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden()
+                }
                 field("Select theme") {
                     Picker("", selection: binding(id, \.themeID)) { ForEach(state.themes.all) { Text($0.name).tag($0.id) } }.labelsHidden()
+                        .disabled(state.outputConfig(id).layout == .confidence)
                 }
                 field("Select translation") {
                     Picker("", selection: binding(id, \.translationID)) {

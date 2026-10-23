@@ -9,8 +9,12 @@ struct ProjectorView: View {
     var body: some View {
         ZStack {
             Color.black
-            ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output),
-                         theme: state.outputTheme(output), alert: state.alert, blackout: state.blackout)
+            if state.outputConfig(output).layout == .confidence {
+                ConfidenceView(output: output)
+            } else {
+                ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output),
+                             theme: state.outputTheme(output), alert: state.alert, blackout: state.blackout)
+            }
         }
         .ignoresSafeArea()
     }

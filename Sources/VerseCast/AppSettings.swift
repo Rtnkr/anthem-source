@@ -26,6 +26,7 @@ struct AppSettings: Codable, Equatable {
     var speech = SpeechSettings()
     var voiceCommands = true
     var custom: [CustomCommand] = []
+    var link = true                     // share the live picture with other VerseCast Macs on this network
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -45,10 +46,17 @@ struct AppSettings: Codable, Equatable {
         voiceCommands = try c.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? d.voiceCommands
         custom = try c.decodeIfPresent([CustomCommand].self, forKey: .custom) ?? d.custom
         alertPresets = try c.decodeIfPresent([String].self, forKey: .alertPresets) ?? d.alertPresets
+        link = try c.decodeIfPresent(Bool.self, forKey: .link) ?? d.link
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link
     }
+}
+
+/// Audience outputs use a theme; the confidence layout is a fixed, readable view for the stage.
+enum OutputLayout: String, Codable, CaseIterable, Identifiable {
+    case audience = "Audience", confidence = "Confidence monitor"
+    var id: String { rawValue }
 }
 
 struct OutputConfig: Codable, Equatable {
@@ -58,6 +66,7 @@ struct OutputConfig: Codable, Equatable {
     var target = "window"               // "window", "ndi", or "display:<id>"
     var format = OutputFormat.hd60
     var ndiName = "VerseCast"
+    var layout = OutputLayout.audience
 
     init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
          format: OutputFormat = .hd60, ndiName: String = "VerseCast") {
@@ -73,8 +82,9 @@ struct OutputConfig: Codable, Equatable {
         target = try c.decodeIfPresent(String.self, forKey: .target) ?? "window"
         format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? .hd60
         ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "VerseCast"
+        layout = try c.decodeIfPresent(OutputLayout.self, forKey: .layout) ?? .audience
     }
-    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName }
+    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout }
 }
 
 struct Detection: Identifiable {

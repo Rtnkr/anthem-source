@@ -14,6 +14,8 @@
     <key>NSHighResolutionCapable</key><true/>
     <key>NSMicrophoneUsageDescription</key><string>VerseCast listens to the sermon to detect Bible references.</string>
     <key>NSSpeechRecognitionUsageDescription</key><string>VerseCast transcribes the sermon to detect Bible references.</string>
+    <key>NSLocalNetworkUsageDescription</key><string>VerseCast finds your other VerseCast Macs on this network so they show the same verse.</string>
+    <key>NSBonjourServices</key><array><string>_versecast._tcp</string></array>
     <key>NSDocumentsFolderUsageDescription</key><string>VerseCast reads your Bible XML files.</string>
 </dict>
 </plist>

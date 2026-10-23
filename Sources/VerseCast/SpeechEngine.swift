@@ -234,12 +234,7 @@ final class SpeechEngine: ObservableObject {
         pkCommitted = text; pkTail = ""; pkCommittedUntil = -1
     }
 
-    func log(_ s: String) {
-        let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")
-        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
-        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
-    }
+    func log(_ s: String) { Log.write(s) }
 
     // MARK: Permission
 
@@ -494,5 +489,15 @@ final class SpeechEngine: ObservableObject {
         await resultsTask?.value
         pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
         pipe.setSink(nil)
+    }
+}
+
+/// ~/Library/Logs/VerseCast.log — what was heard, what was shown, and what the link did.
+enum Log {
+    static func write(_ s: String) {
+        let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
     }
 }

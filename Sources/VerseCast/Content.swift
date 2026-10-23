@@ -10,7 +10,7 @@ struct Slide: Identifiable, Codable, Equatable {
 }
 
 /// What an output is showing right now.
-enum LiveContent: Equatable {
+enum LiveContent: Equatable, Codable {
     case verse(VerseRef)
     case slide(Slide)
 

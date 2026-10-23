@@ -10,7 +10,7 @@ final class AppState: ObservableObject {
 
     // Bibles
     @Published var translations: [Translation] = []
-    @Published var selectedID = "NKJV"
+    @Published var selectedID = "NKJV" { didSet { if selectedID != oldValue { linkedTranslationMissing = nil } } }
     @Published var folder = URL(fileURLWithPath: UserDefaults.standard.string(forKey: "folder") ?? AppState.defaultFolder)
     @Published var loading = false
 
@@ -55,6 +55,9 @@ final class AppState: ObservableObject {
     let themes = ThemeStore()
     var library = LibraryStore()
     let ndi = NDIBroadcaster()
+    let link = LinkService()
+    /// A linked Mac switched to a translation this Mac doesn't have; keep reporting it rather than overriding theirs.
+    private var linkedTranslationMissing: String?
     private let windows = OutputWindows()
     private var cancellables: [AnyCancellable] = []
     private var pending: Task<Void, Never>?
@@ -101,10 +104,12 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
 
-        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange] {
+        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange] {
             cancellables.append(pub.sink { [weak self] _ in self?.objectWillChange.send() })
         }
-        cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI() } })
+        cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI(); self?.publishLink() } })
+        link.onReceive = { [weak self] s in self?.applyLinked(s) }
+        if settings.link { link.start() }
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -125,6 +130,7 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
+        if settings.link != old.link { settings.link ? link.start() : link.stop() }
     }
 
     private func outputsChanged() {
@@ -474,6 +480,7 @@ final class AppState: ObservableObject {
     func show(_ ref: VerseRef) {
         goTo(ref)
         blackout = false
+        if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)]") }
         live = .verse(ref)
         if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }
     }
@@ -591,6 +598,28 @@ final class AppState: ObservableObject {
         }
         guard let (i, _) = best else { return }
         if settings.follow == .auto { present(slides: activeSlides, at: i) } else { slideSuggestion = i }
+    }
+
+    // MARK: Linked Macs
+
+    private func publishLink() {
+        guard link.running else { return }
+        link.publish(LinkState(live: live, outputsLive: outputsLive, blackout: blackout, alert: alert,
+                               translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
+    }
+
+    private func applyLinked(_ s: LinkState) {
+        if s.live != live {
+            live = s.live
+            if case .verse(let r)? = s.live { goTo(r); Log.write("linked: \(r.label) [\(s.translation)]") }
+        }
+        if outputsLive != s.outputsLive { outputsLive = s.outputsLive }
+        if blackout != s.blackout { blackout = s.blackout }
+        if alert != s.alert { alert = s.alert }
+        if s.translation != selectedID {
+            if translations.contains(where: { $0.id == s.translation }) { selectedID = s.translation }
+            else { linkedTranslationMissing = s.translation }
+        }
     }
 
     // MARK: Outputs + NDI

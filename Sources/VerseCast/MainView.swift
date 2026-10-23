@@ -70,6 +70,11 @@ struct MainView: View {
             Button("CLEAR") { state.clear() }
                 .buttonStyle(PillButtonStyle(fill: .clear, foreground: UI.accent, outline: UI.accent))
                 .frame(height: 38)
+            if state.settings.link, !state.link.peers.isEmpty {
+                Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.green).lineLimit(1)
+                    .help("Linked: these Macs show the same verse")
+            }
             Divider().frame(height: 36).padding(.horizontal, 4)
             TopIcon(symbol: "display.2", label: "Outputs") { sheet = .outputs }
             TopIcon(symbol: "paintpalette", label: "Themes") { sheet = .themes }
