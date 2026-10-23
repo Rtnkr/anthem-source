@@ -21,7 +21,7 @@ struct SettingsSheet: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Text("VerseCast 0.3").font(.system(size: 11)).foregroundStyle(UI.dim)
+                Text("VerseCast 0.4").font(.system(size: 11)).foregroundStyle(UI.dim)
             }
             .padding(24).frame(width: 240).background(UI.bg)
             VStack(spacing: 0) {
