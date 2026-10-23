@@ -1,0 +1,689 @@
+import AppKit
+import Combine
+import NaturalLanguage
+import SwiftUI
+
+@MainActor
+final class AppState: ObservableObject {
+    static let defaultFolder = "/Users/ratnakarb/Documents/Church & Ministry/media-tool-kit-xml-bibles"
+    static let outputIDs = ["main", "out2"]
+
+    // Bibles
+    @Published var translations: [Translation] = []
+    @Published var selectedID = "NKJV"
+    @Published var folder = URL(fileURLWithPath: UserDefaults.standard.string(forKey: "folder") ?? AppState.defaultFolder)
+    @Published var loading = false
+
+    // Settings + outputs
+    @Published var settings = AppSettings() { didSet { settingsChanged(old: oldValue) } }
+    @Published var outputs: [String: OutputConfig] = [
+        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "VerseCast"),
+        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "VerseCast Output 2"),
+    ] { didSet { outputsChanged() } }
+
+    // Live state
+    @Published var live: LiveContent?
+    @Published var outputsLive = true          // the LIVE button
+    @Published var blackout = false            // the BLACK button
+    @Published var alert: String?
+    @Published var detections: [Detection] = []
+    @Published var queue: [QueueItem] = []
+
+    // Scripture browser
+    @Published var browseBook = 1
+    @Published var browseChapter = 1
+    @Published var selStart: Int? = 1
+    @Published var selEnd: Int? = 1
+
+    // Slides + songs being presented
+    @Published var activeSlides: [Slide] = []
+    @Published var activeSlideIndex = 0
+    @Published var slideSuggestion: Int?
+
+    // Semantic search
+    @Published var index: SemanticIndex?
+    @Published var indexProgress = 0.0
+    @Published var indexBuilding = false
+
+    // Sermons
+    @Published var sessions: [SermonSession] = []
+    @Published var currentID: UUID
+    @Published var notesStatus = ""
+    @Published var notesBusy = false
+
+    let speech = SpeechEngine()
+    let themes = ThemeStore()
+    var library = LibraryStore()
+    let ndi = NDIBroadcaster()
+    private let windows = OutputWindows()
+    private var cancellables: [AnyCancellable] = []
+    private var pending: Task<Void, Never>?
+    private var suggestTask: Task<Void, Never>?
+    private var consumed = 0
+    private var lastRef: (ref: VerseRef, at: Date)?
+    private var lastSuggestWords = 0
+    private var lastSuggestAt = Date.distantPast
+    private var wordSeen: [String: Date] = [:]
+    private var autosave: Timer?
+    private var alertTask: Task<Void, Never>?
+
+    // MARK: Accessors
+
+    var translation: Translation? { translations.first { $0.id == selectedID } ?? translations.first }
+    var displayed: LiveContent? { outputsLive ? live : nil }
+
+    func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
+    func outputTheme(_ id: String) -> Theme { themes.theme(outputConfig(id).themeID) }
+    func outputTranslation(_ id: String) -> Translation? {
+        outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
+    }
+    static func outputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output 2" }
+
+    var currentSession: SermonSession {
+        get { sessions.first { $0.id == currentID } ?? SermonSession(title: "Untitled") }
+        set { if let i = sessions.firstIndex(where: { $0.id == currentID }) { sessions[i] = newValue } }
+    }
+
+    var preview: VerseRef? {
+        guard let s = selStart else { return nil }
+        return VerseRef(book: browseBook, chapter: browseChapter, start: min(s, selEnd ?? s), end: max(s, selEnd ?? s))
+    }
+
+    // MARK: Init
+
+    init() {
+        let fresh = SermonSession(title: Self.defaultTitle())
+        currentID = fresh.id
+        sessions = [fresh] + SessionStore.loadAll()
+        if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
+        if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) { outputs = o }
+        selectedID = settings.primaryTranslation
+        speech.settings = settings.speech
+        ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
+
+        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange] {
+            cancellables.append(pub.sink { [weak self] _ in self?.objectWillChange.send() })
+        }
+        cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI() } })
+        speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
+        speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
+        NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.persistCurrent() }
+        }
+        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.applyOutputs() }
+        }
+        installKeyMonitor()
+        reload()
+        applyOutputs()
+    }
+
+    static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }
+
+    private func settingsChanged(old: AppSettings) {
+        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        speech.settings = settings.speech
+        if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
+        if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
+    }
+
+    private func outputsChanged() {
+        if let data = try? JSONEncoder().encode(outputs) { UserDefaults.standard.set(data, forKey: "outputs-v2") }
+        applyOutputs()
+    }
+
+    // MARK: Bibles + index
+
+    func reload() {
+        loading = true
+        let folder = self.folder
+        Task.detached {
+            let loaded = BibleLoader.loadAll(in: folder)
+            await MainActor.run {
+                self.translations = loaded
+                if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first { self.selectedID = first.id }
+                self.loading = false
+                self.buildIndex()
+                if self.preview == nil { self.goTo(VerseRef(book: 1, chapter: 1, start: 1)) }
+            }
+        }
+    }
+
+    func buildIndex() {
+        guard !indexBuilding, let base = translations.first(where: { $0.id == "ESV" }) ?? translations.first else { return }
+        indexBuilding = true
+        indexProgress = 0
+        Task.detached(priority: .utility) {
+            let built = SemanticIndex.build(from: base) { p in Task { @MainActor in self.indexProgress = p } }
+            await MainActor.run { self.index = built; self.indexBuilding = false }
+        }
+    }
+
+    func chooseFolder() {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.message = "Choose the folder containing your Bible XML files"
+        if panel.runModal() == .OK, let url = panel.url {
+            folder = url
+            UserDefaults.standard.set(url.path, forKey: "folder")
+            index = nil
+            reload()
+        }
+    }
+
+    func meaningSearch(_ query: String) -> [VerseHit] { index?.search(query, limit: 15) ?? [] }
+
+    // MARK: Speech
+
+    func toggleListening() {
+        Task {
+            if speech.isListening {
+                await speech.stop()
+                persistCurrent()
+                autosave?.invalidate()
+            } else {
+                speech.reset(with: currentSession.transcript)
+                await speech.start()
+                if speech.isListening {
+                    autosave = Timer.scheduledTimer(withTimeInterval: 60, repeats: true) { [weak self] _ in
+                        MainActor.assumeIsolated { self?.persistCurrent() }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Detection pipeline
+
+    private var pendingSlow: Task<Void, Never>?
+    private var lastRefToken: Int?
+
+    private func ingest(_ text: String, isFinal: Bool) {
+        pending?.cancel(); pendingSlow?.cancel()
+        if isFinal {
+            process(text, final: true)
+            consumed = 0; lastRefToken = nil
+            return
+        }
+        // Act quickly on complete references; a bare chapter ("John 3") waits a little longer for "verse N".
+        pending = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(220))
+            guard !Task.isCancelled else { return }
+            self?.process(text, final: false, allowChapterOnly: false)
+        }
+        pendingSlow = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(2000))
+            guard !Task.isCancelled else { return }
+            self?.process(text, final: false, allowChapterOnly: true)
+        }
+    }
+
+    func process(_ text: String, final: Bool, allowChapterOnly: Bool = true) {
+        let tokens = ReferenceParser.tokenize(text)
+        if consumed > tokens.count { consumed = 0 }
+        let found = ReferenceParser.scan(tokens, from: consumed, translation: translation,
+                                         aliases: ReferenceParser.translationAliases(translations),
+                                         custom: settings.custom, commands: settings.voiceCommands, context: verseContext)
+        // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
+        for f in found {
+            if case .command(let c) = f.kind, case .switchTranslation = c {
+                if claim("cmd:\(c)", time: speech.audioClock - 0.3, source: .apple, within: 3) { run(c) }
+                consumed = max(consumed, f.end)
+            }
+        }
+        for f in found {
+            switch f.kind {
+            case .reference(let ref):
+                if f.chapterOnly, !final, !allowChapterOnly, f.end == tokens.count { consumed = min(consumed, f.start); continue }
+                handleSpoken(ref, tokenStart: f.start)
+                // A reference at the very end of the text may still grow ("3:1" → "3:16"), so re-read it next time.
+                consumed = (f.end >= tokens.count - 1 && !final) ? f.start : f.end
+            case .command(let c):
+                if case .switchTranslation = c { continue }
+                if claim("cmd:\(c)", time: speech.audioClock - 0.3, source: .apple, within: 3) { run(c) }
+                consumed = max(consumed, f.end)
+            }
+        }
+        if found.isEmpty { readAlong(text) }
+        if found.isEmpty || final {
+            suggestByMeaning(from: text)
+            if final { detectWords(in: text); followService(text) }
+        }
+    }
+
+    /// The chapter on screen (or, failing that, the last one mentioned a moment ago).
+    var verseContext: VerseContext? {
+        if case .verse(let r)? = live { return VerseContext(book: r.book, chapter: r.chapter) }
+        if let last = lastRef, Date().timeIntervalSince(last.at) < 180 { return VerseContext(book: last.ref.book, chapter: last.ref.chapter) }
+        return nil
+    }
+
+    /// When the preacher reads a verse out of the chapter on screen without saying its number, find it by its words.
+    private func readAlong(_ text: String) {
+        guard settings.followChapter, settings.verseMode == .auto, let ctx = verseContext, let tr = translation,
+              let chapter = tr.verses[ctx.book]?[ctx.chapter] else { return }
+        let heard = Set(SemanticIndex.terms(text.split(separator: " ").suffix(18).joined(separator: " ")))
+        guard heard.count >= 3 else { return }
+        var scored: [(verse: Int, score: Double, shared: Int)] = []
+        for (n, verse) in chapter {
+            let terms = Set(SemanticIndex.terms(verse))
+            guard terms.count >= 2 else { continue }
+            let shared = heard.intersection(terms).count
+            guard shared >= 3 || (shared >= 2 && terms.count <= 4) else { continue }
+            let covered = Double(shared) / Double(heard.count)          // how much of what was said is in the verse
+            let coverage = Double(shared) / Double(terms.count)         // how much of the verse has been said
+            scored.append((n, covered * 0.65 + coverage * 0.35, shared))
+        }
+        scored.sort { $0.score > $1.score }
+        guard let best = scored.first, best.score >= 0.5, scored.count < 2 || best.score - scored[1].score >= 0.08 else { return }
+        let ref = VerseRef(book: ctx.book, chapter: ctx.chapter, start: best.verse)
+        if case .verse(let live)? = live, live.start <= ref.start, live.end >= ref.start, live.chapter == ref.chapter { return }
+        if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
+        lastRef = (ref, Date())
+        addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Reading along", score: best.score))
+        show(ref)
+    }
+
+    // MARK: Two recognisers, one set of events
+
+    private enum Source { case apple, parakeet }
+    private struct LedgerEntry { let key: String; let time: Double; let source: Source; let ref: VerseRef? }
+    /// Everything either recogniser has acted on, timed on the shared audio clock, so one utterance acts once.
+    private var ledger: [LedgerEntry] = []
+    private var pkLastAction = 0.0           // audio-clock time of the last thing Parakeet acted on
+
+    private func claim(_ key: String, time: Double, source: Source, ref: VerseRef? = nil, within: Double = 4) -> Bool {
+        let now = speech.audioClock
+        ledger.removeAll { now - $0.time > 90 }
+        if ledger.contains(where: { $0.key == key && abs($0.time - time) < within }) { return false }
+        ledger.append(LedgerEntry(key: key, time: time, source: source, ref: ref))
+        return true
+    }
+
+    /// Parakeet re-reads the last ~10 s every ~0.3 s. An event counts once its words have stopped changing.
+    func ingestParakeet(_ words: [ParakeetEngine.Word], windowEnd: Double) {
+        guard speech.settings.engine != .apple else { return }
+        let (tokens, times) = ReferenceParser.tokenizeTimed(words)
+        guard !tokens.isEmpty else { return }
+        let found = ReferenceParser.scan(tokens, translation: translation, aliases: ReferenceParser.translationAliases(translations),
+                                         custom: settings.custom, commands: settings.voiceCommands, context: verseContext)
+        func endTime(_ f: Found) -> Double { times[max(0, min(f.end, times.count) - 1)] }
+        // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
+        for f in found {
+            if case .command(let c) = f.kind, case .switchTranslation = c, endTime(f) <= windowEnd - 0.5,
+               claim("cmd:\(c)", time: endTime(f), source: .parakeet, within: 3) { run(c) }
+        }
+        var acted = false
+        for f in found {
+            switch f.kind {
+            case .command(let c):
+                if case .switchTranslation = c { pkLastAction = max(pkLastAction, endTime(f)); continue }
+                if endTime(f) <= windowEnd - 0.5, claim("cmd:\(c)", time: endTime(f), source: .parakeet, within: 3) {
+                    run(c); acted = true; pkLastAction = max(pkLastAction, endTime(f))
+                }
+            case .reference(let ref):
+                // A bare chapter waits longer: the verse number may still be coming.
+                guard endTime(f) <= windowEnd - (f.chapterOnly ? 2.0 : 0.6) else { continue }
+                if applyParakeetRef(ref, at: endTime(f)) { acted = true }
+                pkLastAction = max(pkLastAction, endTime(f))
+            }
+        }
+        // Parakeet-only mode has no Apple stream, so the other detectors run on its text — but only on words
+        // spoken since the last action, or stale words from the rolling window would pull the display backwards.
+        if speech.settings.engine == .parakeet, !acted {
+            let fresh = words.filter { $0.time > pkLastAction }
+            if fresh.count >= 5 {
+                let tail = fresh.suffix(24).map(\.text).joined(separator: " ")
+                readAlong(tail)
+                suggestByMeaning(from: tail)
+            }
+            detectWords(in: fresh.suffix(10).map(\.text).joined(separator: " "))
+        }
+    }
+
+    private func applyParakeetRef(_ ref: VerseRef, at time: Double) -> Bool {
+        // Apple already acted on this very reference around now: nothing to add.
+        if ledger.contains(where: { $0.key == "ref:\(ref.label)" && abs($0.time - time) < 4 }) { return false }
+        // Apple heard something different at the same moment: Parakeet's reading is the correction.
+        let earlier = ledger.last { $0.source == .apple && $0.ref != nil && $0.ref != ref && abs($0.time - time) < 2.5 }
+        _ = claim("ref:\(ref.label)", time: time, source: .parakeet, ref: ref)
+        if let old = earlier?.ref, let i = detections.firstIndex(where: { $0.ref == old && $0.kind == .spoken }) { detections.remove(at: i) }
+        lastRef = (ref, Date())
+        addDetection(Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: earlier != nil ? "Corrected" : "Spoken"))
+        goTo(ref)
+        if settings.verseMode == .auto { show(ref) }
+        return true
+    }
+
+    private func handleSpoken(_ ref: VerseRef, tokenStart: Int) {
+        if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
+        // Parakeet is the more accurate reader: once it has acted on this moment, Apple's version is ignored.
+        let moment = speech.audioClock - 0.3
+        if ledger.contains(where: { $0.source == .parakeet && $0.ref != nil && abs($0.time - moment) < 2.5 }) { return }
+        let refining = lastRefToken == tokenStart
+        _ = claim("ref:\(ref.label)", time: speech.audioClock - 0.3, source: .apple, ref: ref)
+        lastRef = (ref, Date())
+        lastRefToken = tokenStart
+        let card = Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: "Spoken")
+        if refining, let i = detections.firstIndex(where: { $0.kind == .spoken }) { detections[i] = card } else { addDetection(card) }
+        goTo(ref)
+        if settings.verseMode == .auto { show(ref) }
+    }
+
+    private func addDetection(_ d: Detection) {
+        detections.insert(d, at: 0)
+        if detections.count > 40 { detections.removeLast(detections.count - 40) }
+    }
+
+    /// Quotes and paraphrases with no explicit reference.
+    private func suggestByMeaning(from text: String) {
+        guard settings.meaningSuggestions, let index, index.isReady else { return }
+        let words = text.split(separator: " ")
+        guard words.count >= 6, words.count - lastSuggestWords >= 4 || words.count < lastSuggestWords,
+              Date().timeIntervalSince(lastSuggestAt) > 1.5 else { return }
+        lastSuggestWords = words.count
+        lastSuggestAt = Date()
+        let tail = words.suffix(28).joined(separator: " ")
+        suggestTask?.cancel()
+        suggestTask = Task.detached(priority: .userInitiated) { [weak self] in
+            let good = index.search(tail, limit: 4).filter { $0.score >= 0.62 && $0.keyword >= 0.25 }
+            guard !Task.isCancelled, !good.isEmpty, let owner = self else { return }
+            await MainActor.run {
+                for hit in good.reversed() where !owner.detections.contains(where: { $0.ref == hit.ref && $0.kind != .spoken }) {
+                    owner.addDetection(Detection(kind: hit.kind == .quote ? .quote : .paraphrase, ref: hit.ref, title: hit.ref.label,
+                                                 subtitle: hit.kind == .quote ? "Quote" : "Paraphrase", score: hit.score))
+                }
+                if owner.settings.autoQuotes, owner.settings.verseMode == .auto, let top = good.first, top.kind == .quote, top.score >= 0.8 {
+                    owner.goTo(top.ref); owner.show(top.ref)
+                }
+            }
+        }
+    }
+
+    private func detectWords(in text: String) {
+        guard settings.wordStudy else { return }
+        let spoken = Set(text.lowercased().split(whereSeparator: { !$0.isLetter }).map(String.init)).intersection(Lexicon.notable)
+        guard !spoken.isEmpty else { return }
+        for e in Lexicon.entries(in: text, limit: 6) where !spoken.isDisjoint(with: e.english) {
+            if let seen = wordSeen[e.strongs], Date().timeIntervalSince(seen) < 300 { continue }
+            wordSeen[e.strongs] = Date()
+            addDetection(Detection(kind: .word, entry: e, title: "\(e.original) · \(e.translit)", subtitle: "\(e.language.rawValue) \(e.strongs) — \(e.meaning)"))
+        }
+    }
+
+    // MARK: Voice commands
+
+    func run(_ command: Command) {
+        switch command {
+        case .switchTranslation(let id):
+            guard translations.contains(where: { $0.id == id }), selectedID != id else { return }
+            selectedID = id
+            addDetection(Detection(kind: .command, title: "Switched to \(id)", subtitle: "Voice command"))
+        case .action(let a):
+            addDetection(Detection(kind: .command, title: a.rawValue, subtitle: "Voice command"))
+            switch a {
+            case .nextVerse: step(1)
+            case .previousVerse: step(-1)
+            case .nextChapter: stepChapter(1, showIt: true)
+            case .previousChapter: stepChapter(-1, showIt: true)
+            case .clearScreen: clear()
+            case .blackScreen: blackout = true
+            case .nextSlide: stepSlide(1)
+            case .previousSlide: stepSlide(-1)
+            }
+        }
+    }
+
+    // MARK: Scripture browser
+
+    func goTo(_ ref: VerseRef) {
+        browseBook = ref.book; browseChapter = ref.chapter
+        selStart = ref.start; selEnd = ref.end
+    }
+
+    func selectVerse(_ n: Int, extend: Bool) {
+        if extend, let s = selStart { selEnd = n; selStart = min(s, n); if n < s { selEnd = s } } else { selStart = n; selEnd = n }
+    }
+
+    /// Typed reference ("john 3:16", "gen 1"). Returns false when it isn't a reference.
+    @discardableResult
+    func goToTyped(_ text: String) -> Bool {
+        guard let ref = ReferenceParser.find(in: text, translation: translation).first else { return false }
+        goTo(ref)
+        return true
+    }
+
+    func stepChapter(_ delta: Int, showIt: Bool = false) {
+        guard let tr = translation else { return }
+        var book = browseBook, chapter = browseChapter + delta
+        if chapter < 1 {
+            guard book > 1, tr.lastChapter(book - 1) > 0 else { return }
+            book -= 1; chapter = tr.lastChapter(book)
+        } else if chapter > tr.lastChapter(book) {
+            guard tr.hasChapter(book + 1, 1) else { return }
+            book += 1; chapter = 1
+        }
+        browseBook = book; browseChapter = chapter; selStart = 1; selEnd = 1
+        if showIt, let p = preview { show(p) }
+    }
+
+    // MARK: Display control
+
+    func show(_ ref: VerseRef) {
+        goTo(ref)
+        blackout = false
+        live = .verse(ref)
+        if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }
+    }
+
+    func showPreview() { if let p = preview { show(p) } }
+
+    func show(_ item: QueueItem) {
+        switch item.content {
+        case .verse(let r): show(r)
+        case .slide(let s): blackout = false; live = .slide(s)
+        }
+    }
+
+    func clear() { live = nil; blackout = false }
+
+    /// Puts a word-study card on screen.
+    func showWord(_ e: LexiconEntry) {
+        blackout = false
+        live = .slide(Slide(kind: .word, title: "\(e.original)  \(e.translit)", body: "\(e.language.rawValue) · \(e.strongs)\n\(e.meaning)"))
+    }
+
+    func step(_ delta: Int) {
+        guard let tr = translation else { return }
+        var base: VerseRef?
+        if case .verse(let r)? = live { base = r } else { base = preview }
+        guard let base, let next = tr.step(base, by: delta) else { return }
+        show(next)
+    }
+
+    /// Moves the highlighted verse in the browser (used when nothing is live yet).
+    func stepPreview(_ delta: Int) {
+        guard let tr = translation, let base = preview, let next = tr.step(base, by: delta) else { return }
+        goTo(VerseRef(book: next.book, chapter: next.chapter, start: next.start))
+    }
+
+    /// Arrow keys: next/previous verse (or slide) — live if something is on screen, otherwise the highlighted verse.
+    func arrow(_ delta: Int) {
+        switch live {
+        case .verse: step(delta)
+        case .slide: stepSlide(delta)
+        case nil: stepPreview(delta)
+        }
+    }
+
+    private var keyMonitor: Any?
+
+    /// Decides what an unmodified key does. Returns true when it was handled (and should be swallowed).
+    func handleKey(code: UInt16, textEditing: Bool) -> Bool {
+        switch code {
+        case 124, 125: if textEditing { return false }; arrow(1)       // → ↓
+        case 123, 126: if textEditing { return false }; arrow(-1)      // ← ↑
+        case 36, 76: if textEditing { return false }; showPreview()    // return
+        case 53: clear()                                               // escape
+        default: return false
+        }
+        return true
+    }
+
+    private func installKeyMonitor() {
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
+            guard let self else { return event }
+            guard let window = event.window ?? NSApp.keyWindow, !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
+            // Arrow keys move a text cursor only when there is text to move through.
+            var typing = false
+            if let editor = window.firstResponder as? NSText { typing = !editor.string.isEmpty }
+            return MainActor.assumeIsolated { self.handleKey(code: event.keyCode, textEditing: typing) } ? nil : event
+        }
+    }
+
+    func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
+
+    func present(slides: [Slide], at index: Int) {
+        activeSlides = slides
+        activeSlideIndex = min(max(index, 0), max(slides.count - 1, 0))
+        guard slides.indices.contains(activeSlideIndex) else { return }
+        blackout = false
+        live = .slide(slides[activeSlideIndex])
+        slideSuggestion = nil
+    }
+
+    func stepSlide(_ delta: Int) {
+        guard !activeSlides.isEmpty else { return }
+        present(slides: activeSlides, at: activeSlideIndex + delta)
+    }
+
+    // MARK: Alerts
+
+    func showAlert(_ text: String, seconds: Double = 10) {
+        alert = text
+        alertTask?.cancel()
+        guard seconds > 0 else { return }
+        alertTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            if !Task.isCancelled { self?.alert = nil }
+        }
+    }
+
+    func hideAlert() { alertTask?.cancel(); alert = nil }
+
+    // MARK: Follow the service
+
+    private func followService(_ text: String) {
+        guard settings.follow != .off, activeSlides.count > 1 else { return }
+        let words = SemanticIndex.terms(text)
+        guard words.count >= 4 else { return }
+        let heard = Set(words)
+        var best: (Int, Double)?
+        for (i, slide) in activeSlides.enumerated() where i != activeSlideIndex && slide.kind != .verse {
+            let terms = Set(SemanticIndex.terms(slide.title + " " + slide.body))
+            guard terms.count >= 2 else { continue }
+            let overlap = Double(heard.intersection(terms).count)
+            let score = overlap / Double(terms.count).squareRoot()
+            if overlap >= 2, score > (best?.1 ?? 1.2) { best = (i, score) }
+        }
+        guard let (i, _) = best else { return }
+        if settings.follow == .auto { present(slides: activeSlides, at: i) } else { slideSuggestion = i }
+    }
+
+    // MARK: Outputs + NDI
+
+    func applyOutputs() {
+        for id in Self.outputIDs {
+            let cfg = outputConfig(id)
+            ndi.configure(channel: id, enabled: cfg.enabled && cfg.target == "ndi", name: cfg.ndiName, format: cfg.format)
+        }
+        if uiReady { windows.sync(outputs: Self.outputIDs.map { ($0, Self.outputTitle($0), outputConfig($0)) }, state: self) }
+        pushNDI()
+    }
+
+    /// Output windows are created only once the operator window is on screen, so they never pre-empt it.
+    private var uiReady = false
+    func uiAppeared() {
+        guard !uiReady else { return }
+        uiReady = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.applyOutputs() }
+    }
+
+    func setNDIPath(_ path: String) {
+        UserDefaults.standard.set(path, forKey: "ndiPath")
+        ndi.customLibraryPath = path
+        applyOutputs()
+    }
+
+    private func pushNDI() {
+        guard ndi.isRunning else { return }
+        for id in Self.outputIDs {
+            ndi.update(channel: id, content: displayed, translation: outputTranslation(id), theme: outputTheme(id), alert: alert, blackout: blackout)
+        }
+    }
+
+    // MARK: Sermons
+
+    func newSession() {
+        persistCurrent()
+        if speech.isListening { toggleListening() }
+        let fresh = SermonSession(title: Self.defaultTitle())
+        sessions.insert(fresh, at: 0)
+        currentID = fresh.id
+        speech.reset(with: "")
+        detections = []
+    }
+
+    func persistCurrent() {
+        var s = currentSession
+        let heard = speech.bestTranscript
+        if !heard.isEmpty { s.transcript = heard }
+        currentSession = s
+        if !s.transcript.isEmpty || s.notes != nil || !s.references.isEmpty { SessionStore.save(s) }
+    }
+
+    func update(_ id: UUID, _ edit: (inout SermonSession) -> Void) {
+        guard let i = sessions.firstIndex(where: { $0.id == id }) else { return }
+        edit(&sessions[i])
+        SessionStore.save(sessions[i])
+    }
+
+    func delete(_ id: UUID) {
+        guard let s = sessions.first(where: { $0.id == id }) else { return }
+        SessionStore.delete(s)
+        sessions.removeAll { $0.id == id }
+        if id == currentID { newSession() }
+    }
+
+    func generateNotes(for id: UUID) {
+        if id == currentID { persistCurrent() }
+        guard let s = sessions.first(where: { $0.id == id }), !notesBusy else { return }
+        notesBusy = true
+        notesStatus = "Starting…"
+        let transcript = s.transcript
+        let refs = s.references.map(\.ref)
+        Task {
+            let notes = await NotesGenerator.generate(transcript: transcript, references: refs) { msg in
+                Task { @MainActor in self.notesStatus = msg }
+            }
+            update(id) { session in
+                session.notes = notes
+                if !notes.title.isEmpty, session.title.hasPrefix("Sermon ·") { session.title = notes.title }
+            }
+            notesBusy = false
+            notesStatus = notes.generatedByAI ? "Notes written with on-device AI." : "Notes written (basic summary — on-device AI wasn't available)."
+        }
+    }
+
+    /// Builds slides from the notes and saves them as a deck in the Slides tab.
+    func buildSlides(for id: UUID) {
+        guard let s = sessions.first(where: { $0.id == id }), let notes = s.notes else { return }
+        let slides = SlideBuilder.build(from: notes, references: s.references.map(\.ref))
+        update(id) { $0.slides = slides }
+        let title = notes.title.isEmpty ? s.title : notes.title
+        if let i = library.decks.firstIndex(where: { $0.title == title }) { library.decks[i].slides = slides }
+        else { library.decks.insert(Deck(title: title, slides: slides), at: 0) }
+    }
+}

@@ -1,0 +1,260 @@
+import Accelerate
+import AppKit
+import Foundation
+import SwiftUI
+
+// MARK: - NDI runtime (loaded dynamically; nothing from NDI is bundled)
+
+private struct NDISendCreate {
+    var name: UnsafePointer<CChar>?
+    var groups: UnsafePointer<CChar>?
+    var clockVideo: Bool
+    var clockAudio: Bool
+}
+
+private struct NDIVideoFrame {
+    var xres: Int32
+    var yres: Int32
+    var fourCC: UInt32
+    var frameRateN: Int32
+    var frameRateD: Int32
+    var aspect: Float
+    var formatType: Int32
+    var timecode: Int64
+    var data: UnsafeMutablePointer<UInt8>?
+    var lineStride: Int32
+    var metadata: UnsafePointer<CChar>?
+    var timestamp: Int64
+}
+
+final class NDILibrary {
+    typealias Initialize = @convention(c) () -> Bool
+    typealias Create = @convention(c) (UnsafeRawPointer?) -> UnsafeMutableRawPointer?
+    typealias SendVideo = @convention(c) (UnsafeMutableRawPointer?, UnsafeRawPointer?) -> Void
+    typealias Destroy = @convention(c) (UnsafeMutableRawPointer?) -> Void
+
+    fileprivate let create: Create
+    fileprivate let send: SendVideo
+    fileprivate let destroy: Destroy
+    let path: String
+
+    static let searchPaths = [
+        "/usr/local/lib/libndi.dylib",
+        "/Library/NDI SDK for Apple/lib/macOS/libndi.dylib",
+        "/Library/NDI Runtime/libndi.dylib",
+        "/opt/homebrew/lib/libndi.dylib",
+    ]
+
+    private static var cached: NDILibrary?
+    private(set) static var loadError = "NDI runtime not found."
+
+    /// `custom` lets the user point at their own install; otherwise standard locations and NDI's env vars are tried.
+    static func load(custom: String? = nil) -> NDILibrary? {
+        if let cached { return cached }
+        var candidates: [String] = []
+        if let custom, !custom.isEmpty { candidates.append(custom) }
+        for key in ["NDI_RUNTIME_DIR_V6", "NDI_RUNTIME_DIR_V5", "NDI_RUNTIME_DIR_V4"] {
+            if let dir = ProcessInfo.processInfo.environment[key] { candidates.append(dir + "/libndi.dylib") }
+        }
+        candidates += searchPaths
+        for path in candidates where FileManager.default.fileExists(atPath: path) {
+            guard let handle = dlopen(path, RTLD_NOW) else { continue }
+            guard let i = dlsym(handle, "NDIlib_initialize"), let c = dlsym(handle, "NDIlib_send_create"),
+                  let s = dlsym(handle, "NDIlib_send_send_video_v2"), let d = dlsym(handle, "NDIlib_send_destroy") else {
+                loadError = "Found \(path) but it doesn't export the NDI send API."
+                continue
+            }
+            guard unsafeBitCast(i, to: Initialize.self)() else {
+                loadError = "NDI refused to initialise (unsupported CPU?)."
+                continue
+            }
+            cached = NDILibrary(create: unsafeBitCast(c, to: Create.self), send: unsafeBitCast(s, to: SendVideo.self),
+                                destroy: unsafeBitCast(d, to: Destroy.self), path: path)
+            return cached
+        }
+        return nil
+    }
+
+    private init(create: @escaping Create, send: @escaping SendVideo, destroy: @escaping Destroy, path: String) {
+        self.create = create; self.send = send; self.destroy = destroy; self.path = path
+    }
+}
+
+/// One named NDI source. Frames are straight-alpha BGRA, so transparent themes work as key/fill.
+final class NDISender {
+    private let lib: NDILibrary
+    private var handle: UnsafeMutableRawPointer?
+    private let width: Int, height: Int, fps: Int32
+    private var premult: [UInt8]
+    private var straight: [UInt8]
+    private let space = CGColorSpaceCreateDeviceRGB()
+
+    init?(name: String, library: NDILibrary, width: Int = 1920, height: Int = 1080, fps: Int = 30) {
+        lib = library
+        self.width = width; self.height = height; self.fps = Int32(fps)
+        premult = [UInt8](repeating: 0, count: width * height * 4)
+        straight = premult
+        var ok = false
+        name.withCString { cName in
+            var cfg = NDISendCreate(name: cName, groups: nil, clockVideo: false, clockAudio: false)
+            handle = withUnsafePointer(to: &cfg) { lib.create(UnsafeRawPointer($0)) }
+            ok = handle != nil
+        }
+        if !ok { return nil }
+    }
+
+    deinit { if let handle { lib.destroy(handle) } }
+
+    /// Draws one frame via `draw`, converts to straight-alpha BGRA and sends it.
+    func send(_ draw: (CGContext) -> Void) {
+        guard let handle else { return }
+        let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
+        premult.withUnsafeMutableBytes { src in
+            guard let ctx = CGContext(data: src.baseAddress, width: width, height: height, bitsPerComponent: 8,
+                                      bytesPerRow: width * 4, space: space, bitmapInfo: info) else { return }
+            ctx.clear(CGRect(x: 0, y: 0, width: width, height: height))
+            ctx.scaleBy(x: CGFloat(width) / OutputCanvas.size.width, y: CGFloat(height) / OutputCanvas.size.height)
+            draw(ctx)
+            straight.withUnsafeMutableBytes { dst in
+                let count = width * height
+                let sp = src.bindMemory(to: UInt8.self).baseAddress!
+                let dp = dst.bindMemory(to: UInt8.self).baseAddress!
+                for i in 0..<count {
+                    let o = i * 4
+                    let a = Int(sp[o + 3])
+                    if a == 255 || a == 0 {
+                        dp[o] = sp[o]; dp[o + 1] = sp[o + 1]; dp[o + 2] = sp[o + 2]; dp[o + 3] = sp[o + 3]
+                    } else {
+                        dp[o] = UInt8(min(255, Int(sp[o]) * 255 / a))
+                        dp[o + 1] = UInt8(min(255, Int(sp[o + 1]) * 255 / a))
+                        dp[o + 2] = UInt8(min(255, Int(sp[o + 2]) * 255 / a))
+                        dp[o + 3] = UInt8(a)
+                    }
+                }
+                var frame = NDIVideoFrame(
+                    xres: Int32(width), yres: Int32(height),
+                    fourCC: 0x41524742,                   // 'B','G','R','A'
+                    frameRateN: fps * 1000, frameRateD: 1000, aspect: Float(width) / Float(height),
+                    formatType: 1,                        // progressive
+                    timecode: Int64.max,                  // let NDI synthesise
+                    data: dst.baseAddress?.assumingMemoryBound(to: UInt8.self),
+                    lineStride: Int32(width * 4), metadata: nil, timestamp: 0)
+                withUnsafePointer(to: &frame) { lib.send(handle, UnsafeRawPointer($0)) }
+            }
+        }
+    }
+}
+
+// MARK: - Broadcaster
+
+/// Renders each channel's canvas and feeds its NDI sender, compositing its own transitions.
+@MainActor
+final class NDIBroadcaster: ObservableObject {
+    private final class Source {
+        var sender: NDISender?
+        var name = ""
+        var current: CGImage?
+        var previous: CGImage?
+        var transition = Theme.Transition.cut
+        var duration = 0.4
+        var started = Date.distantPast
+        var signature = ""
+        var error: String?
+        var format = OutputFormat.hd60
+    }
+
+    @Published var status = "Off"
+    private var sources: [String: Source] = [:]
+    private var timer: Timer?
+    var customLibraryPath = ""
+
+    func configure(channel: String, enabled: Bool, name: String, format: OutputFormat = .hd60) {
+        let src = sources[channel] ?? Source()
+        sources[channel] = src
+        if !enabled || src.name != name || src.format != format {
+            src.sender = nil
+            src.name = name
+            src.format = format
+        }
+        src.error = nil
+        if enabled, src.sender == nil {
+            if let lib = NDILibrary.load(custom: customLibraryPath) {
+                src.sender = NDISender(name: name, library: lib, width: format.width, height: format.height, fps: format.fps)
+                if src.sender == nil { src.error = "Couldn't create NDI source “\(name)”." }
+            } else {
+                src.error = NDILibrary.loadError + " Install the free NDI Tools from ndi.video, then toggle again."
+            }
+        }
+        let live = sources.values.filter { $0.sender != nil }.count
+        if let error = sources.values.compactMap(\.error).first { status = error }
+        else if live > 0 { status = "Sending \(live) source\(live == 1 ? "" : "s")" }
+        else { status = "Off" }
+        updateTimer()
+    }
+
+    var isRunning: Bool { sources.values.contains { $0.sender != nil } }
+
+    /// Call whenever a channel's content, translation or theme changes.
+    func update(channel: String, content: LiveContent?, translation: Translation?, theme: Theme, alert: String? = nil, blackout: Bool = false) {
+        guard let src = sources[channel], src.sender != nil else { return }
+        let sig = "\(content?.key ?? "none")|\(translation?.id ?? "")|\(theme)|\(alert ?? "")|\(blackout)"
+        guard sig != src.signature || src.current == nil else { return }
+        let changedContent = !src.signature.hasPrefix("\(content?.key ?? "none")|")
+        src.signature = sig
+
+        let renderer = ImageRenderer(content: OutputCanvas(content: content, translation: translation, theme: theme, animated: false, alert: alert, blackout: blackout))
+        renderer.scale = 1
+        renderer.isOpaque = false
+        guard let image = renderer.cgImage else { return }
+        src.previous = changedContent ? src.current : nil
+        src.current = image
+        src.transition = theme.transition
+        src.duration = theme.transitionDuration
+        src.started = Date()
+        pump(src)
+    }
+
+    private func updateTimer() {
+        if isRunning, timer == nil {
+            timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 30.0, repeats: true) { [weak self] _ in
+                MainActor.assumeIsolated { self?.tick() }
+            }
+        } else if !isRunning {
+            timer?.invalidate(); timer = nil
+        }
+    }
+
+    private var idleTicks = 0
+    private func tick() {
+        idleTicks += 1
+        for src in sources.values where src.sender != nil {
+            let animating = src.previous != nil && Date().timeIntervalSince(src.started) < src.duration + 0.05
+            // 30 fps while a transition runs, ~4 fps otherwise so receivers keep the source alive.
+            if animating || idleTicks % 8 == 0 { pump(src) }
+        }
+    }
+
+    private func pump(_ src: Source) {
+        guard let sender = src.sender, let cur = src.current else { return }
+        let t = src.duration > 0 ? min(Date().timeIntervalSince(src.started) / src.duration, 1) : 1
+        let prev = t < 1 ? src.previous : nil
+        if t >= 1 { src.previous = nil }
+        let kind = src.transition
+        let rect = CGRect(origin: .zero, size: OutputCanvas.size)
+        let e = CGFloat(t * t * (3 - 2 * t))        // smoothstep
+        sender.send { ctx in
+            guard let prev, kind != .cut else { ctx.draw(cur, in: rect); return }
+            ctx.saveGState(); ctx.setAlpha(1 - e); ctx.draw(prev, in: rect); ctx.restoreGState()
+            ctx.saveGState(); ctx.setAlpha(e)
+            switch kind {
+            case .slide: ctx.draw(cur, in: rect.offsetBy(dx: 0, dy: -(1 - e) * 90))
+            case .zoom:
+                let s = 0.92 + 0.08 * e
+                ctx.translateBy(x: rect.midX, y: rect.midY); ctx.scaleBy(x: s, y: s); ctx.translateBy(x: -rect.midX, y: -rect.midY)
+                ctx.draw(cur, in: rect)
+            default: ctx.draw(cur, in: rect)
+            }
+            ctx.restoreGState()
+        }
+    }
+}

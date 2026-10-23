@@ -1,0 +1,458 @@
+import AppKit
+import Speech
+import SwiftUI
+
+// MARK: - Settings
+
+struct SettingsSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var page = ProcessInfo.processInfo.environment["VC_PAGE"] ?? "Scripture"
+    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Data", "externaldrive")]
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Settings").font(.system(size: 20, weight: .semibold)).padding(.bottom, 16)
+                ForEach(pages, id: \.0) { name, icon in
+                    Button { page = name } label: {
+                        Label(name, systemImage: icon).foregroundStyle(page == name ? UI.accent : .white)
+                            .font(.system(size: 15)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
+                    }.buttonStyle(.plain)
+                }
+                Spacer()
+                Text("VerseCast 0.3").font(.system(size: 11)).foregroundStyle(UI.dim)
+            }
+            .padding(24).frame(width: 240).background(UI.bg)
+            VStack(spacing: 0) {
+                HStack {
+                    Text(page).font(.system(size: 20, weight: .semibold))
+                    Spacer()
+                    Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain)
+                }
+                .padding(.horizontal, 24).frame(height: 64)
+                Divider().overlay(UI.stroke)
+                ScrollView {
+                    switch page {
+                    case "Scripture": ScriptureSettings()
+                    case "Audio": AudioSettings()
+                    case "Language": LanguageSettings()
+                    default: DataSettings()
+                    }
+                }
+            }
+            .background(UI.panel)
+        }
+    }
+}
+
+struct ScriptureSettings: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Verse display mode", detail: "How do you want detected verses to display?") {
+                SegmentedChoice(options: VerseMode.allCases, selection: $state.settings.verseMode)
+            }
+            SettingRow(title: "Primary translation", detail: "Default Bible translation for verse display") {
+                Picker("", selection: $state.settings.primaryTranslation) { ForEach(state.translations) { Text($0.id).tag($0.id) } }
+                    .labelsHidden().frame(width: 140)
+            }
+            SettingRow(title: "Original languages word study", detail: "Detect Greek/Hebrew root words in the sermon and show the meaning on screen") {
+                Toggle("", isOn: $state.settings.wordStudy).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Suggest verses by meaning", detail: "Notice when the speaker quotes or paraphrases a verse without giving the reference") {
+                Toggle("", isOn: $state.settings.meaningSuggestions).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Auto-display exact quotes", detail: "Put a verse on screen when it is quoted word for word (Auto mode only)") {
+                Toggle("", isOn: $state.settings.autoQuotes).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Follow along in the chapter", detail: "When the speaker reads a verse from the chapter on screen without saying its number, jump to it (Auto mode)") {
+                Toggle("", isOn: $state.settings.followChapter).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Follow the service", detail: "Suggest the slide that matches what's being said, or advance to it automatically") {
+                Picker("", selection: $state.settings.follow) { ForEach(FollowMode.allCases) { Text($0.rawValue).tag($0) } }
+                    .labelsHidden().frame(width: 140)
+            }
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Bible translations").font(.system(size: 14, weight: .semibold))
+                Text("Loaded from \(state.folder.path)").font(.system(size: 12)).foregroundStyle(UI.dim)
+                ForEach(state.translations) { t in
+                    HStack {
+                        Text(t.id).font(.system(size: 14, weight: .semibold)).frame(width: 70, alignment: .leading)
+                        Text(t.name).font(.system(size: 13)).foregroundStyle(UI.dim).lineLimit(1)
+                        Spacer()
+                        Text("\(t.flat.count) verses").font(.system(size: 11)).foregroundStyle(UI.dim)
+                        Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                    }
+                    .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                }
+                HStack {
+                    Button("Choose folder…") { state.chooseFolder() }.buttonStyle(PillButtonStyle())
+                    Button("Reload") { state.reload() }.buttonStyle(PillButtonStyle())
+                }
+            }
+            .padding(24)
+        }
+    }
+}
+
+struct AudioSettings: View {
+    @EnvironmentObject var state: AppState
+    @State private var devices: [AudioInput] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Transcription engine", detail: engineDetail) {
+                SegmentedChoice(options: EngineMode.allCases, selection: $state.settings.speech.engine)
+            }
+            SettingRow(title: "Microphone", detail: "\(devices.count) device\(devices.count == 1 ? "" : "s") available") {
+                Picker("", selection: Binding(get: { state.settings.speech.deviceUID ?? "" }, set: { state.settings.speech.deviceUID = $0.isEmpty ? nil : $0 })) {
+                    Text("System default").tag("")
+                    ForEach(devices) { Text($0.name).tag($0.uid) }
+                }
+                .labelsHidden().frame(width: 260)
+            }
+            SettingRow(title: "Test microphone", detail: "Listens for 20 seconds, long enough to catch a microphone that cuts out shortly after it starts.") {
+                Button(state.speech.meterRunning ? "Stop test" : "Start test") {
+                    Task { if state.speech.meterRunning { state.speech.stopMeter() } else { await state.speech.startMeter() } }
+                }.buttonStyle(PillButtonStyle())
+            }
+            SettingRow(title: "Input volume", detail: "Adjust microphone sensitivity") {
+                HStack {
+                    Slider(value: $state.settings.speech.gainDB, in: -20...20, step: 1).frame(width: 220)
+                    Text("\(Int(state.settings.speech.gainDB)) dB").font(.system(size: 14, weight: .medium)).frame(width: 56, alignment: .trailing)
+                }
+            }
+            SettingRow(title: "Input level", detail: state.speech.problem ?? "Speak normally — a healthy level reaches the middle of the meter.") {
+                LevelMeter(level: state.speech.level, bars: 20)
+            }
+            SettingRow(title: "Noise cancellation", detail: "Reduces fan, hum, and room noise before transcription. Recommended for built-in laptop mics and noisy rooms.") {
+                Toggle("", isOn: $state.settings.speech.noiseCancellation).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Voice commands", detail: "Allow hands-free control during sermons") {
+                Toggle("", isOn: $state.settings.voiceCommands).labelsHidden().toggleStyle(.switch)
+            }
+            commands
+        }
+        .onAppear { devices = AudioDevices.inputs() }
+        .onDisappear { state.speech.stopMeter() }
+    }
+
+    private var engineDetail: String {
+        switch state.settings.speech.engine {
+        case .apple: return "Apple's built-in recognizer: instant words, runs on this Mac. Less accurate with accents."
+        case .parakeet: return "NVIDIA Parakeet on this Mac: more accurate, about a second behind. First use downloads ~450 MB. \(state.speech.pk.status)"
+        case .both: return "Recommended. Apple shows verses instantly; Parakeet re-checks every second and corrects mistakes. \(state.speech.pk.status)"
+        }
+    }
+
+    @State private var phrase = ""
+    @State private var action = VoiceAction.nextVerse
+
+    private var commands: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text("COMMANDS").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.dim)
+            group("Switch translation", ["give me NIV", "switch to ESV", "use King James"])
+            group("Navigate", ["next verse", "previous verse", "next chapter", "previous chapter", "next slide", "previous slide"])
+            group("Screen", ["clear screen", "black screen"])
+            Text("Commands only trigger when they are the whole phrase, so “the next verse says…” won't fire.")
+                .font(.system(size: 12)).foregroundStyle(UI.dim)
+            Text("CUSTOM COMMANDS").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.dim).padding(.top, 8)
+            ForEach(state.settings.custom) { c in
+                HStack {
+                    Text("“\(c.phrase)”").font(.system(size: 13, design: .monospaced))
+                    Image(systemName: "arrow.right").foregroundStyle(UI.dim)
+                    Text(c.action.rawValue).font(.system(size: 13))
+                    Spacer()
+                    Button { state.settings.custom.removeAll { $0.id == c.id } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                }
+                .padding(10).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+            }
+            HStack {
+                TextField("Phrase, e.g. amen next", text: $phrase).textFieldStyle(.roundedBorder)
+                Picker("", selection: $action) { ForEach(VoiceAction.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 170)
+                Button { state.settings.custom.append(CustomCommand(phrase: phrase, action: action)); phrase = "" } label: { Label("Add", systemImage: "plus") }
+                    .buttonStyle(PillButtonStyle()).disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty)
+            }
+        }
+        .padding(24)
+    }
+
+    private func group(_ title: String, _ phrases: [String]) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+            HStack { ForEach(phrases, id: \.self) { p in
+                Text(p).font(.system(size: 12, design: .monospaced)).padding(.horizontal, 12).padding(.vertical, 8)
+                    .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
+            } }
+        }
+    }
+}
+
+struct LanguageSettings: View {
+    @EnvironmentObject var state: AppState
+    @State private var locales: [Locale] = []
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Transcription language", detail: "Choose the accent or language the speaker uses. A model downloads the first time you listen.") {
+                Picker("", selection: $state.settings.speech.localeID) {
+                    ForEach(locales, id: \.identifier) { l in
+                        Text(Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier).tag(l.identifier)
+                    }
+                    if !locales.contains(where: { $0.identifier == state.settings.speech.localeID }) {
+                        Text(state.settings.speech.localeID).tag(state.settings.speech.localeID)
+                    }
+                }
+                .labelsHidden().frame(width: 300)
+            }
+            Text("Book names are recognised in English, so keep an English variant (for example English – India) when the sermon quotes Scripture by reference.")
+                .font(.system(size: 12)).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .task {
+            let supported = await SpeechTranscriber.supportedLocales
+            locales = supported.sorted { ($0.identifier) < ($1.identifier) }
+        }
+    }
+}
+
+struct DataSettings: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Meaning search index", detail: state.index != nil ? "Ready — covers \(state.index?.refs.count ?? 0) verses." : "Preparing…") {
+                Button("Rebuild") {
+                    state.index = nil
+                    let base = state.translations.first(where: { $0.id == "ESV" }) ?? state.translations.first
+                    if let base { try? FileManager.default.removeItem(at: AppPaths.supportDir.appendingPathComponent("semantic-\(base.id)-\(base.flat.count).f32")) }
+                    state.buildIndex()
+                }.buttonStyle(PillButtonStyle())
+            }
+            SettingRow(title: "Open data folder", detail: AppPaths.supportDir.path) {
+                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir]) }.buttonStyle(PillButtonStyle())
+            }
+            SettingRow(title: "Diagnostic log", detail: "Speech events are logged here — useful if something isn't being heard.") {
+                Button("Reveal log") {
+                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")])
+                }.buttonStyle(PillButtonStyle())
+            }
+        }
+    }
+}
+
+// MARK: - Outputs
+
+struct OutputSettingsSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var displays = OutputWindows.displays()
+    @State private var ndiPath = ""
+
+    var body: some View {
+        ModalFrame(title: "Output settings", close: close) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    ForEach(AppState.outputIDs, id: \.self) { id in outputBlock(id) }
+                    ndiBlock
+                }
+            }
+        }
+        .onAppear { displays = OutputWindows.displays(); ndiPath = state.ndi.customLibraryPath }
+    }
+
+    private func binding<T>(_ id: String, _ kp: WritableKeyPath<OutputConfig, T>) -> Binding<T> {
+        Binding(get: { state.outputConfig(id)[keyPath: kp] }, set: { v in var c = state.outputConfig(id); c[keyPath: kp] = v; state.outputs[id] = c })
+    }
+
+    private func outputBlock(_ id: String) -> some View {
+        VStack(alignment: .leading, spacing: 18) {
+            HStack {
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(AppState.outputTitle(id)).font(.system(size: 18, weight: .semibold))
+                    Text("Configure \(AppState.outputTitle(id))").font(.system(size: 13)).foregroundStyle(UI.dim)
+                }
+                Spacer()
+                Text("Enable this output").font(.system(size: 13, weight: .medium))
+                Toggle("", isOn: binding(id, \.enabled)).labelsHidden().toggleStyle(.switch)
+            }
+            HStack(alignment: .top, spacing: 16) {
+                field("Select theme") {
+                    Picker("", selection: binding(id, \.themeID)) { ForEach(state.themes.all) { Text($0.name).tag($0.id) } }.labelsHidden()
+                }
+                field("Select translation") {
+                    Picker("", selection: binding(id, \.translationID)) {
+                        Text("Same as Scripture panel").tag(String?.none)
+                        ForEach(state.translations) { Text($0.id).tag(String?.some($0.id)) }
+                    }.labelsHidden()
+                }
+                field("Output monitor") {
+                    Picker("", selection: binding(id, \.target)) {
+                        Text("Window").tag("window")
+                        ForEach(displays) { Text($0.name).tag("display:\($0.id)") }
+                        Text("NDI Output").tag("ndi")
+                    }.labelsHidden()
+                }
+                field("Output format") {
+                    Picker("", selection: binding(id, \.format)) { ForEach(OutputFormat.all) { Text($0.label).tag($0) } }.labelsHidden()
+                }
+            }
+            if state.outputConfig(id).target == "ndi" {
+                HStack {
+                    Text("NDI source name").font(.system(size: 13, weight: .medium))
+                    TextField("", text: binding(id, \.ndiName)).textFieldStyle(.roundedBorder).frame(width: 260)
+                }
+            }
+        }
+        .padding(24).opacity(state.outputConfig(id).enabled ? 1 : 0.75)
+        .overlay(alignment: .bottom) { Divider().overlay(UI.stroke) }
+    }
+
+    private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(title).font(.system(size: 14, weight: .semibold))
+            content().frame(maxWidth: .infinity)
+        }
+    }
+
+    private var ndiBlock: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text("NDI").font(.system(size: 16, weight: .semibold))
+            Text("Status: \(state.ndi.status)").font(.system(size: 13))
+            Text("Choose “NDI Output” as the monitor to send an output to OBS, vMix, ProPresenter and other NDI receivers. Themes with a transparent background send alpha, so a lower-third can be keyed over video. VerseCast uses the NDI runtime installed on your Mac (free NDI Tools from ndi.video) and does not bundle it.")
+                .font(.system(size: 12)).foregroundStyle(UI.dim)
+            HStack {
+                Text("Runtime path (optional)").font(.system(size: 12))
+                TextField("/usr/local/lib/libndi.dylib", text: $ndiPath).textFieldStyle(.roundedBorder).onSubmit { state.setNDIPath(ndiPath) }
+                Button("Apply") { state.setNDIPath(ndiPath) }.buttonStyle(PillButtonStyle())
+            }
+        }
+        .padding(24)
+    }
+}
+
+// MARK: - Alerts
+
+struct AlertsSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var text = ""
+    @State private var seconds = 12.0
+
+    var body: some View {
+        ModalFrame(title: "Alerts", close: close) {
+            VStack(alignment: .leading, spacing: 14) {
+                Text("Show a message across the top of every output — nursery calls, announcements, parking.").font(.system(size: 13)).foregroundStyle(UI.dim)
+                TextEditor(text: $text).frame(height: 80).scrollContentBackground(.hidden).padding(6)
+                    .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
+                HStack {
+                    Text("Hide after").font(.system(size: 13))
+                    Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "stays until hidden" : "\(Int(seconds)) seconds") }
+                    Spacer()
+                    Button("Hide alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
+                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(PillButtonStyle(fill: UI.accent)).disabled(text.isEmpty)
+                }
+                Divider().overlay(UI.stroke)
+                HStack {
+                    Text("Saved messages").font(.system(size: 14, weight: .semibold))
+                    Spacer()
+                    Button("Save current") { if !text.isEmpty { state.settings.alertPresets.append(text) } }.buttonStyle(PillButtonStyle()).disabled(text.isEmpty)
+                }
+                ScrollView {
+                    VStack(spacing: 6) {
+                        ForEach(Array(state.settings.alertPresets.enumerated()), id: \.offset) { i, p in
+                            HStack {
+                                Text(p).font(.system(size: 13)).lineLimit(2)
+                                Spacer()
+                                Button("Use") { text = p }.buttonStyle(PillButtonStyle())
+                                Button { state.settings.alertPresets.remove(at: i) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
+                            }
+                            .padding(10).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                        }
+                    }
+                }
+            }
+            .padding(24)
+        }
+    }
+}
+
+// MARK: - Help
+
+struct HelpSheet: View {
+    let close: () -> Void
+    var body: some View {
+        ModalFrame(title: "Get help", close: close) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    block("Getting started", "1. Press “Start transcribing” and allow Microphone access when macOS asks.\n2. Say a reference — “turn to John 3:16”, “Romans 8 28”, “second Timothy three sixteen”. It appears under Recent detections and, in Auto mode, goes straight to the screen.\n3. Quotes and paraphrases without a reference show up as suggestions with a percentage.\n4. Use Queue to line verses up in advance, and LIVE / BLACK / CLEAR to control what the congregation sees.")
+                    block("If nothing is being heard", "• Settings → Audio → Transcription engine: Apple (instant), Parakeet (more accurate, about a second behind) or Both (recommended — Apple shows the verse immediately and Parakeet corrects it). The first time Parakeet is used it downloads about 450 MB.\n• Check the level meter beside “Live transcript” moves when you speak.\n• Open Settings → Audio → Test microphone, and pick the right microphone.\n• If macOS blocked access, open System Settings → Privacy & Security → Microphone and enable VerseCast, then restart the app.\n• Settings → Data → Reveal log shows what the recognizer heard (~/Library/Logs/VerseCast.log).")
+                    block("Voice commands", "“next verse”, “previous verse”, “next chapter”, “clear screen”, “black screen”, “next slide”. Name a translation to switch to it — “switch to ESV”, “give me NIV”, “John 3:16 in NASB”, “put that in NIV”. After a chapter is on screen you can say “verse 9”, “from 8 onwards” or “chapter 42”. Add your own phrases in Settings → Audio.")
+                    block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen · ⌘↩ go live · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
+                    block("Outputs & NDI", "Outputs (top right) lets you send the main output and a second output to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
+                    block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background, panel and transition. Built-in themes duplicate automatically when you edit them.")
+                }
+                .padding(24)
+            }
+        }
+    }
+
+    private func block(_ title: String, _ text: String) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(text).font(.system(size: 13)).foregroundStyle(UI.dim)
+        }
+    }
+}
+
+// MARK: - Lexicon
+
+struct LexiconSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var lookup = ""
+
+    private var verse: VerseRef? {
+        if case .verse(let r)? = state.live { return r }
+        return state.preview
+    }
+
+    private var entries: [LexiconEntry] {
+        if !lookup.trimmingCharacters(in: .whitespaces).isEmpty { return Lexicon.entries(in: lookup, book: nil, limit: 20) }
+        guard let r = verse, let tr = state.translation else { return [] }
+        return Lexicon.entries(in: tr.text(for: r), book: r.book, limit: 20)
+    }
+
+    var body: some View {
+        ModalFrame(title: "Lexicon — original-language word study", close: close) {
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    Text(lookup.isEmpty ? (verse?.label ?? "No verse selected") : "Lookup").font(.system(size: 15, weight: .semibold))
+                    Spacer()
+                    TextField("Look up a word (grace, peace, forgive…)", text: $lookup).textFieldStyle(.roundedBorder).frame(width: 300)
+                }
+                if entries.isEmpty {
+                    Text("No key Greek or Hebrew words found for this text.").foregroundStyle(UI.dim)
+                }
+                ScrollView {
+                    VStack(spacing: 8) {
+                        ForEach(entries) { e in
+                            HStack(alignment: .top, spacing: 14) {
+                                Text(e.original).font(.system(size: 26, weight: .medium, design: .serif)).frame(width: 110, alignment: .leading)
+                                VStack(alignment: .leading, spacing: 3) {
+                                    Text("\(e.translit)  ·  \(e.language.rawValue) \(e.strongs)").font(.system(size: 13, weight: .semibold))
+                                    Text(e.meaning).font(.system(size: 13)).foregroundStyle(UI.dim)
+                                }
+                                Spacer()
+                                Button("Show on screen") { state.showWord(e) }.buttonStyle(PillButtonStyle())
+                            }
+                            .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
+                        }
+                    }
+                }
+            }
+            .padding(24)
+        }
+    }
+}

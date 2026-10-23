@@ -1,0 +1,498 @@
+import AVFoundation
+import AudioToolbox
+import Speech
+
+/// Thread-safe bridge between the audio tap and the main actor: mono mix-down, gain, level metering,
+/// format conversion for each recogniser, and the audio clock that timestamps everything.
+final class AudioPipe: @unchecked Sendable {
+    private let lock = NSLock()
+    private var converter: AVAudioConverter?            // → Apple's analyzer format
+    private var target: AVAudioFormat?
+    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
+    private var pkConverter: AVAudioConverter?          // → 16 kHz mono Float32 for Parakeet
+    private let pkFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+    private var sink: (@Sendable ([Float]) -> Void)?
+    private var gain: Float = 1
+    private var smoothed: Float = 0
+    private var secondsFed = 0.0
+
+    var onLevel: (@Sendable (Float) -> Void)?
+    var onDiag: (@Sendable (String) -> Void)?
+    private var inCount = 0, outCount = 0, errCount = 0, lastDiag = Date()
+    private var convRMS: Float = 0
+
+    /// Seconds of audio received since `configure` — the clock both recognisers' events are timed against.
+    var clock: Double { lock.lock(); defer { lock.unlock() }; return secondsFed }
+
+    func configure(target: AVAudioFormat?, continuation: AsyncStream<AnalyzerInput>.Continuation?, gainDB: Double) {
+        lock.lock()
+        self.target = target
+        self.continuation = continuation
+        converter = nil
+        pkConverter = nil
+        gain = Float(pow(10, gainDB / 20))
+        secondsFed = 0
+        lock.unlock()
+    }
+
+    func setSink(_ f: (@Sendable ([Float]) -> Void)?) { lock.lock(); sink = f; lock.unlock() }
+    func setGain(db: Double) { lock.lock(); gain = Float(pow(10, db / 20)); lock.unlock() }
+
+    /// Mixes any channel layout (some inputs expose 9+ channels) down to mono. AVAudioConverter can't do this
+    /// reliably for unusual layouts and produces silence, so we pick the channels that carry signal and average them.
+    private func downmix(_ buffer: AVAudioPCMBuffer) -> AVAudioPCMBuffer? {
+        guard let ch = buffer.floatChannelData else { return nil }
+        let n = Int(buffer.frameLength), count = Int(buffer.format.channelCount)
+        if count == 1 { return buffer }
+        guard let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: buffer.format.sampleRate, channels: 1, interleaved: false),
+              let out = AVAudioPCMBuffer(pcmFormat: fmt, frameCapacity: buffer.frameCapacity), let dst = out.floatChannelData?[0] else { return nil }
+        out.frameLength = buffer.frameLength
+        var energy = [Float](repeating: 0, count: count)
+        for c in 0..<count { var e: Float = 0; for i in 0..<n { e += ch[c][i] * ch[c][i] }; energy[c] = e }
+        let peak = energy.max() ?? 0
+        let active = (0..<count).filter { peak > 0 && energy[$0] >= peak * 0.0625 }      // within ~12 dB of the loudest
+        let use = active.isEmpty ? [0] : active
+        let scale = 1 / Float(use.count)
+        for i in 0..<n { var v: Float = 0; for c in use { v += ch[c][i] }; dst[i] = v * scale }
+        return out
+    }
+
+    private func convert(_ buffer: AVAudioPCMBuffer, using converter: AVAudioConverter, to target: AVAudioFormat) -> AVAudioPCMBuffer? {
+        let ratio = target.sampleRate / buffer.format.sampleRate
+        let capacity = AVAudioFrameCount(Double(buffer.frameLength) * ratio) + 64
+        guard let out = AVAudioPCMBuffer(pcmFormat: target, frameCapacity: capacity) else { return nil }
+        var supplied = false
+        var error: NSError?
+        converter.convert(to: out, error: &error) { _, status in
+            if supplied { status.pointee = .noDataNow; return nil }
+            supplied = true
+            status.pointee = .haveData
+            return buffer
+        }
+        return error == nil && out.frameLength > 0 ? out : nil
+    }
+
+    func handle(_ input: AVAudioPCMBuffer) {
+        guard let buffer = downmix(input) else { return }
+        lock.lock()
+        let gain = self.gain
+        secondsFed += Double(input.frameLength) / input.format.sampleRate
+        lock.unlock()
+
+        // Gain + RMS level.
+        if let ch = buffer.floatChannelData {
+            let n = Int(buffer.frameLength)
+            var sum: Float = 0
+            let p = ch[0]
+            for i in 0..<n {
+                p[i] = max(-1, min(1, p[i] * gain))
+                sum += p[i] * p[i]
+            }
+            let rms = n > 0 ? (sum / Float(n)).squareRoot() : 0
+            let db = 20 * log10(max(rms, 0.000_01))
+            let level = max(0, min(1, (db + 60) / 60))
+            smoothed = max(level, smoothed * 0.85)
+            onLevel?(smoothed)
+        }
+
+        // Parakeet branch: 16 kHz mono floats.
+        lock.lock()
+        let sink = self.sink
+        if sink != nil, pkConverter == nil || pkConverter?.inputFormat != buffer.format {
+            pkConverter = AVAudioConverter(from: buffer.format, to: pkFormat)
+        }
+        let pkConv = self.pkConverter
+        lock.unlock()
+        if let sink, let pkConv, let out = convert(buffer, using: pkConv, to: pkFormat), let data = out.floatChannelData {
+            sink(Array(UnsafeBufferPointer(start: data[0], count: Int(out.frameLength))))
+        }
+
+        // Apple branch.
+        inCount += 1
+        lock.lock()
+        guard let target, let continuation else { lock.unlock(); return }
+        if converter == nil || converter?.inputFormat != buffer.format {
+            converter = AVAudioConverter(from: buffer.format, to: target)
+        }
+        let appleConv = self.converter
+        lock.unlock()
+        guard let appleConv else { return }
+
+        if let out = convert(buffer, using: appleConv, to: target) {
+            continuation.yield(AnalyzerInput(buffer: out))
+            outCount += 1
+            if let ch = out.floatChannelData {
+                var sum: Float = 0
+                let n = Int(out.frameLength)
+                for i in 0..<n { sum += ch[0][i] * ch[0][i] }
+                convRMS = n > 0 ? (sum / Float(n)).squareRoot() : 0
+            } else if let ch = out.int16ChannelData {
+                var sum: Float = 0
+                let n = Int(out.frameLength)
+                for i in 0..<n { let v = Float(ch[0][i]) / 32768; sum += v * v }
+                convRMS = n > 0 ? (sum / Float(n)).squareRoot() : 0
+            }
+        } else { errCount += 1 }
+        if Date().timeIntervalSince(lastDiag) > 3 {
+            lastDiag = Date()
+            onDiag?("audio: in \(inCount) buffers (\(Int(input.format.sampleRate)) Hz, \(input.format.channelCount) ch) → out \(outCount) (\(Int(target.sampleRate)) Hz, \(target.commonFormat.rawValue)), dropped \(errCount), converted rms \(String(format: "%.4f", convRMS))")
+        }
+    }
+}
+
+enum EngineMode: String, Codable, CaseIterable, Identifiable {
+    case apple = "Apple", parakeet = "Parakeet", both = "Both"
+    var id: String { rawValue }
+}
+
+struct SpeechSettings: Codable, Equatable {
+    var deviceUID: String?
+    var gainDB = 0.0
+    var noiseCancellation = false
+    var localeID = SpeechSettings.defaultLocale()
+    var engine = EngineMode.both
+
+    init() {}
+
+    // Tolerant decoding: settings saved by older versions simply keep their defaults for new fields.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        deviceUID = try c.decodeIfPresent(String.self, forKey: .deviceUID)
+        gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
+        noiseCancellation = try c.decodeIfPresent(Bool.self, forKey: .noiseCancellation) ?? false
+        localeID = try c.decodeIfPresent(String.self, forKey: .localeID) ?? SpeechSettings.defaultLocale()
+        engine = try c.decodeIfPresent(EngineMode.self, forKey: .engine) ?? .both
+    }
+    private enum Keys: String, CodingKey { case deviceUID, gainDB, noiseCancellation, localeID, engine }
+
+    /// English variant matching the Mac's region (en-IN, en-GB, …) so accents are handled by the right model.
+    static func defaultLocale() -> String {
+        let l = Locale.current
+        if l.language.languageCode?.identifier == "en", let region = l.region?.identifier,
+           ["IN", "GB", "AU", "CA", "NZ", "ZA", "IE", "SG", "US"].contains(region) { return "en-\(region)" }
+        return "en-US"
+    }
+}
+
+/// Live transcription from one microphone feeding Apple's on-device recogniser, NVIDIA Parakeet, or both.
+@MainActor
+final class SpeechEngine: ObservableObject {
+    @Published var isListening = false
+    @Published var status = "Idle"
+    @Published var problem: String?
+    @Published var level: Float = 0
+    @Published var committed = ""         // Apple: finished phrases
+    @Published var volatile = ""          // Apple: phrase still being recognised
+    @Published var pkCommitted = ""       // Parakeet: settled words
+    @Published var pkTail = ""            // Parakeet: words still subject to change
+    @Published var meterRunning = false
+
+    /// Apple: fires on every recognition update with the current phrase (volatile or final).
+    var onUpdate: ((_ text: String, _ isFinal: Bool) -> Void)?
+    /// Parakeet: fires after every decode with the words in the rolling window (times in audio-clock seconds).
+    var onParakeetWindow: ((_ words: [ParakeetEngine.Word], _ windowEnd: Double) -> Void)?
+    var settings = SpeechSettings()
+    let pk = ParakeetEngine()
+
+    private var engine = AVAudioEngine()
+    private let pipe = AudioPipe()
+    private var analyzer: SpeechAnalyzer?
+    private var resultsTask: Task<Void, Never>?
+    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
+    private var meterTimer: Task<Void, Never>?
+    private var pkCommittedUntil = -1.0
+    private var activeMode = EngineMode.apple
+    private var pkObserver: Any?
+    private var lastPKLog = Date.distantPast
+
+    init() {
+        pipe.onLevel = { [weak self] level in Task { @MainActor in self?.level = level } }
+        pipe.onDiag = { [weak self] line in Task { @MainActor in self?.log(line) } }
+        pkObserver = pk.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+    }
+
+    /// Seconds of audio heard since listening started. Both engines time their events against this clock.
+    var audioClock: Double { testClock?() ?? pipe.clock }
+    /// Lets tests that replay text (no audio) supply a clock.
+    var testClock: (() -> Double)?
+
+    /// The live transcript as shown on screen.
+    var displayText: String {
+        if activeMode == .parakeet { return (pkCommitted + " " + pkTail).trimmingCharacters(in: .whitespaces) }
+        return (committed + " " + volatile).trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The most accurate transcript available (Parakeet's when it is running) — used for saved sermons and notes.
+    var bestTranscript: String {
+        let pkText = (pkCommitted + " " + pkTail).trimmingCharacters(in: .whitespaces)
+        if activeMode != .apple, !pkText.isEmpty { return pkText }
+        return (committed + " " + volatile).trimmingCharacters(in: .whitespaces)
+    }
+
+    func reset(with text: String) {
+        committed = text; volatile = ""
+        pkCommitted = text; pkTail = ""; pkCommittedUntil = -1
+    }
+
+    func log(_ s: String) {
+        let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")
+        if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
+        else { try? line.write(to: url, atomically: true, encoding: .utf8) }
+    }
+
+    // MARK: Permission
+
+    private func ensureMicAccess() async -> Bool {
+        switch AVCaptureDevice.authorizationStatus(for: .audio) {
+        case .authorized: return true
+        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        default:
+            problem = "Microphone access is off for VerseCast. Open System Settings → Privacy & Security → Microphone and switch it on."
+            return false
+        }
+    }
+
+    // MARK: Input plumbing
+
+    /// Starts the microphone. A fresh AVAudioEngine is built for every attempt (a reused engine can fail to
+    /// re-initialise after its input configuration changes), and if the chosen combination of microphone and noise
+    /// cancellation won't start, we fall back step by step and say what was dropped.
+    private func startEngine() throws {
+        let wantDevice = settings.deviceUID.flatMap { uid in AudioDevices.inputs().first { $0.uid == uid } }
+        var plans: [(voiceProcessing: Bool, device: AudioInput?, note: String)] = [(settings.noiseCancellation, wantDevice, "")]
+        if settings.noiseCancellation { plans.append((false, wantDevice, "without noise cancellation")) }
+        if wantDevice != nil { plans.append((false, nil, "with the default microphone")) }
+        if plans.count == 1 && wantDevice == nil && !settings.noiseCancellation { /* nothing to fall back to */ }
+        var lastError: Error?
+        for (n, plan) in plans.enumerated() {
+            engine.stop()
+            engine = AVAudioEngine()
+            do {
+                if plan.voiceProcessing { try engine.inputNode.setVoiceProcessingEnabled(true) }
+                if let device = plan.device, let unit = engine.inputNode.audioUnit {
+                    var id = device.id
+                    AudioUnitSetProperty(unit, kAudioOutputUnitProperty_CurrentDevice, kAudioUnitScope_Global, 0, &id, UInt32(MemoryLayout<AudioDeviceID>.size))
+                }
+                let format = engine.inputNode.outputFormat(forBus: 0)
+                guard format.sampleRate > 0, format.channelCount > 0 else {
+                    throw NSError(domain: "VerseCast", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone isn't providing audio."])
+                }
+                let pipe = self.pipe
+                engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in pipe.handle(buffer) }
+                engine.prepare()
+                try engine.start()
+                if n > 0 {
+                    problem = "Couldn't start your chosen microphone settings, so VerseCast is running \(plan.note)."
+                    log("audio fallback: \(plan.note) (first error: \(String(describing: lastError)))")
+                }
+                log("audio engine started: vp=\(plan.voiceProcessing) device=\(plan.device?.name ?? "default") format=\(format)")
+                return
+            } catch {
+                lastError = error
+                log("audio start attempt \(n + 1) failed (vp=\(plan.voiceProcessing), device=\(plan.device?.name ?? "default")): \(error)")
+            }
+        }
+        throw lastError ?? NSError(domain: "VerseCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone could not be started."])
+    }
+
+    private func stopEngine() {
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        pipe.setSink(nil)
+        level = 0
+    }
+
+    func setGain(_ db: Double) { settings.gainDB = db; pipe.setGain(db: db) }
+
+    // MARK: Microphone test
+
+    func startMeter() async {
+        guard !isListening, !meterRunning, await ensureMicAccess() else { return }
+        problem = nil
+        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        do { try startEngine(); meterRunning = true } catch { problem = error.localizedDescription; return }
+        meterTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(20))
+            self?.stopMeter()
+        }
+    }
+
+    func stopMeter() {
+        meterTimer?.cancel()
+        guard meterRunning else { return }
+        meterRunning = false
+        stopEngine()
+    }
+
+    // MARK: Apple transcription
+
+    private func makeTranscriber() async throws -> SpeechTranscriber {
+        let locale = Locale(identifier: settings.localeID)
+        let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
+        if let request = try await AssetInventory.assetInstallationRequest(supporting: [transcriber]) {
+            status = "Downloading speech model…"
+            try await request.downloadAndInstall()
+        }
+        return transcriber
+    }
+
+    private func consume(_ transcriber: SpeechTranscriber) {
+        resultsTask = Task { [weak self] in
+            do {
+                for try await result in transcriber.results {
+                    guard let self else { return }
+                    let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
+                    if result.isFinal {
+                        if !text.isEmpty { self.committed += (self.committed.isEmpty ? "" : " ") + text }
+                        self.volatile = ""
+                    } else {
+                        self.volatile = text
+                    }
+                    self.log((result.isFinal ? "final: " : "partial: ") + text)
+                    self.onUpdate?(text, result.isFinal)
+                }
+            } catch {
+                self?.problem = "Transcription stopped: \(error.localizedDescription)"
+                self?.log("results error: \(error)")
+            }
+        }
+    }
+
+    // MARK: Parakeet transcription
+
+    private func startParakeet() {
+        pk.onWindow = { [weak self] words, end in self?.handleParakeet(words, end) }
+        pipe.setSink { [pk] samples in pk.feed(samples) }
+        pk.start()
+    }
+
+    private func handleParakeet(_ words: [ParakeetEngine.Word], _ windowEnd: Double) {
+        // Words older than ~3.5 s are settled enough to move into the transcript.
+        let cut = windowEnd - 3.5
+        var settled = words.filter { $0.time > pkCommittedUntil + 0.1 && $0.time < cut }
+        // Word times shift a little between decodes, so also drop any run that repeats the end of what's already committed.
+        let recent = pkCommitted.split(separator: " ").suffix(12).map(String.init)
+        var overlap = min(recent.count, settled.count)
+        while overlap > 0 {
+            if Array(recent.suffix(overlap)) == settled.prefix(overlap).map(\.text) { break }
+            overlap -= 1
+        }
+        settled.removeFirst(overlap)
+        if let last = settled.last {
+            pkCommitted += (pkCommitted.isEmpty ? "" : " ") + settled.map(\.text).joined(separator: " ")
+            pkCommittedUntil = max(pkCommittedUntil, last.time)
+        }
+        pkTail = words.filter { $0.time > pkCommittedUntil + 0.1 }.map(\.text).joined(separator: " ")
+        if Date().timeIntervalSince(lastPKLog) > 3, !pkTail.isEmpty { lastPKLog = Date(); log("parakeet: " + pkTail) }
+        onParakeetWindow?(words, windowEnd)
+    }
+
+    // MARK: Start / stop
+
+    func start() async {
+        guard !isListening else { return }
+        stopMeter()
+        problem = nil
+        guard await ensureMicAccess() else { return }
+
+        var useApple = settings.engine != .parakeet
+        var usePK = settings.engine != .apple
+        if usePK {
+            status = "Loading Parakeet…"
+            do { try await pk.load() }
+            catch {
+                problem = "Parakeet isn't available (\(error.localizedDescription)) — using Apple's engine instead."
+                log("parakeet load failed: \(error)")
+                usePK = false; useApple = true
+            }
+        }
+        activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
+
+        do {
+            status = "Preparing…"
+            var format: AVAudioFormat?
+            var cont: AsyncStream<AnalyzerInput>.Continuation?
+            if useApple {
+                let transcriber = try await makeTranscriber()
+                format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+                let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
+                cont = c
+                continuation = c
+                let analyzer = SpeechAnalyzer(modules: [transcriber])
+                self.analyzer = analyzer
+                consume(transcriber)
+                try await analyzer.start(inputSequence: stream)
+            }
+            pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+            if usePK { startParakeet() }
+            try startEngine()
+            isListening = true
+            status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
+            log("listening started (\(settings.localeID)) mode=\(activeMode.rawValue) device=\(settings.deviceUID ?? "default") input=\(engine.inputNode.outputFormat(forBus: 0))")
+        } catch {
+            problem = "Couldn't start listening: \(error.localizedDescription)"
+            log("start error: \(error)")
+            await teardown()
+        }
+    }
+
+    func stop() async {
+        guard isListening else { return }
+        isListening = false
+        status = "Finishing…"
+        await teardown()
+        status = "Idle"
+    }
+
+    private func teardown() async {
+        pk.stop()
+        stopEngine()
+        continuation?.finish()
+        continuation = nil
+        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
+        analyzer = nil
+        resultsTask?.cancel()
+        resultsTask = nil
+        isListening = false
+    }
+
+    // MARK: Testing without a microphone
+
+    /// Feeds a file through the live path (tap-style buffers → converters → recognisers) at `speed`× real time.
+    func transcribeThroughPipe(file url: URL, mode: EngineMode = .apple, speed: Double = 8) async throws {
+        let useApple = mode != .parakeet, usePK = mode != .apple
+        activeMode = mode
+        var format: AVAudioFormat?
+        var cont: AsyncStream<AnalyzerInput>.Continuation?
+        var analyzer: SpeechAnalyzer?
+        if useApple {
+            let transcriber = try await makeTranscriber()
+            format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
+            cont = c
+            analyzer = SpeechAnalyzer(modules: [transcriber])
+            consume(transcriber)
+            try await analyzer!.start(inputSequence: stream)
+        }
+        pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+        if usePK { try await pk.load(); startParakeet() }
+        let file = try AVAudioFile(forReading: url)
+        let proc = file.processingFormat
+        let frames: AVAudioFrameCount = 4096
+        while file.framePosition < file.length {
+            guard let buf = AVAudioPCMBuffer(pcmFormat: proc, frameCapacity: frames) else { break }
+            try file.read(into: buf, frameCount: frames)
+            if buf.frameLength == 0 { break }
+            pipe.handle(buf)
+            try? await Task.sleep(for: .milliseconds(Int(Double(buf.frameLength) / proc.sampleRate * 1000 / speed)))
+        }
+        if usePK { try? await Task.sleep(for: .seconds(2)); pk.stop() }
+        cont?.finish()
+        try await analyzer?.finalizeAndFinishThroughEndOfInput()
+        await resultsTask?.value
+        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        pipe.setSink(nil)
+    }
+}

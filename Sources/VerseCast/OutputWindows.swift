@@ -1,0 +1,76 @@
+import AppKit
+import SwiftUI
+
+/// A projector output: scaled canvas on black.
+struct ProjectorView: View {
+    @EnvironmentObject var state: AppState
+    let output: String
+
+    var body: some View {
+        ZStack {
+            Color.black
+            ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output),
+                         theme: state.outputTheme(output), alert: state.alert, blackout: state.blackout)
+        }
+        .ignoresSafeArea()
+    }
+}
+
+struct DisplayInfo: Identifiable, Hashable {
+    let id: UInt32
+    let name: String
+    let isMain: Bool
+}
+
+/// Creates and positions the real output windows (floating window or full-screen on a display).
+@MainActor
+final class OutputWindows {
+    private var windows: [String: NSWindow] = [:]
+    private var targets: [String: String] = [:]
+
+    static func displays() -> [DisplayInfo] {
+        NSScreen.screens.enumerated().compactMap { i, s in
+            guard let n = s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber else { return nil }
+            return DisplayInfo(id: n.uint32Value, name: s.localizedName + (i == 0 ? " (this screen)" : ""), isMain: i == 0)
+        }
+    }
+
+    private func screen(_ id: UInt32) -> NSScreen? {
+        NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
+    }
+
+    func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
+        for (id, title, cfg) in outputs {
+            let wantsWindow = cfg.enabled && (cfg.target == "window" || cfg.target.hasPrefix("display:"))
+            guard wantsWindow else { close(id); continue }
+            if let w = windows[id], targets[id] == cfg.target, w.isVisible { continue }
+            close(id)
+            let window: NSWindow
+            if cfg.target.hasPrefix("display:"), let sid = UInt32(cfg.target.dropFirst(8)), let screen = screen(sid) {
+                window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false, screen: screen)
+                window.level = .screenSaver
+                window.setFrame(screen.frame, display: true)
+                window.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
+            } else {
+                window = NSWindow(contentRect: NSRect(x: 80, y: 120, width: 640, height: 360),
+                                  styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
+                window.title = title
+                window.contentAspectRatio = NSSize(width: 16, height: 9)
+            }
+            window.isReleasedWhenClosed = false
+            window.backgroundColor = .black
+            window.contentView = NSHostingView(rootView: ProjectorView(output: id).environmentObject(state))
+            window.orderFront(nil)
+            windows[id] = window
+            targets[id] = cfg.target
+        }
+    }
+
+    private func close(_ id: String) {
+        windows[id]?.orderOut(nil)
+        windows[id] = nil
+        targets[id] = nil
+    }
+
+    func bringToFront(_ id: String) { windows[id]?.orderFront(nil) }
+}

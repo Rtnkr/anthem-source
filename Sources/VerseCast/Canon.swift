@@ -1,0 +1,117 @@
+import Foundation
+
+/// The 66-book canon with spoken/typed aliases, used for reference detection.
+enum Canon {
+    /// (display name, extra aliases). Index + 1 is the book number.
+    static let data: [(name: String, aliases: [String])] = [
+        ("Genesis", ["gen", "ge"]),
+        ("Exodus", ["exod", "exo", "ex"]),
+        ("Leviticus", ["lev", "le"]),
+        ("Numbers", ["num", "nu"]),
+        ("Deuteronomy", ["deut", "dt", "de"]),
+        ("Joshua", ["josh", "jos"]),
+        ("Judges", ["judg", "jdg"]),
+        ("Ruth", ["ru"]),
+        ("1 Samuel", ["1 sam", "1 sa"]),
+        ("2 Samuel", ["2 sam", "2 sa"]),
+        ("1 Kings", ["1 kgs", "1 ki"]),
+        ("2 Kings", ["2 kgs", "2 ki"]),
+        ("1 Chronicles", ["1 chron", "1 chr"]),
+        ("2 Chronicles", ["2 chron", "2 chr"]),
+        ("Ezra", ["ezr"]),
+        ("Nehemiah", ["neh", "nehemia"]),
+        ("Esther", ["esth", "est"]),
+        ("Job", []),
+        ("Psalms", ["psalm", "ps", "psa", "pslm"]),
+        ("Proverbs", ["prov", "pro", "prv", "proverb", "provo", "prove"]),
+        ("Ecclesiastes", ["eccles", "eccl", "ecc", "ecclesiasties"]),
+        ("Song of Solomon", ["song of songs", "songs of solomon", "song of sol", "sos"]),
+        ("Isaiah", ["isa"]),
+        ("Jeremiah", ["jer"]),
+        ("Lamentations", ["lam"]),
+        ("Ezekiel", ["ezek", "eze"]),
+        ("Daniel", ["dan"]),
+        ("Hosea", ["hos"]),
+        ("Joel", []),
+        ("Amos", []),
+        ("Obadiah", ["obad", "oba"]),
+        ("Jonah", ["jon"]),
+        ("Micah", ["mic"]),
+        ("Nahum", ["nah"]),
+        ("Habakkuk", ["hab", "habakuk"]),
+        ("Zephaniah", ["zeph", "zep"]),
+        ("Haggai", ["hag"]),
+        ("Zechariah", ["zech", "zec"]),
+        ("Malachi", ["mal"]),
+        ("Matthew", ["matt", "mt"]),
+        ("Mark", ["mk", "march"]),
+        ("Luke", ["lk"]),
+        ("John", ["jn", "joh"]),
+        ("Acts", ["act", "acts of the apostles"]),
+        ("Romans", ["rom", "ro"]),
+        ("1 Corinthians", ["1 cor", "1 co", "1 corinthian"]),
+        ("2 Corinthians", ["2 cor", "2 co", "2 corinthian"]),
+        ("Galatians", ["gal", "galatian"]),
+        ("Ephesians", ["eph", "ephesian"]),
+        ("Philippians", ["phil", "php", "philippines", "phillipians", "philipians", "filipians", "philippian"]),
+        ("Colossians", ["col", "colossian", "collosians", "colosians"]),
+        ("1 Thessalonians", ["1 thess", "1 thes", "1 th"]),
+        ("2 Thessalonians", ["2 thess", "2 thes", "2 th"]),
+        ("1 Timothy", ["1 tim", "1 ti"]),
+        ("2 Timothy", ["2 tim", "2 ti"]),
+        ("Titus", ["tit"]),
+        ("Philemon", ["philem", "phm"]),
+        ("Hebrews", ["heb"]),
+        ("James", ["jas", "jm"]),
+        ("1 Peter", ["1 pet", "1 pe"]),
+        ("2 Peter", ["2 pet", "2 pe"]),
+        ("1 John", ["1 jn", "1 joh"]),
+        ("2 John", ["2 jn", "2 joh"]),
+        ("3 John", ["3 jn", "3 joh"]),
+        ("Jude", []),
+        ("Revelation", ["rev", "revelations", "revelation of john"]),
+    ]
+
+    static func name(_ book: Int) -> String {
+        (1...data.count).contains(book) ? data[book - 1].name : "Book \(book)"
+    }
+
+    /// Token sequences (lowercased) -> book number, longest first so "1 john" beats "john".
+    static let aliasList: [(tokens: [String], book: Int)] = {
+        var out: [(tokens: [String], book: Int)] = []
+        for (i, entry) in data.enumerated() {
+            for alias in [entry.name] + entry.aliases {
+                out.append((alias.lowercased().split(separator: " ").map(String.init), i + 1))
+            }
+        }
+        return out.sorted { $0.tokens.count > $1.tokens.count }
+    }()
+}
+
+extension Canon {
+    /// Single- and two-word full names used for fuzzy matching of misheard book names.
+    static let fuzzyNames: [(tokens: [String], book: Int)] = data.enumerated().compactMap { i, e in
+        let t = e.name.lowercased().split(separator: " ").map(String.init)
+        let core = t.last ?? ""
+        // Names that are also everyday words ("job number 7", "a roman 5…") must be matched exactly.
+        let commonWords: Set<Int> = [4, 7, 45]      // Numbers, Judges, Romans
+        return core.count >= 6 && !commonWords.contains(i + 1) ? (t, i + 1) : nil
+    }
+}
+
+enum EditDistance {
+    static func between(_ a: String, _ b: String) -> Int {
+        let a = Array(a), b = Array(b)
+        if a.isEmpty { return b.count }
+        if b.isEmpty { return a.count }
+        var prev = Array(0...b.count)
+        for i in 1...a.count {
+            var cur = [i] + [Int](repeating: 0, count: b.count)
+            for j in 1...b.count {
+                cur[j] = min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (a[i - 1] == b[j - 1] ? 0 : 1))
+            }
+            prev = cur
+        }
+        return prev[b.count]
+    }
+}

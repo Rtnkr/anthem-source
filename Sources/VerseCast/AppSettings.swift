@@ -1,0 +1,96 @@
+import Foundation
+
+struct OutputFormat: Hashable, Codable, Identifiable {
+    var width: Int
+    var height: Int
+    var fps: Int
+    var id: String { label }
+    var label: String { "\(width) x \(height) / \(fps)Hz" }
+
+    static let hd60 = OutputFormat(width: 1920, height: 1080, fps: 60)
+    static let all = [hd60, OutputFormat(width: 1920, height: 1080, fps: 30), OutputFormat(width: 1280, height: 720, fps: 60),
+                      OutputFormat(width: 1280, height: 720, fps: 30), OutputFormat(width: 3840, height: 2160, fps: 30)]
+}
+
+enum VerseMode: String, Codable, CaseIterable, Identifiable { case auto = "Auto", manual = "Manual"; var id: String { rawValue } }
+enum FollowMode: String, Codable, CaseIterable, Identifiable { case off = "Off", suggest = "Suggest", auto = "Auto"; var id: String { rawValue } }
+
+struct AppSettings: Codable, Equatable {
+    var verseMode: VerseMode = .auto
+    var primaryTranslation = "NKJV"
+    var wordStudy = true
+    var autoQuotes = false
+    var followChapter = true
+    var meaningSuggestions = true
+    var follow: FollowMode = .suggest
+    var speech = SpeechSettings()
+    var voiceCommands = true
+    var custom: [CustomCommand] = []
+    var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
+
+    init() {}
+
+    // Settings saved by an older version keep their values and take defaults for anything new.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let d = AppSettings()
+        verseMode = try c.decodeIfPresent(VerseMode.self, forKey: .verseMode) ?? d.verseMode
+        primaryTranslation = try c.decodeIfPresent(String.self, forKey: .primaryTranslation) ?? d.primaryTranslation
+        wordStudy = try c.decodeIfPresent(Bool.self, forKey: .wordStudy) ?? d.wordStudy
+        autoQuotes = try c.decodeIfPresent(Bool.self, forKey: .autoQuotes) ?? d.autoQuotes
+        followChapter = try c.decodeIfPresent(Bool.self, forKey: .followChapter) ?? d.followChapter
+        meaningSuggestions = try c.decodeIfPresent(Bool.self, forKey: .meaningSuggestions) ?? d.meaningSuggestions
+        follow = try c.decodeIfPresent(FollowMode.self, forKey: .follow) ?? d.follow
+        speech = try c.decodeIfPresent(SpeechSettings.self, forKey: .speech) ?? d.speech
+        voiceCommands = try c.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? d.voiceCommands
+        custom = try c.decodeIfPresent([CustomCommand].self, forKey: .custom) ?? d.custom
+        alertPresets = try c.decodeIfPresent([String].self, forKey: .alertPresets) ?? d.alertPresets
+    }
+    private enum Keys: String, CodingKey {
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets
+    }
+}
+
+struct OutputConfig: Codable, Equatable {
+    var enabled = true
+    var themeID = "azure"
+    var translationID: String?          // nil = same as the scripture panel
+    var target = "window"               // "window", "ndi", or "display:<id>"
+    var format = OutputFormat.hd60
+    var ndiName = "VerseCast"
+
+    init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
+         format: OutputFormat = .hd60, ndiName: String = "VerseCast") {
+        self.enabled = enabled; self.themeID = themeID; self.translationID = translationID
+        self.target = target; self.format = format; self.ndiName = ndiName
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        enabled = try c.decodeIfPresent(Bool.self, forKey: .enabled) ?? true
+        themeID = try c.decodeIfPresent(String.self, forKey: .themeID) ?? "azure"
+        translationID = try c.decodeIfPresent(String.self, forKey: .translationID)
+        target = try c.decodeIfPresent(String.self, forKey: .target) ?? "window"
+        format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? .hd60
+        ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "VerseCast"
+    }
+    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName }
+}
+
+struct Detection: Identifiable {
+    enum Kind { case spoken, quote, paraphrase, word, command }
+    let id = UUID()
+    let kind: Kind
+    var ref: VerseRef?
+    var entry: LexiconEntry?
+    var title: String
+    var subtitle = ""
+    var score: Double?
+    let date = Date()
+}
+
+struct QueueItem: Identifiable, Equatable {
+    let id = UUID()
+    var content: LiveContent
+    var title: String
+}
