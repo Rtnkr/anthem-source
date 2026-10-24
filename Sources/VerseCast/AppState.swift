@@ -110,6 +110,11 @@ final class AppState: ObservableObject {
         currentID = fresh.id
         sessions = [fresh] + SessionStore.loadAll()
         if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
+        // Once, on upgrade: Apple alone proved faster and more accurate on references than the old "Both" default.
+        if !UserDefaults.standard.bool(forKey: "engineMovedToApple") {
+            settings.speech.engine = .apple
+            UserDefaults.standard.set(true, forKey: "engineMovedToApple")
+        }
         if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) {
             outputs = Self.defaultOutputs.merging(o) { $1 }      // outputs added in a later version start switched off
         }
@@ -378,7 +383,7 @@ final class AppState: ObservableObject {
             case .reference(let ref):
                 // A bare chapter waits longer: the verse number may still be coming.
                 guard endTime(f) <= windowEnd - (f.chapterOnly ? 2.0 : 0.6) else { continue }
-                if applyParakeetRef(ref, at: endTime(f)) { acted = true }
+                if applyParakeetRef(ref, at: endTime(f), chapterOnly: f.chapterOnly) { acted = true }
                 pkLastAction = max(pkLastAction, endTime(f))
             }
         }
@@ -395,9 +400,11 @@ final class AppState: ObservableObject {
         }
     }
 
-    private func applyParakeetRef(_ ref: VerseRef, at time: Double) -> Bool {
+    private func applyParakeetRef(_ ref: VerseRef, at time: Double, chapterOnly: Bool = false) -> Bool {
         // Apple already acted on this very reference around now: nothing to add.
         if ledger.contains(where: { $0.key == "ref:\(ref.label)" && abs($0.time - time) < 4 }) { return false }
+        // A bare chapter never overrides a verse Apple has already found in it ("James 5" must not undo "James 5:9").
+        if chapterOnly, ledger.contains(where: { $0.source == .apple && $0.ref?.book == ref.book && $0.ref?.chapter == ref.chapter && abs($0.time - time) < 6 }) { return false }
         // Apple heard something different at the same moment: Parakeet's reading is the correction.
         let earlier = ledger.last { $0.source == .apple && $0.ref != nil && $0.ref != ref && abs($0.time - time) < 2.5 }
         _ = claim("ref:\(ref.label)", time: time, source: .parakeet, ref: ref)
