@@ -200,7 +200,10 @@ enum ReferenceParser {
         // A number that is itself a real chapter ("Psalm 131", "Psalm 119") stays the chapter, not 13:1 or 11:9.
         let asChapter = Int(t[j]).flatMap { translation?.hasChapter(book, $0) }
         let isBlob = (t[j].count >= 3 && asChapter != true) || (t[j].count == 2 && asChapter == false)
-        if isBlob, let (c, v) = splitBlob(t[j], book: book, translation: translation) {
+        // Someone who said the word "chapter" gave a chapter. A number that isn't one ("John chapter 29": John has 21)
+        // is a mis-heard digit, not "2:9", so it reads as nothing rather than as the wrong verse.
+        let saidChapter = t[start] == "chapter"
+        if isBlob, !saidChapter, let (c, v) = splitBlob(t[j], book: book, translation: translation) {
             return (VerseRef(book: book, chapter: c, start: v), j + 1, false)
         }
         guard let chapter = number(t, &j) else { return nil }
