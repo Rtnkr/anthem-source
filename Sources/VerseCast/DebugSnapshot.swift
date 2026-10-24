@@ -62,6 +62,41 @@ enum DebugSnapshot {
                            QueueItem(content: .verse(VerseRef(book: 19, chapter: 23, start: 1)), title: "Psalms 23:1")]
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
+        // `VC_PARSE="Psalm 131|John 316"` prints what each line is read as.
+        if let lines = ProcessInfo.processInfo.environment["VC_PARSE"] {
+            for line in lines.split(separator: "|") {
+                print("parse \"\(line)\" →", ReferenceParser.find(in: String(line), translation: state.translation).map(\.label))
+            }
+            NSApp.terminate(nil); return
+        }
+        // `VC_VIDEOTEST=<file.mp4>` checks a background video plays and hands frames to NDI.
+        if let file = ProcessInfo.processInfo.environment["VC_VIDEOTEST"] {
+            guard let name = state.themes.importBackground(URL(fileURLWithPath: file)) else { print("video: import failed"); NSApp.terminate(nil); return }
+            for i in 1...4 {
+                try? await Task.sleep(for: .milliseconds(700))
+                let f = VideoBackgrounds.shared.frame(name)
+                print("video frame \(i):", f.map { "\($0.width)x\($0.height)" } ?? "none", "| time", String(format: "%.2f", VideoBackgrounds.shared.clip(name)?.player.currentTime().seconds ?? -1))
+            }
+            // Show it the way an output window does, scaled down inside a smaller window.
+            var theme = Theme.presets[0]; theme.background = .video; theme.videoFile = name; theme.imageDim = 0.2
+            let w = NSWindow(contentRect: NSRect(x: 200, y: 200, width: 800, height: 450), styleMask: [.titled], backing: .buffered, defer: false)
+            w.title = "VideoTest"
+            w.contentView = NSHostingView(rootView: ScaledCanvas(content: .verse(VerseRef(book: 43, chapter: 3, start: 16)), translation: state.translation, theme: theme))
+            w.orderFrontRegardless()
+            print("video window up"); fflush(stdout)
+            try? await Task.sleep(for: .seconds(6))
+            try? FileManager.default.removeItem(at: AppPaths.backgroundsDir.appendingPathComponent(name))
+            NSApp.terminate(nil); return
+        }
+        // `VC_REMOTE=<seconds>` switches remote control on and keeps running that long, to test it from outside.
+        if let secs = ProcessInfo.processInfo.environment["VC_REMOTE"].flatMap(Double.init) {
+            state.settings.remoteControl = true
+            print("remote:", state.remote.summary); fflush(stdout)
+            try? await Task.sleep(for: .seconds(secs))
+            print("live at end:", state.live.map { $0.key } ?? "nil", "| outputsLive:", state.outputsLive, "| mode:", state.settings.verseMode.rawValue, "| theme:", state.outputTheme("main").name)
+            state.settings.remoteControl = false
+            NSApp.terminate(nil); return
+        }
         if ProcessInfo.processInfo.environment["VC_KEYTEST"] != nil {
             try? await Task.sleep(for: .seconds(1.5))
             guard let win = NSApp.windows.first(where: { $0.title == "VerseCast" }) else { print("keytest: no window"); NSApp.terminate(nil); return }
@@ -75,6 +110,15 @@ enum DebugSnapshot {
                 NSApp.sendEvent(ev)
                 try? await Task.sleep(for: .milliseconds(200))
                 print("key \(name):", state.live.map { $0.key } ?? "nil")
+            }
+            state.clear()
+            state.goTo(VerseRef(book: 19, chapter: 119, start: 1))
+            for (name, chars, code) in [("1", "1", UInt16(18)), ("2", "2", 19), ("l", "l", 37), ("tab", "\t", 48)] {
+                let ev = NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
+                                          windowNumber: win.windowNumber, context: nil, characters: chars, charactersIgnoringModifiers: chars, isARepeat: false, keyCode: code)!
+                NSApp.sendEvent(ev)
+                try? await Task.sleep(for: .milliseconds(150))
+                print("key \(name): selected", state.selStart ?? 0, "| outputsLive", state.outputsLive, "| topic search", state.searchByTopic)
             }
             NSApp.terminate(nil); return
         }

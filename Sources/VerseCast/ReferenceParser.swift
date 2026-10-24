@@ -197,7 +197,9 @@ enum ReferenceParser {
         guard j < t.count else { return nil }
 
         // Run-together "828" (or "56" when there is no chapter 56) straight after the book name.
-        let isBlob = t[j].count >= 3 || (t[j].count == 2 && Int(t[j]).map { translation?.hasChapter(book, $0) == false } == true)
+        // A number that is itself a real chapter ("Psalm 131", "Psalm 119") stays the chapter, not 13:1 or 11:9.
+        let asChapter = Int(t[j]).flatMap { translation?.hasChapter(book, $0) }
+        let isBlob = (t[j].count >= 3 && asChapter != true) || (t[j].count == 2 && asChapter == false)
         if isBlob, let (c, v) = splitBlob(t[j], book: book, translation: translation) {
             return (VerseRef(book: book, chapter: c, start: v), j + 1, false)
         }

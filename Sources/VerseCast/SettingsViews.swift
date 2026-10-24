@@ -8,7 +8,7 @@ struct SettingsSheet: View {
     @EnvironmentObject var state: AppState
     let close: () -> Void
     @State private var page = ProcessInfo.processInfo.environment["VC_PAGE"] ?? "Scripture"
-    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Linked Macs", "link"), ("Data", "externaldrive")]
+    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Linked Macs", "link"), ("Remote control", "dot.radiowaves.left.and.right"), ("Data", "externaldrive")]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -21,7 +21,7 @@ struct SettingsSheet: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Text("VerseCast 0.4").font(.system(size: 11)).foregroundStyle(UI.dim)
+                Text("VerseCast " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")).font(.system(size: 11)).foregroundStyle(UI.dim)
             }
             .padding(24).frame(width: 240).background(UI.bg)
             VStack(spacing: 0) {
@@ -38,6 +38,7 @@ struct SettingsSheet: View {
                     case "Audio": AudioSettings()
                     case "Language": LanguageSettings()
                     case "Linked Macs": LinkSettings()
+                    case "Remote control": RemoteSettings()
                     default: DataSettings()
                     }
                 }
@@ -251,6 +252,38 @@ struct LinkSettings: View {
     }
 }
 
+struct RemoteSettings: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SettingRow(title: "Allow remote control", detail: "Control VerseCast from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. Anyone on the network can use it while it's on.") {
+                Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Ports", detail: state.remote.summary) {
+                HStack {
+                    Text("OSC").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    TextField("", value: $state.settings.oscPort, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 70)
+                    Text("Web").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    TextField("", value: $state.settings.httpPort, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 70)
+                }
+            }
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Phone remote").font(.system(size: 14, weight: .semibold))
+                Text("On a phone or tablet on the same Wi-Fi, open  http://\(RemoteControl.hostName):\(String(state.settings.httpPort))  for Next, Previous, Show, Clear, LIVE, Black and a box to type a reference.")
+                    .font(.system(size: 13)).foregroundStyle(UI.dim).textSelection(.enabled)
+                Text("Stream Deck / Companion (OSC)").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
+                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/versecast/next · /versecast/prev · /versecast/show · /versecast/hide · /versecast/black · /versecast/live\n/versecast/goto \"John 3:16\" · /versecast/theme \"Azure\" · /versecast/mode \"auto\" · /versecast/translation \"NIV\"\n/versecast/nextslide · /versecast/prevslide · /versecast/alert \"text\" · /versecast/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
+                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
+                Text("Web API").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
+                Text("GET /api/status · GET /api/health\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next — same actions as OSC.")
+                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
+            }
+            .padding(24).frame(maxWidth: .infinity, alignment: .leading)
+        }
+    }
+}
+
 struct DataSettings: View {
     @EnvironmentObject var state: AppState
 
@@ -425,11 +458,14 @@ struct HelpSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     block("Getting started", "1. Press “Start transcribing” and allow Microphone access when macOS asks.\n2. Say a reference — “turn to John 3:16”, “Romans 8 28”, “second Timothy three sixteen”. It appears under Recent detections and, in Auto mode, goes straight to the screen.\n3. Quotes and paraphrases without a reference show up as suggestions with a percentage.\n4. Use Queue to line verses up in advance, and LIVE / BLACK / CLEAR to control what the congregation sees.")
+                    block("Best audio: take a feed from the sound desk", "Detection is only as good as what VerseCast hears. A room microphone picks up echo, music and the congregation; a feed from the mixer is clean.\n1. Connect a spare output on the mixer (an aux send or the record out) to a USB audio interface, and plug that into the Mac.\n2. Settings → Audio → Microphone: choose the USB interface.\n3. Settings → Audio → Test microphone, then adjust Input volume until the meter moves well without hitting the top.\n4. Press “Start transcribing”.\nAsk your sound team to send only the preacher's microphone to that output — not the band or the room.")
                     block("If nothing is being heard", "• Settings → Audio → Transcription engine: Apple (instant), Parakeet (more accurate, about a second behind) or Both (recommended — Apple shows the verse immediately and Parakeet corrects it). The first time Parakeet is used it downloads about 450 MB.\n• Check the level meter beside “Live transcript” moves when you speak.\n• Open Settings → Audio → Test microphone, and pick the right microphone.\n• If macOS blocked access, open System Settings → Privacy & Security → Microphone and enable VerseCast, then restart the app.\n• Settings → Data → Reveal log shows what the recognizer heard (~/Library/Logs/VerseCast.log).")
                     block("Voice commands", "“next verse”, “previous verse”, “next chapter”, “clear screen”, “black screen”, “next slide”. Name a translation to switch to it — “switch to ESV”, “give me NIV”, “John 3:16 in NASB”, “put that in NIV”. After a chapter is on screen you can say “verse 9”, “from 8 onwards” or “chapter 42”. Add your own phrases in Settings → Audio.")
-                    block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen · ⌘↩ go live · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
-                    block("Outputs & NDI", "Outputs (top right) lets you send the main output and a second output to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
-                    block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background, panel and transition. Built-in themes duplicate automatically when you edit them.")
+                    block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen (in the search box, Esc just leaves the box) · ⌘↩ go live · 0–9 jump to that verse of the open chapter (type 1 then 2 quickly for verse 12) · L turn LIVE on or off · Tab switch the search box between reference and topic search · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
+                    block("Searching", "Reference search (book icon): type “john 3:16” or just “jo” to pick a book; the chapter follows as you type. Topic search (quote icon, or press Tab): type a phrase or theme — “do not worry about tomorrow”, “God's love” — and matching verses appear as you type, by meaning and by exact words.")
+                    block("Outputs & NDI", "Outputs (top right) lets you send up to four outputs to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
+                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run VerseCast over the church network: next/previous, show, clear, LIVE, black, Auto/Manual, theme, and going to a reference. Open the address shown there on a phone for a ready-made remote.")
+                    block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background — colour, gradient, image or a looping video — panel and transition. Built-in themes duplicate automatically when you edit them. Use Export and Import to move themes between Macs.")
                 }
                 .padding(24)
             }

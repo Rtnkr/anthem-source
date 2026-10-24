@@ -259,8 +259,7 @@ struct MainOutputPanel: View {
             VStack(spacing: 12) {
                 HStack {
                     Picker("", selection: $which) {
-                        Text("Main Output").tag("main")
-                        Text("Output 2").tag("out2")
+                        ForEach(AppState.outputIDs, id: \.self) { Text(AppState.outputTitle($0)).tag($0) }
                     }
                     .labelsHidden().pickerStyle(.menu).font(.system(size: 15, weight: .semibold)).frame(width: 160)
                     Spacer()
@@ -361,10 +360,16 @@ struct ScriptureBrowser: View {
                     .labelsHidden().frame(width: 100)
                     .padding(6).background(UI.panel, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(UI.stroke))
                 HStack {
-                    Image(systemName: "magnifyingglass").foregroundStyle(UI.dim)
+                    Button { state.searchByTopic.toggle(); focused = true } label: {
+                        Image(systemName: state.searchByTopic ? "text.quote" : "book.closed").frame(width: 18)
+                    }
+                    .buttonStyle(.plain).foregroundStyle(state.searchByTopic ? UI.accent : UI.dim)
+                    .help(state.searchByTopic ? "Topic search — finds verses by meaning. Tab switches to reference search."
+                                              : "Reference search — type a book and chapter. Tab switches to topic search.")
                     TextField(refPlaceholder, text: $field)
                         .textFieldStyle(.plain).focused($focused)
                         .onSubmit(submit)
+                        .onChange(of: field) { _, _ in typed() }
                     if !field.isEmpty { Button { field = ""; searching = false } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(UI.dim) }
                 }
                 .padding(.horizontal, 12).frame(height: 44)
@@ -373,31 +378,88 @@ struct ScriptureBrowser: View {
                 Button { state.stepChapter(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
             }
             .frame(height: 48)
+            .onChange(of: state.focusSearch) { _, _ in focused = true; typed() }
 
             VStack(spacing: 0) {
                 HStack {
-                    Text(searching ? "SEARCH RESULTS" : "\(Canon.name(state.browseBook).uppercased()) \(state.browseChapter)")
+                    Text(searching ? "SEARCH RESULTS" : !books.isEmpty ? "BOOKS" : "\(Canon.name(state.browseBook).uppercased()) \(state.browseChapter)")
                         .font(.system(size: 13, weight: .medium)).foregroundStyle(UI.dim)
                     Spacer()
                     if searching { Button("Back to chapter") { searching = false }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(UI.accent) }
                 }
                 .padding(.horizontal, 14).frame(height: 38)
-                if searching { searchList } else { verseList }
+                if searching { searchList } else if !books.isEmpty { bookList } else { verseList }
             }
             .background(UI.panel, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(UI.stroke))
         }
     }
 
-    private var refPlaceholder: String { state.preview?.label ?? "Genesis 1:1 — or search by meaning" }
+    private var refPlaceholder: String {
+        state.searchByTopic ? "Search by topic or phrase — “do not worry about tomorrow”" : state.preview?.label ?? "Genesis 1:1"
+    }
 
-    private func submit() {
+    /// Book names matching what's been typed so far ("jo" → Joshua, Job, Joel, John, Jonah…), before any chapter number.
+    private var books: [Int] {
+        let q = field.trimmingCharacters(in: .whitespaces).lowercased()
+        guard !state.searchByTopic, focused, !q.isEmpty, !q.contains(where: { $0.isNumber && q.first != $0 }), q.count <= 20 else { return [] }
+        return Canon.data.indices.filter { i in
+            ([Canon.data[i].name] + Canon.data[i].aliases).contains { $0.lowercased().hasPrefix(q) }
+        }.map { $0 + 1 }
+    }
+
+    @State private var searchTask: Task<Void, Never>?
+
+    /// Reference mode follows the typing ("john 3:16" selects it as you go); topic mode searches after a short pause.
+    private func typed() {
+        searchTask?.cancel()
         let q = field.trimmingCharacters(in: .whitespaces)
-        defer { focused = false }          // hand the arrow keys back to verse navigation
-        guard !q.isEmpty else { return }
-        if state.goToTyped(q) { field = ""; searching = false; return }
+        guard !q.isEmpty else { searching = false; return }
+        if !state.searchByTopic { searching = false; state.goToTyped(q); return }
+        searchTask = Task {
+            try? await Task.sleep(for: .milliseconds(300))
+            guard !Task.isCancelled else { return }
+            runSearch(q)
+        }
+    }
+
+    private func runSearch(_ q: String) {
         hits = state.meaningSearch(q)
         words = state.translation?.search(q, limit: 30) ?? []
         searching = true
+    }
+
+    private func submit() {
+        let q = field.trimmingCharacters(in: .whitespaces)
+        guard !q.isEmpty else { focused = false; return }
+        if state.searchByTopic { runSearch(q); return }
+        defer { focused = false }          // hand the arrow keys back to verse navigation
+        if state.goToTyped(q) { field = ""; searching = false; return }
+        if let b = books.first { openBook(b); return }
+        runSearch(q)                       // not a reference: search by meaning instead
+    }
+
+    private func openBook(_ b: Int) {
+        state.goTo(VerseRef(book: b, chapter: 1, start: 1))
+        field = ""; searching = false; focused = false
+    }
+
+    private var bookList: some View {
+        ScrollView {
+            LazyVStack(spacing: 6) {
+                ForEach(books, id: \.self) { b in
+                    HStack {
+                        Text(Canon.name(b)).font(.system(size: 14, weight: .medium))
+                        Spacer()
+                        Text("\(state.translation?.lastChapter(b) ?? 0) chapters").font(.system(size: 11)).foregroundStyle(UI.dim)
+                    }
+                    .padding(.horizontal, 12).padding(.vertical, 10)
+                    .background(UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                    .contentShape(Rectangle())
+                    .onTapGesture { openBook(b) }
+                }
+            }
+            .padding(.horizontal, 10).padding(.bottom, 10)
+        }
     }
 
     private var verseList: some View {

@@ -161,6 +161,8 @@ final class NDIBroadcaster: ObservableObject {
         var signature = ""
         var error: String?
         var format = OutputFormat.hd60
+        var video: String?          // background video file, drawn under the rendered text every frame
+        var videoDim = 0.0
     }
 
     @Published var status = "Off"
@@ -202,7 +204,13 @@ final class NDIBroadcaster: ObservableObject {
         let changedContent = !src.signature.hasPrefix("\(content?.key ?? "none")|")
         src.signature = sig
 
-        let renderer = ImageRenderer(content: OutputCanvas(content: content, translation: translation, theme: theme, animated: false, alert: alert, blackout: blackout))
+        // A video background is drawn frame by frame in `pump`; the text is rendered over a clear background.
+        var drawn = theme
+        let video = theme.background == .video ? theme.videoFile : nil
+        if video != nil { drawn.background = .transparent }
+        src.video = video
+        src.videoDim = theme.imageDim
+        let renderer = ImageRenderer(content: OutputCanvas(content: content, translation: translation, theme: drawn, animated: false, alert: alert, blackout: blackout))
         renderer.scale = 1
         renderer.isOpaque = false
         guard let image = renderer.cgImage else { return }
@@ -229,8 +237,8 @@ final class NDIBroadcaster: ObservableObject {
         idleTicks += 1
         for src in sources.values where src.sender != nil {
             let animating = src.previous != nil && Date().timeIntervalSince(src.started) < src.duration + 0.05
-            // 30 fps while a transition runs, ~4 fps otherwise so receivers keep the source alive.
-            if animating || idleTicks % 8 == 0 { pump(src) }
+            // 30 fps while a transition or video runs, ~4 fps otherwise so receivers keep the source alive.
+            if animating || src.video != nil || idleTicks % 8 == 0 { pump(src) }
         }
     }
 
@@ -242,7 +250,13 @@ final class NDIBroadcaster: ObservableObject {
         let kind = src.transition
         let rect = CGRect(origin: .zero, size: OutputCanvas.size)
         let e = CGFloat(t * t * (3 - 2 * t))        // smoothstep
+        let videoFrame = src.video.flatMap { VideoBackgrounds.shared.frame($0) }
+        let dim = src.videoDim
         sender.send { ctx in
+            if let videoFrame {
+                ctx.drawFilling(videoFrame, in: rect)
+                ctx.setFillColor(CGColor(gray: 0, alpha: dim)); ctx.fill(rect)
+            }
             guard let prev, kind != .cut else { ctx.draw(cur, in: rect); return }
             ctx.saveGState(); ctx.setAlpha(1 - e); ctx.draw(prev, in: rect); ctx.restoreGState()
             ctx.saveGState(); ctx.setAlpha(e)

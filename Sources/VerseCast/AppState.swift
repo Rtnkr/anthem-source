@@ -12,7 +12,13 @@ final class AppState: ObservableObject {
         let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[1]
     }
-    static let outputIDs = ["main", "out2"]
+    static let outputIDs = ["main", "out2", "out3", "out4"]
+    static let defaultOutputs: [String: OutputConfig] = [
+        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "VerseCast"),
+        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "VerseCast Output 2"),
+        "out3": OutputConfig(enabled: false, themeID: "azure", ndiName: "VerseCast Output 3"),
+        "out4": OutputConfig(enabled: false, themeID: "azure", ndiName: "VerseCast Output 4"),
+    ]
 
     // Bibles
     @Published var translations: [Translation] = []
@@ -22,10 +28,7 @@ final class AppState: ObservableObject {
 
     // Settings + outputs
     @Published var settings = AppSettings() { didSet { settingsChanged(old: oldValue) } }
-    @Published var outputs: [String: OutputConfig] = [
-        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "VerseCast"),
-        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "VerseCast Output 2"),
-    ] { didSet { outputsChanged() } }
+    @Published var outputs: [String: OutputConfig] = AppState.defaultOutputs { didSet { outputsChanged() } }
 
     // Live state
     @Published var live: LiveContent?
@@ -63,6 +66,7 @@ final class AppState: ObservableObject {
     var library = LibraryStore()
     let ndi = NDIBroadcaster()
     let link = LinkService()
+    let remote = RemoteControl()
     /// A linked Mac switched to a translation this Mac doesn't have; keep reporting it rather than overriding theirs.
     private var linkedTranslationMissing: String?
     private let windows = OutputWindows()
@@ -87,7 +91,7 @@ final class AppState: ObservableObject {
     func outputTranslation(_ id: String) -> Translation? {
         outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
     }
-    static func outputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output 2" }
+    static func outputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output " + id.dropFirst(3) }
 
     var currentSession: SermonSession {
         get { sessions.first { $0.id == currentID } ?? SermonSession(title: "Untitled") }
@@ -106,17 +110,25 @@ final class AppState: ObservableObject {
         currentID = fresh.id
         sessions = [fresh] + SessionStore.loadAll()
         if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
-        if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) { outputs = o }
+        if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) {
+            outputs = Self.defaultOutputs.merging(o) { $1 }      // outputs added in a later version start switched off
+        }
         selectedID = settings.primaryTranslation
         speech.settings = settings.speech
         ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
 
-        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange] {
+        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange, remote.objectWillChange] {
             cancellables.append(pub.sink { [weak self] _ in self?.objectWillChange.send() })
         }
         cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI(); self?.publishLink() } })
         link.onReceive = { [weak self] s in self?.applyLinked(s) }
-        if settings.link { link.start() }
+        if settings.link, DebugSnapshot.path == nil { link.start() }      // test runs never join the real Macs
+        remote.perform = { [weak self] action, value in
+            guard let self else { return "not ready" }
+            return self.remoteAction(action, value)
+        }
+        remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -137,7 +149,8 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
-        if settings.link != old.link { settings.link ? link.start() : link.stop() }
+        if settings.link != old.link, DebugSnapshot.path == nil { settings.link ? link.start() : link.stop() }
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort)
     }
 
     private func outputsChanged() {
@@ -306,7 +319,7 @@ final class AppState: ObservableObject {
         if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
         lastRef = (ref, Date())
         addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Reading along", score: best.score))
-        show(ref)
+        if settledOnScreen { show(ref) }
     }
 
     // MARK: Two recognisers, one set of events
@@ -422,7 +435,7 @@ final class AppState: ObservableObject {
                     owner.addDetection(Detection(kind: hit.kind == .quote ? .quote : .paraphrase, ref: hit.ref, title: hit.ref.label,
                                                  subtitle: hit.kind == .quote ? "Quote" : "Paraphrase", score: hit.score))
                 }
-                if owner.settings.autoQuotes, owner.settings.verseMode == .auto, let top = good.first, top.kind == .quote, top.score >= 0.8 {
+                if owner.settings.autoQuotes, owner.settings.verseMode == .auto, owner.settledOnScreen, let top = good.first, top.kind == .quote, top.score >= 0.8 {
                     owner.goTo(top.ref); owner.show(top.ref)
                 }
             }
@@ -439,7 +452,7 @@ final class AppState: ObservableObject {
             Log.write("quote: \(ref.label) matched=\(hit.matched) score=\(String(format: "%.2f", hit.score))")
         }
         // A long, clean match is unmistakable; shorter ones stay as a card for the operator.
-        if settings.autoQuotes, settings.verseMode == .auto, hit.score >= 0.6, hit.matched >= 6 { show(ref) }
+        if settings.autoQuotes, settings.verseMode == .auto, settledOnScreen, hit.score >= 0.6, hit.matched >= 6 { show(ref) }
     }
 
     private func detectWords(in text: String) {
@@ -512,9 +525,15 @@ final class AppState: ObservableObject {
 
     // MARK: Display control
 
+    /// When a verse last went on screen. Auto mode lets a verse sit for a moment before a quote or read-along
+    /// replaces it, so the screen doesn't flicker between near-matches. Spoken references always go straight up.
+    private var shownAt = Date.distantPast
+    var settledOnScreen: Bool { Date().timeIntervalSince(shownAt) > 4 }
+
     func show(_ ref: VerseRef) {
         goTo(ref)
         blackout = false
+        if live != .verse(ref) { shownAt = Date() }
         if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)]") }
         live = .verse(ref)
         if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }
@@ -560,19 +579,43 @@ final class AppState: ObservableObject {
         }
     }
 
-    private var keyMonitor: Any?
-
     /// Decides what an unmodified key does. Returns true when it was handled (and should be swallowed).
-    func handleKey(code: UInt16, textEditing: Bool) -> Bool {
+    /// `textEditing`: a text field has text the arrows could move through; `inField`: a text field has focus at all.
+    func handleKey(code: UInt16, chars: String = "", textEditing: Bool, inField: Bool = false) -> Bool {
         switch code {
         case 124, 125: if textEditing { return false }; arrow(1)       // → ↓
         case 123, 126: if textEditing { return false }; arrow(-1)      // ← ↑
         case 36, 76: if textEditing { return false }; showPreview()    // return
         case 53: clear()                                               // escape
-        default: return false
+        case 48: searchByTopic.toggle(); focusSearch += 1               // tab: reference ⇄ topic search
+        default:
+            if inField { return false }
+            if chars == "l" { outputsLive.toggle(); return true }
+            if let d = Int(chars), chars.count == 1 { typeVerseDigit(d); return true }
+            return false
         }
         return true
     }
+
+    /// Search box mode, toggled with Tab: a reference ("John 3:16") or a topic ("do not worry about tomorrow").
+    @Published var searchByTopic = false
+    /// Bumped to ask the search box to take keyboard focus.
+    @Published var focusSearch = 0
+
+    private var verseDigits = ""
+    private var verseDigitsAt = Date.distantPast
+
+    /// Number keys jump to a verse of the open chapter: "1" then "2" quickly selects verse 12.
+    private func typeVerseDigit(_ d: Int) {
+        if Date().timeIntervalSince(verseDigitsAt) > 1 { verseDigits = "" }
+        verseDigitsAt = Date()
+        verseDigits += String(d)
+        guard let tr = translation else { return }
+        if let n = Int(verseDigits), tr.hasVerse(browseBook, browseChapter, n) { selStart = n; selEnd = n }
+        else if d > 0, tr.hasVerse(browseBook, browseChapter, d) { verseDigits = String(d); selStart = d; selEnd = d }
+    }
+
+    private var keyMonitor: Any?
 
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
@@ -580,9 +623,12 @@ final class AppState: ObservableObject {
             guard let window = event.window ?? NSApp.keyWindow, !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
             // Arrow keys move a text cursor only when there is text to move through.
-            var typing = false
-            if let editor = window.firstResponder as? NSText { typing = !editor.string.isEmpty }
-            return MainActor.assumeIsolated { self.handleKey(code: event.keyCode, textEditing: typing) } ? nil : event
+            var typing = false, inField = false
+            if let editor = window.firstResponder as? NSText { typing = !editor.string.isEmpty; inField = true }
+            // Escape in a text field just leaves the field, rather than clearing the screen mid-search.
+            if event.keyCode == 53, inField { window.makeFirstResponder(nil); return nil }
+            let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
+            return MainActor.assumeIsolated { self.handleKey(code: event.keyCode, chars: chars, textEditing: typing, inField: inField) } ? nil : event
         }
     }
 
@@ -633,6 +679,58 @@ final class AppState: ObservableObject {
         }
         guard let (i, _) = best else { return }
         if settings.follow == .auto { present(slides: activeSlides, at: i) } else { slideSuggestion = i }
+    }
+
+    // MARK: Remote control
+
+    /// One action from OSC or the web remote. Returns an error message, or nil when it worked.
+    func remoteAction(_ action: String, _ value: String?) -> String? {
+        let v = value?.trimmingCharacters(in: .whitespaces) ?? ""
+        func flag(_ current: Bool) -> Bool {
+            switch v.lowercased() {
+            case "1", "true", "on", "yes": true
+            case "0", "false", "off", "no": false
+            default: !current
+            }
+        }
+        switch action {
+        case "next": arrow(1)
+        case "prev", "previous": arrow(-1)
+        case "nextslide": stepSlide(1)
+        case "prevslide": stepSlide(-1)
+        case "show": outputsLive = true; if live == nil { showPreview() }
+        case "hide", "clear": clear()
+        case "black": blackout = flag(blackout)
+        case "live", "on_air": outputsLive = flag(outputsLive)
+        case "mode":
+            guard let m = VerseMode.allCases.first(where: { $0.rawValue.lowercased() == v.lowercased() }) else { return "mode must be auto or manual" }
+            settings.verseMode = m
+        case "theme":
+            guard let t = themes.all.first(where: { $0.name.lowercased() == v.lowercased() || $0.id == v }) else { return "no theme named “\(v)”" }
+            var c = outputConfig("main"); c.themeID = t.id; outputs["main"] = c
+        case "goto", "verse":
+            guard let ref = ReferenceParser.find(in: v, translation: translation).first else { return "not a reference: “\(v)”" }
+            show(ref)
+        case "translation":
+            guard let tr = translations.first(where: { $0.id.lowercased() == v.lowercased() }) else { return "no translation “\(v)”" }
+            selectedID = tr.id
+        case "alert": if v.isEmpty { hideAlert() } else { showAlert(v) }
+        case "hidealert": hideAlert()
+        default: return "unknown action “\(action)” — try: " + RemoteControl.actions.joined(separator: ", ")
+        }
+        return nil
+    }
+
+    private func remoteStatus() -> [String: Any] {
+        var label: String?
+        switch live {
+        case .verse(let r)?: label = r.label
+        case .slide(let s)?: label = s.title.isEmpty ? "Slide" : s.title
+        case nil: label = nil
+        }
+        return ["live": label ?? NSNull(), "outputsLive": outputsLive, "blackout": blackout, "mode": settings.verseMode.rawValue,
+                "translation": selectedID, "theme": outputTheme("main").name, "listening": speech.isListening,
+                "themes": themes.all.map(\.name), "translations": translations.map(\.id)]
     }
 
     // MARK: Linked Macs

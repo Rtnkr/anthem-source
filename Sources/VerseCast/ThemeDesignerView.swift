@@ -100,12 +100,14 @@ struct ThemeDesignerView: View {
                                 .background(checker)
                             HStack {
                                 Text(t.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
-                                if state.outputConfig("main").themeID == t.id { badge("Output 1") }
-                                if state.outputConfig("out2").themeID == t.id { badge("Output 2") }
+                                ForEach(Array(AppState.outputIDs.enumerated()), id: \.offset) { n, id in
+                                    if state.outputConfig(id).themeID == t.id, id == "main" || state.outputConfig(id).enabled { badge("Output \(n + 1)") }
+                                }
                                 Spacer()
                                 Menu {
-                                    Button("Use for Output 1") { var c = state.outputConfig("main"); c.themeID = t.id; state.outputs["main"] = c }
-                                    Button("Use for Output 2") { var c = state.outputConfig("out2"); c.themeID = t.id; state.outputs["out2"] = c }
+                                    ForEach(Array(AppState.outputIDs.enumerated()), id: \.offset) { n, id in
+                                        Button("Use for Output \(n + 1)") { var c = state.outputConfig(id); c.themeID = t.id; state.outputs[id] = c }
+                                    }
                                     Button("Duplicate") { select(state.themes.duplicate(t)) }
                                     if !t.builtIn { Button("Delete", role: .destructive) { state.themes.delete(t.id); if selectedID == t.id { select(Theme.presets[0]) } } }
                                 } label: { Image(systemName: "ellipsis") }.menuStyle(.borderlessButton).frame(width: 24)
@@ -278,6 +280,11 @@ struct ThemeDesignerView: View {
                         Button("Choose image…") { chooseImage() }.buttonStyle(PillButtonStyle())
                         label("Dim"); Slider(value: bind(\.imageDim), in: 0...0.9)
                     }
+                    if draft.background == .video {
+                        Button("Choose video…") { chooseVideo() }.buttonStyle(PillButtonStyle())
+                        label(draft.videoFile == nil ? "MP4 or MOV; it loops silently." : "Loops silently on every output, NDI included.")
+                        label("Dim"); Slider(value: bind(\.imageDim), in: 0...0.9)
+                    }
                 }
                 if draft.panel != nil {
                     section("Panel") {
@@ -340,6 +347,12 @@ struct ThemeDesignerView: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.image]
         if panel.runModal() == .OK, let url = panel.url, let name = state.themes.importBackground(url) { edit { $0.imageFile = name } }
+    }
+
+    private func chooseVideo() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.movie, .mpeg4Movie, .quickTimeMovie]
+        if panel.runModal() == .OK, let url = panel.url, let name = state.themes.importBackground(url) { edit { $0.videoFile = name } }
     }
 
     private func importTheme() {

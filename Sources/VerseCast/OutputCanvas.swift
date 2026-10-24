@@ -223,6 +223,15 @@ struct ThemeBackground: View {
                     Color.black.opacity(theme.imageDim)
                 }
             }
+        case .video:
+            // Off-screen renders (NDI, PDF) can't show a player, so they get the colour; NDI adds the video itself.
+            ZStack {
+                theme.color1.color
+                if let file = theme.videoFile {
+                    VideoLayerView(file: file)
+                    Color.black.opacity(theme.imageDim)
+                }
+            }
         }
     }
 }

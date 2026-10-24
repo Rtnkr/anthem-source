@@ -27,6 +27,9 @@ struct AppSettings: Codable, Equatable {
     var voiceCommands = true
     var custom: [CustomCommand] = []
     var link = true                     // share the live picture with other VerseCast Macs on this network
+    var remoteControl = false           // OSC + web remote on the local network
+    var oscPort = 8000
+    var httpPort = 8080
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -47,9 +50,12 @@ struct AppSettings: Codable, Equatable {
         custom = try c.decodeIfPresent([CustomCommand].self, forKey: .custom) ?? d.custom
         alertPresets = try c.decodeIfPresent([String].self, forKey: .alertPresets) ?? d.alertPresets
         link = try c.decodeIfPresent(Bool.self, forKey: .link) ?? d.link
+        remoteControl = try c.decodeIfPresent(Bool.self, forKey: .remoteControl) ?? d.remoteControl
+        oscPort = try c.decodeIfPresent(Int.self, forKey: .oscPort) ?? d.oscPort
+        httpPort = try c.decodeIfPresent(Int.self, forKey: .httpPort) ?? d.httpPort
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort
     }
 }
 

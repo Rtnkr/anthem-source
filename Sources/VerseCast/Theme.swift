@@ -23,7 +23,7 @@ struct Box: Codable, Equatable {
 
 struct Theme: Codable, Identifiable, Equatable {
     enum Background: String, Codable, CaseIterable, Identifiable {
-        case solid = "Solid", gradient = "Gradient", image = "Image", transparent = "Transparent"
+        case solid = "Solid", gradient = "Gradient", image = "Image", video = "Video", transparent = "Transparent"
         var id: String { rawValue }
     }
     enum HAlign: String, Codable, CaseIterable { case leading, center, trailing }
@@ -71,7 +71,8 @@ struct Theme: Codable, Identifiable, Equatable {
     var color2 = RGBA(0.1, 0.1, 0.3)
     var gradientAngle = 160.0
     var imageFile: String?
-    var imageDim = 0.35
+    var videoFile: String?              // looping, muted (mp4/mov), in the Backgrounds folder
+    var imageDim = 0.35                 // darkens an image or video so the text stays readable
 
     // Layout: the verse and its reference are one group inside `box` (design space 1920×1080).
     var box = Box(x: 91, y: 90, w: 1738, h: 900)
