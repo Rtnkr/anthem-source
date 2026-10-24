@@ -44,7 +44,7 @@ enum ReferenceParser {
     private static let ordinals: [String: String] = [
         "first": "1", "1st": "1", "second": "2", "2nd": "2", "third": "3", "3rd": "3",
     ]
-    private static let verseWords: Set<String> = ["colon", "verse", "verses", "vs", "v"]
+    private static let verseWords: Set<String> = ["colon", "verse", "verses", "vs", "v", "ver"]   // "ver": a half-typed partial
     private static let rangeWords: Set<String> = ["to", "through", "thru", "until"]
     private static let fillers: Set<String> = ["okay", "ok", "please", "now", "and", "so", "alright", "uh", "um", "the", "go", "to", "a", "lets", "let's"]
 
@@ -56,7 +56,8 @@ enum ReferenceParser {
 
     private static func rawTokens(_ text: String) -> [String] {
         var t = text.lowercased()
-        t = t.replacingOccurrences(of: #"(\d)\s*[.:]\s*(\d)"#, with: "$1 colon $2", options: .regularExpression)
+        // "3.16" / "3:16" is a verse; "verse 11. 1st 12" is two sentences, so the dot must sit between the digits.
+        t = t.replacingOccurrences(of: #"(\d)[.:](\d)"#, with: "$1 colon $2", options: .regularExpression)
         t = t.replacingOccurrences(of: ":", with: " colon ")
         // Sentence-ending punctuation (a full stop that isn't inside a number) becomes a boundary token.
         t = t.replacingOccurrences(of: #"[.!?]+(\s|$)"#, with: " | ", options: .regularExpression)
@@ -157,11 +158,18 @@ enum ReferenceParser {
         var context = context
         var i = from
         while i < t.count {
-            if let (book, len) = matchBook(t, at: i), let (ref, end, chapterOnly) = parseRef(t, book: book, after: i + len, translation: translation) {
-                found.append(Found(kind: .reference(ref), start: i, end: end, chapterOnly: chapterOnly))
-                context = VerseContext(book: ref.book, chapter: ref.chapter)
-                i = max(end, i + 1)
-                continue
+            if let (book, len) = matchBook(t, at: i) {
+                if let (ref, end, chapterOnly) = parseRef(t, book: book, after: i + len, translation: translation) {
+                    found.append(Found(kind: .reference(ref), start: i, end: end, chapterOnly: chapterOnly))
+                    context = VerseContext(book: ref.book, chapter: ref.chapter)
+                    i = max(end, i + 1)
+                    continue
+                }
+                // A book with an impossible chapter ("James chapter 9"): a mishearing. Step over its number so the
+                // follow-up rule can't read "chapter 9" as a chapter of the book on screen.
+                var j = i + len
+                if j < t.count, t[j] == "chapter" { j += 1 }
+                if j < t.count, number(t, &j) != nil { i = j; continue }
             }
             // Follow-ups relative to the chapter on screen: "verse 9", "from 8 onwards", "chapter 42".
             if let ctx = context, let (ref, end, chapterOnly) = parseFollowUp(t, at: i, ctx: ctx, translation: translation) {
@@ -263,9 +271,14 @@ enum ReferenceParser {
         if tok == "chapter", let r = parseRef(t, book: ctx.book, after: i, translation: translation) { return r }
 
         // "verse 9", "verses 8 to 10", "verse 8 onwards"
-        if ["verse", "verses", "vs"].contains(tok) {
+        if ["verse", "verses", "vs", "ver"].contains(tok) {
             var j = i + 1
             if let v = number(t, &j), ok(v) { let e = rangeEnd(&j, after: v); skipOnward(&j); return (ref(v, e), j, false) }
+        }
+        // "First 12." on its own: the recogniser's favourite way of writing "verse 12" (never "1 Timothy": no book follows).
+        if tok == "1", i + 1 < t.count, (i == 0 || t[i - 1] == boundary), let v = Int(t[i + 1]), ok(v),
+           i + 2 >= t.count || t[i + 2] == boundary || Int(t[i + 2]) != nil || matchBook(t, at: i + 2) != nil {
+            return (ref(v, v), i + 2, false)
         }
         // "from 8 onwards", "from verse 9", "starting at 7", "from 7 to 10"
         if ["from", "starting", "beginning"].contains(tok) {
