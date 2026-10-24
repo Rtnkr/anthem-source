@@ -150,7 +150,7 @@ struct SpeechSettings: Codable, Equatable {
     var gainDB = 0.0
     var noiseCancellation = false
     var localeID = SpeechSettings.defaultLocale()
-    var engine = EngineMode.both
+    var engine = EngineMode.apple
 
     init() {}
 
@@ -200,6 +200,8 @@ final class SpeechEngine: ObservableObject {
     /// Parakeet: fires after every decode with the words in the rolling window (times in audio-clock seconds).
     var onParakeetWindow: ((_ words: [ParakeetEngine.Word], _ windowEnd: Double) -> Void)?
     var settings = SpeechSettings()
+    /// Words the recogniser should favour: book and translation names it otherwise mangles ("Proverbs" → "Proms").
+    var vocabulary: [String] = []
     let pk = ParakeetEngine()
 
     private var engine = AVAudioEngine()
@@ -341,6 +343,32 @@ final class SpeechEngine: ObservableObject {
         return transcriber
     }
 
+    private func makeContext() -> AnalysisContext {
+        let c = AnalysisContext()
+        c.contextualStrings[.general] = vocabulary
+        return c
+    }
+
+    /// Book names (with "First/Second/Third" as they are spoken), translation names, and the words around a reference.
+    static func vocabulary(translationIDs: [String]) -> [String] {
+        var words: [String] = []
+        for e in Canon.data {
+            if let first = e.name.first, first.isNumber {
+                let rest = e.name.dropFirst(2)
+                let spoken = ["First", "Second", "Third"][Int(String(first))! - 1]
+                words.append("\(spoken) \(rest)"); words.append(e.name)
+            } else { words.append(e.name) }
+        }
+        words += ["Psalm", "chapter", "verse", "verses"]
+        let full: [String: String] = [
+            "KJV": "King James Version", "NKJV": "New King James Version", "NIV": "New International Version",
+            "NIRV": "New International Reader's Version", "ESV": "English Standard Version", "NASB": "New American Standard Bible",
+            "NLT": "New Living Translation", "AMP": "Amplified Bible", "MSG": "The Message", "TELUGU": "Telugu", "TEL ERV": "Telugu",
+        ]
+        for id in translationIDs { words.append(id); if let f = full[id] { words.append(f) } }
+        return Array(Set(words)).sorted()
+    }
+
     private func consume(_ transcriber: SpeechTranscriber) {
         resultsTask = Task { [weak self] in
             do {
@@ -425,6 +453,7 @@ final class SpeechEngine: ObservableObject {
                 continuation = c
                 let analyzer = SpeechAnalyzer(modules: [transcriber])
                 self.analyzer = analyzer
+                try await analyzer.setContext(makeContext())
                 consume(transcriber)
                 try await analyzer.start(inputSequence: stream)
             }
@@ -476,6 +505,7 @@ final class SpeechEngine: ObservableObject {
             let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
             cont = c
             analyzer = SpeechAnalyzer(modules: [transcriber])
+            try await analyzer!.setContext(makeContext())
             consume(transcriber)
             try await analyzer!.start(inputSequence: stream)
         }

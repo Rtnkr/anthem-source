@@ -62,6 +62,7 @@ enum DebugSnapshot {
                            QueueItem(content: .verse(VerseRef(book: 19, chapter: 23, start: 1)), title: "Psalms 23:1")]
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
+        await SuiteRunner.run(state: state)
         // `VC_PARSE="Psalm 131|John 316"` prints what each line is read as.
         if let lines = ProcessInfo.processInfo.environment["VC_PARSE"] {
             for line in lines.split(separator: "|") {

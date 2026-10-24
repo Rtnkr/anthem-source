@@ -60,6 +60,9 @@ enum ReferenceParser {
         t = t.replacingOccurrences(of: ":", with: " colon ")
         // Sentence-ending punctuation (a full stop that isn't inside a number) becomes a boundary token.
         t = t.replacingOccurrences(of: #"[.!?]+(\s|$)"#, with: " | ", options: .regularExpression)
+        // Parakeet writes "twenty-nine": that hyphen joins a number, every other dash means a range ("3-5").
+        t = t.replacingOccurrences(of: #"\b(twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety)-(one|two|three|four|five|six|seven|eight|nine)\b"#,
+                                   with: "$1 $2", options: .regularExpression)
         for dash in ["-", "–", "—"] { t = t.replacingOccurrences(of: dash, with: " to ") }
         var out: [String] = []
         var word = ""
@@ -191,6 +194,16 @@ enum ReferenceParser {
         }
     }
 
+    /// "to 9" / "through verse 12" after a verse: the end of the range, consuming it from `j`; else the verse itself.
+    private static func rangeEnd(_ t: [String], _ j: inout Int, book: Int, chapter: Int, from verse: Int, translation: Translation?) -> Int {
+        var m = j
+        guard m < t.count, rangeWords.contains(t[m]) else { return verse }
+        m += 1
+        if m < t.count, verseWords.contains(t[m]) { m += 1 }
+        if let e = number(t, &m), e > verse, translation?.hasVerse(book, chapter, e) ?? true { j = m; return e }
+        return verse
+    }
+
     private static func parseRef(_ t: [String], book: Int, after start: Int, translation: Translation?) -> (VerseRef, Int, Bool)? {
         var j = start
         if j < t.count, t[j] == "chapter" { j += 1 }
@@ -204,7 +217,9 @@ enum ReferenceParser {
         // is a mis-heard digit, not "2:9", so it reads as nothing rather than as the wrong verse.
         let saidChapter = t[start] == "chapter"
         if isBlob, !saidChapter, let (c, v) = splitBlob(t[j], book: book, translation: translation) {
-            return (VerseRef(book: book, chapter: c, start: v), j + 1, false)
+            var k = j + 1
+            let end = rangeEnd(t, &k, book: book, chapter: c, from: v, translation: translation)
+            return (VerseRef(book: book, chapter: c, start: v, end: end), k, false)
         }
         guard let chapter = number(t, &j) else { return nil }
         if let tr = translation, !tr.hasChapter(book, chapter) { return nil }
@@ -212,20 +227,15 @@ enum ReferenceParser {
         var sawVerseWord = false
         while j < t.count, verseWords.contains(t[j]) { j += 1; sawVerseWord = true }
         // Recognisers sometimes write "verse" as another word: "chapter 5 or 8", "chapter 20 was 6".
-        if !sawVerseWord, t[start] == "chapter", j + 1 < t.count, ["was", "or", "is", "as", "us"].contains(t[j]) {
+        // "was" is how both recognisers most often write "verse" ("Proverbs 29 was 15"), so it counts even without "chapter".
+        if !sawVerseWord, j + 1 < t.count, t[j] == "was" || (t[start] == "chapter" && ["or", "is", "as", "us"].contains(t[j])) {
             var probe = j + 1
             if number(t, &probe) != nil { j += 1; sawVerseWord = true }
         }
         var k = j
         if let verse = number(t, &k), translation?.hasVerse(book, chapter, verse) ?? true {
             j = k
-            var end = verse
-            var m = j
-            if m < t.count, rangeWords.contains(t[m]) {
-                m += 1
-                if m < t.count, verseWords.contains(t[m]) { m += 1 }
-                if let e = number(t, &m), e > verse, translation?.hasVerse(book, chapter, e) ?? true { end = e; j = m }
-            }
+            let end = rangeEnd(t, &j, book: book, chapter: chapter, from: verse, translation: translation)
             return (VerseRef(book: book, chapter: chapter, start: verse, end: end), j, false)
         } else if !sawVerseWord {
             return (VerseRef(book: book, chapter: chapter, start: 1), j, true)      // chapter only

@@ -167,6 +167,7 @@ final class AppState: ObservableObject {
             let loaded = BibleLoader.loadAll(in: folder)
             await MainActor.run {
                 self.translations = loaded
+                self.speech.vocabulary = SpeechEngine.vocabulary(translationIDs: loaded.map(\.id))
                 if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first { self.selectedID = first.id }
                 self.loading = false
                 self.buildIndex()
@@ -272,7 +273,15 @@ final class AppState: ObservableObject {
         for f in found {
             switch f.kind {
             case .reference(let ref):
-                if f.chapterOnly, !final, !allowChapterOnly, f.end == tokens.count { consumed = min(consumed, f.start); continue }
+                // The reference ends the partial, or only a half-typed word follows it ("Habakkuk 2 ver"): still being said.
+                let trailing = f.end >= tokens.count - 1 && tokens.last != ReferenceParser.boundary
+                if f.chapterOnly, !final, !allowChapterOnly, trailing { consumed = min(consumed, f.start); continue }
+                // "…verse 1" may still become "verse 13" (and "verse 10" "verse 15"); wait unless no such verse exists.
+                if !final, !allowChapterOnly, trailing, let tr = translation, ref.end < 100 || ref.end % 10 == 0,
+                   (ref.end < 100 && (ref.end * 10...ref.end * 10 + 9).contains(where: { tr.hasVerse(ref.book, ref.chapter, $0) }))
+                   || (ref.end % 10 == 0 && (ref.end + 1...ref.end + 9).contains(where: { tr.hasVerse(ref.book, ref.chapter, $0) })) {
+                    consumed = min(consumed, f.start); continue
+                }
                 handleSpoken(ref, tokenStart: f.start)
                 // A reference at the very end of the text may still grow ("3:1" → "3:16"), so re-read it next time.
                 consumed = (f.end >= tokens.count - 1 && !final) ? f.start : f.end
@@ -287,6 +296,13 @@ final class AppState: ObservableObject {
             suggestByMeaning(from: text)
             if final { detectWords(in: text); followService(text) }
         }
+    }
+
+    /// Testing only: forget everything heard and shown, so one suite case can't influence the next.
+    func resetForTest() {
+        live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0
+        shownAt = .distantPast
+        speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
     }
 
     /// The chapter on screen (or, failing that, the last one mentioned a moment ago).
@@ -445,9 +461,10 @@ final class AppState: ObservableObject {
     private func suggestQuote(_ hit: QuoteMatcher.Hit) {
         let ref = hit.ref
         if case .verse(let l)? = live, l.book == ref.book, l.chapter == ref.chapter, ref.start >= l.start, ref.start <= l.end { return }
-        if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 20 { return }
+        // Heard a moment ago with fewer words: no second card, but more of the verse may now justify showing it.
+        let again = lastRef.map { $0.ref == ref && Date().timeIntervalSince($0.at) < 20 } ?? false
         lastRef = (ref, Date())
-        if !detections.prefix(6).contains(where: { $0.ref == ref }) {
+        if !again, !detections.prefix(6).contains(where: { $0.ref == ref }) {
             addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Quoted", score: hit.score))
             Log.write("quote: \(ref.label) matched=\(hit.matched) score=\(String(format: "%.2f", hit.score))")
         }
