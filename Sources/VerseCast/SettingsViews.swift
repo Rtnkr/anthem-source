@@ -127,7 +127,7 @@ struct AudioSettings: View {
                 }
             }
             SettingRow(title: "Input level", detail: state.speech.problem ?? "Speak normally — a healthy level reaches the middle of the meter.") {
-                LevelMeter(level: state.speech.level, bars: 20)
+                LiveLevelMeter(meter: state.speech.meter, bars: 20)
             }
             SettingRow(title: "Noise cancellation", detail: "Reduces fan, hum, and room noise before transcription. Recommended for built-in laptop mics and noisy rooms.") {
                 Toggle("", isOn: $state.settings.speech.noiseCancellation).labelsHidden().toggleStyle(.switch)

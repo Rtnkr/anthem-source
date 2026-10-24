@@ -109,6 +109,13 @@ struct LevelMeter: View {
     }
 }
 
+/// A meter that follows the live mic level without making its parent redraw.
+struct LiveLevelMeter: View {
+    @ObservedObject var meter: AudioLevel
+    var bars = 16
+    var body: some View { LevelMeter(level: meter.value, bars: bars) }
+}
+
 struct SettingRow<Control: View>: View {
     let title: String
     let detail: String

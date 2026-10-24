@@ -122,7 +122,7 @@ struct TranscriptPanel: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        Panel("Live transcript", trailing: { LevelMeter(level: state.speech.level, bars: 10).scaleEffect(0.8) }) {
+        Panel("Live transcript", trailing: { LiveLevelMeter(meter: state.speech.meter, bars: 10).scaleEffect(0.8) }) {
             VStack(spacing: 0) {
                 ScrollViewReader { proxy in
                     ScrollView {
@@ -422,10 +422,17 @@ struct ScriptureBrowser: View {
         }
     }
 
+    /// Embedding + scan of every verse takes a noticeable moment: do it off the main thread, drop it if typing moved on.
     private func runSearch(_ q: String) {
-        hits = state.meaningSearch(q)
-        words = state.translation?.search(q, limit: 30) ?? []
-        searching = true
+        searchTask?.cancel()
+        let index = state.index, translation = state.translation
+        searchTask = Task {
+            let found = await Task.detached(priority: .userInitiated) {
+                (index?.search(q, limit: 15) ?? [], translation?.search(q, limit: 30) ?? [])
+            }.value
+            guard !Task.isCancelled else { return }
+            hits = found.0; words = found.1; searching = true
+        }
     }
 
     private func submit() {

@@ -162,15 +162,26 @@ final class SemanticIndex: @unchecked Sendable {
         return scores.mapValues { $0 / maxPossible }
     }
 
+    /// The `k` largest entries, found in one pass (a full sort of every verse would throw most of the work away).
+    private static func topIndices(_ scores: [Float], _ k: Int) -> [Int] {
+        var best: [(i: Int, s: Float)] = []      // ascending by score; best[0] is the weakest kept
+        best.reserveCapacity(k + 1)
+        for (i, s) in scores.enumerated() {
+            if best.count == k, s <= best[0].s { continue }
+            let at = best.firstIndex { $0.s > s } ?? best.count
+            best.insert((i, s), at: at)
+            if best.count > k { best.removeFirst() }
+        }
+        return best.map(\.i)
+    }
+
     func search(_ query: String, limit: Int = 12) -> [VerseHit] {
         let kw = keywordScores(query)
         let sem = semanticScores(query)
 
         var candidates = Set<Int>()
         if let sem {
-            var idx = Array(0..<sem.count)
-            idx.sort { sem[$0] > sem[$1] }       // fine at 31k; only top slice kept
-            candidates.formUnion(idx.prefix(60))
+            candidates.formUnion(Self.topIndices(sem, 60))
         }
         candidates.formUnion(kw.sorted { $0.value > $1.value }.prefix(60).map { Int($0.key) })
 

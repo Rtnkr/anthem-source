@@ -79,6 +79,8 @@ final class QuoteMatcher: @unchecked Sendable {
         }
         let m = QuoteMatcher()
         m.translationIDs = english.map(\.id)
+        let cache = cacheURL(english)
+        if m.loadCache(cache, english: english) { return m }
         var idOf: [VerseRef: Int32] = [:]
         var pairs: [(UInt64, Int32)] = []
         pairs.reserveCapacity(english.count * 31_000 * 22)
@@ -102,7 +104,50 @@ final class QuoteMatcher: @unchecked Sendable {
             m.keys.append(h); m.postings.append(id); last = (h, id)
         }
         m.phraseCount = counts
+        m.saveCache(cache)
         return m
+    }
+
+    // MARK: Cache
+
+    /// Hashing and sorting every phrase of every translation takes seconds, so the result is kept between launches.
+    /// The name carries the translations and a fingerprint of their text, so edited Bible files rebuild it.
+    private static func cacheURL(_ english: [Translation]) -> URL {
+        var h: UInt64 = 0xcbf29ce484222325
+        for tr in english {
+            for b in tr.id.utf8 { h ^= UInt64(b); h &*= 0x100000001b3 }
+            for e in tr.flat { h ^= UInt64(e.text.utf8.count); h &*= 0x100000001b3 }
+        }
+        return AppPaths.supportDir.appendingPathComponent("quotes-v1-\(String(h, radix: 16)).bin")
+    }
+
+    /// Layout: three Int64 counts (keys, postings, verses), then the three arrays. The verse list is rebuilt from the
+    /// translations in the same order the index was built in, so it needs no storage.
+    private func loadCache(_ url: URL, english: [Translation]) -> Bool {
+        guard let data = try? Data(contentsOf: url), data.count >= 24 else { return false }
+        let head = (0..<3).map { i in Int(data.withUnsafeBytes { $0.loadUnaligned(fromByteOffset: i * 8, as: Int64.self) }) }
+        let (nKeys, nPost, nVerses) = (head[0], head[1], head[2])
+        guard nKeys >= 0, nPost == nKeys, nVerses >= 0, data.count == 24 + nKeys * 8 + nPost * 4 + nVerses * 4 else { return false }
+        var seen = Set<VerseRef>()
+        var verses: [VerseRef] = []
+        for tr in english { for e in tr.flat where seen.insert(e.ref).inserted { verses.append(e.ref) } }
+        guard verses.count == nVerses else { return false }
+        data.withUnsafeBytes { raw in
+            keys = Array(UnsafeBufferPointer(start: raw.baseAddress!.advanced(by: 24).assumingMemoryBound(to: UInt64.self), count: nKeys))
+            postings = Array(UnsafeBufferPointer(start: raw.baseAddress!.advanced(by: 24 + nKeys * 8).assumingMemoryBound(to: Int32.self), count: nPost))
+            phraseCount = Array(UnsafeBufferPointer(start: raw.baseAddress!.advanced(by: 24 + nKeys * 8 + nPost * 4).assumingMemoryBound(to: Int32.self), count: nVerses))
+        }
+        refs = verses
+        return true
+    }
+
+    private func saveCache(_ url: URL) {
+        var data = Data()
+        for n in [keys.count, postings.count, phraseCount.count] { withUnsafeBytes(of: Int64(n)) { data.append(contentsOf: $0) } }
+        keys.withUnsafeBytes { data.append(contentsOf: $0) }
+        postings.withUnsafeBytes { data.append(contentsOf: $0) }
+        phraseCount.withUnsafeBytes { data.append(contentsOf: $0) }
+        try? data.write(to: url, options: .atomic)
     }
 
     var isReady: Bool { !keys.isEmpty }

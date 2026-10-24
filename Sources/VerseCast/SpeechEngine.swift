@@ -175,12 +175,20 @@ struct SpeechSettings: Codable, Equatable {
 }
 
 /// Live transcription from one microphone feeding Apple's on-device recogniser, NVIDIA Parakeet, or both.
+/// The mic level changes many times a second. It lives in its own object so only the meter views redraw,
+/// instead of every view that watches the speech engine (and the app state that forwards it).
+@MainActor
+final class AudioLevel: ObservableObject {
+    @Published var value: Float = 0
+}
+
 @MainActor
 final class SpeechEngine: ObservableObject {
+    let meter = AudioLevel()
+    var level: Float { meter.value }
     @Published var isListening = false
     @Published var status = "Idle"
     @Published var problem: String?
-    @Published var level: Float = 0
     @Published var committed = ""         // Apple: finished phrases
     @Published var volatile = ""          // Apple: phrase still being recognised
     @Published var pkCommitted = ""       // Parakeet: settled words
@@ -206,7 +214,7 @@ final class SpeechEngine: ObservableObject {
     private var lastPKLog = Date.distantPast
 
     init() {
-        pipe.onLevel = { [weak self] level in Task { @MainActor in self?.level = level } }
+        pipe.onLevel = { [weak self] level in Task { @MainActor in self?.meter.value = level } }
         pipe.onDiag = { [weak self] line in Task { @MainActor in self?.log(line) } }
         pkObserver = pk.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
     }
@@ -296,7 +304,7 @@ final class SpeechEngine: ObservableObject {
         engine.inputNode.removeTap(onBus: 0)
         pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
         pipe.setSink(nil)
-        level = 0
+        meter.value = 0
     }
 
     func setGain(_ db: Double) { settings.gainDB = db; pipe.setGain(db: db) }
