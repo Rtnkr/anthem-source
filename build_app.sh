@@ -13,8 +13,8 @@ mkdir -p "$APP/Contents/Resources/Bibles"
 cp Resources/Bibles/* "$APP/Contents/Resources/Bibles/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Sparkle is a binary framework: it has to travel inside the bundle, and the executable has to know where.
-FW=$(find .build/release -maxdepth 3 -name Sparkle.framework -type d | head -1)
-[[ -d "$FW" ]] || { echo "Sparkle.framework not found in .build/release"; exit 1; }
+FW=$(find .build/artifacts -path "*macos*" -name Sparkle.framework -type d 2>/dev/null | head -1)
+[[ -d "$FW" ]] || { echo "Sparkle.framework not found under .build/artifacts (run swift build first)"; exit 1; }
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$FW" "$APP/Contents/Frameworks/Sparkle.framework"
 install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Euthus" 2>/dev/null || true
