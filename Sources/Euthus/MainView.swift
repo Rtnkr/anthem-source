@@ -117,9 +117,9 @@ struct ScripturesView: View {
                 }
             }
             VStack(spacing: 8) {
-                DetectionsPanel(openLexicon: openLexicon)
+                SuggestionsPanel()
                 QueuePanel()
-                TranscriptPanel()
+                TranscriptBar()
             }
             .frame(width: 330)
         }
@@ -205,110 +205,99 @@ struct ProgramMonitor: View {
     }
 }
 
-struct TranscriptPanel: View {
+/// The newest three verses and quotes heard in the sermon, each one TAKE away from Program.
+struct SuggestionsPanel: View {
     @EnvironmentObject var state: AppState
 
+    private var items: [Detection] { Array(state.detections.filter { [.spoken, .quote, .paraphrase].contains($0.kind) }.prefix(3)) }
+
     var body: some View {
-        Panel("Live transcript", trailing: { LiveLevelMeter(meter: state.speech.meter, bars: 10).scaleEffect(0.8) }) {
+        Panel("Suggestions", trailing: {
+            Button { state.detections.removeAll() } label: { Label("Clear", systemImage: "xmark").font(.system(size: 12)) }.buttonStyle(.plain)
+        }) {
+            VStack(spacing: 8) {
+                if items.isEmpty {
+                    Text("Verses and quotes heard in the sermon appear here. Newest three.")
+                        .font(.system(size: 13)).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading)
+                }
+                ForEach(items) { d in card(d) }
+                Spacer(minLength: 0)
+            }
+            .padding(10)
+        }
+    }
+
+    private func card(_ d: Detection) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Text(d.title).font(.system(size: 14, weight: .semibold))
+                Text(d.subtitle).font(.system(size: 10, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(UI.selected, in: Capsule()).fixedSize()
+                if let s = d.score { Text("\(Int(s * 100))%").font(.system(size: 10)).foregroundStyle(UI.dim) }
+                Spacer()
+                Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
+                Button("TAKE") { if let r = d.ref { state.show(r) } }.buttonStyle(PillButtonStyle(fill: UI.accent))
+            }
+            if let r = d.ref, let t = state.translation?.text(for: r) {
+                Text(t).font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(2)
+            }
+        }
+        .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture { if let r = d.ref { state.goTo(r) } }
+    }
+}
+
+/// Mic control and status in one row; the transcript itself unfolds on demand.
+struct TranscriptBar: View {
+    @EnvironmentObject var state: AppState
+    @State private var expanded = false
+
+    var body: some View {
+        PanelBox {
             VStack(spacing: 0) {
-                ScrollViewReader { proxy in
-                    ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
-                            if state.speech.displayText.isEmpty {
-                                Text(state.speech.isListening ? "Listening… start speaking." : "Press “Start transcribing” and speak. Verses are detected as you say them.")
-                                    .foregroundStyle(UI.dim)
-                            } else {
-                                Text(state.speech.displayText).textSelection(.enabled)
-                            }
-                            Color.clear.frame(height: 1).id("end")
-                        }
-                        .font(.system(size: 14))
-                        .frame(maxWidth: .infinity, alignment: .leading).padding(14)
-                    }
-                    .onChange(of: state.speech.displayText) { _, _ in proxy.scrollTo("end") }
-                }
-                if let p = state.speech.problem {
-                    Text(p).font(.system(size: 12)).foregroundStyle(UI.live).padding(.horizontal, 14).padding(.bottom, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                Divider().overlay(UI.stroke)
-                HStack {
+                HStack(spacing: 10) {
                     Button { state.toggleListening() } label: {
-                        Label(state.speech.isListening ? "Stop transcribing" : "Start transcribing",
+                        Label(state.speech.isListening ? "Stop" : "Listen",
                               systemImage: state.speech.isListening ? "stop.circle.fill" : "mic.fill")
                             .foregroundStyle(state.speech.isListening ? UI.live : .green)
                             .font(.system(size: 14, weight: .semibold))
                     }
                     .buttonStyle(.plain)
-                    Spacer()
                     Text(state.speech.status).font(.system(size: 11)).foregroundStyle(UI.dim).lineLimit(1)
+                    Spacer()
+                    LiveLevelMeter(meter: state.speech.meter, bars: 10).scaleEffect(0.8)
+                    Button { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } label: {
+                        Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 11, weight: .semibold))
+                    }
+                    .buttonStyle(.plain).foregroundStyle(UI.dim).help("Show the live transcript")
                 }
                 .padding(.horizontal, 14).frame(height: 52)
-            }
-        }
-    }
-}
-
-struct DetectionsPanel: View {
-    @EnvironmentObject var state: AppState
-    let openLexicon: () -> Void
-
-    var body: some View {
-        Panel("Recent detections", trailing: {
-            Button { state.detections.removeAll() } label: { Label("Clear all", systemImage: "xmark").font(.system(size: 12)) }.buttonStyle(.plain)
-        }) {
-            ScrollView {
-                LazyVStack(spacing: 8) {
-                    if state.detections.isEmpty {
-                        Text("Detected verses, quotes, voice commands and word studies appear here.")
-                            .font(.system(size: 13)).foregroundStyle(UI.dim).padding(14).frame(maxWidth: .infinity, alignment: .leading)
+                if expanded {
+                    Divider().overlay(UI.stroke)
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            VStack(alignment: .leading, spacing: 6) {
+                                if state.speech.displayText.isEmpty {
+                                    Text(state.speech.isListening ? "Listening… start speaking." : "Press Listen and speak. Verses are detected as you say them.")
+                                        .foregroundStyle(UI.dim)
+                                } else {
+                                    Text(state.speech.displayText).textSelection(.enabled)
+                                }
+                                Color.clear.frame(height: 1).id("end")
+                            }
+                            .font(.system(size: 13))
+                            .frame(maxWidth: .infinity, alignment: .leading).padding(14)
+                        }
+                        .onChange(of: state.speech.displayText) { _, _ in proxy.scrollTo("end") }
                     }
-                    ForEach(state.detections) { d in card(d) }
+                    .frame(height: 220)
                 }
-                .padding(10)
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func card(_ d: Detection) -> some View {
-        switch d.kind {
-        case .command:
-            HStack {
-                Image(systemName: "waveform").foregroundStyle(UI.accent)
-                Text(d.title).font(.system(size: 12, weight: .medium))
-                Spacer()
-                Text(d.subtitle).font(.system(size: 11)).foregroundStyle(UI.dim)
-            }
-            .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-        case .word:
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text(d.title).font(.system(size: 14, weight: .semibold))
-                    Spacer()
-                    Button("Show") { if let e = d.entry { state.showWord(e) } }.buttonStyle(PillButtonStyle()).controlSize(.small)
-                }
-                Text(d.subtitle).font(.system(size: 12)).foregroundStyle(UI.dim)
-            }
-            .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-        default:
-            VStack(alignment: .leading, spacing: 5) {
-                HStack {
-                    Text(d.title).font(.system(size: 14, weight: .semibold))
-                    Text(d.subtitle).font(.system(size: 10, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2)
-                        .background(d.kind == .spoken ? UI.accent.opacity(0.25) : Color.blue.opacity(0.25), in: Capsule()).fixedSize()
-                    if let s = d.score { Text("\(Int(s * 100))%").font(.system(size: 10)).foregroundStyle(UI.dim) }
-                    Spacer()
-                    Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                    Button("Show") { if let r = d.ref { state.show(r) } }.buttonStyle(PillButtonStyle(fill: UI.accent))
-                }
-                if let r = d.ref, let t = state.translation?.text(for: r) {
-                    Text(t).font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(2)
+                if let p = state.speech.problem {
+                    Text(p).font(.system(size: 12)).foregroundStyle(UI.live).padding(.horizontal, 14).padding(.bottom, 8)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
-            .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(Rectangle())
-            .onTapGesture { if let r = d.ref { state.goTo(r) } }
         }
     }
 }
