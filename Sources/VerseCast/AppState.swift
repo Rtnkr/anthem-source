@@ -110,6 +110,9 @@ final class AppState: ObservableObject {
         currentID = fresh.id
         sessions = [fresh] + SessionStore.loadAll()
         if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
+        // Settings assigned in init don't trigger didSet, so save once: a freshly made remote key must survive a relaunch
+        // (the phone link and Companion buttons depend on it).
+        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
         // Once, on upgrade: Apple alone proved faster and more accurate on references than the old "Both" default.
         if !UserDefaults.standard.bool(forKey: "engineMovedToApple") {
             settings.speech.engine = .apple
@@ -133,7 +136,7 @@ final class AppState: ObservableObject {
             return self.remoteAction(action, value)
         }
         remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
-        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort)
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
@@ -155,7 +158,7 @@ final class AppState: ObservableObject {
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
         if settings.link != old.link, DebugSnapshot.path == nil { settings.link ? link.start() : link.stop() }
-        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort)
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
     }
 
     private func outputsChanged() {
@@ -556,6 +559,12 @@ final class AppState: ObservableObject {
 
     func show(_ ref: VerseRef) {
         goTo(ref)
+        // Never put a reference over an empty slide: if this translation has no text for the verse (a missing verse,
+        // different versification, Bibles still loading), keep what is on screen.
+        guard translation?.verses(for: ref).contains(where: { !$0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }) == true else {
+            Log.write("not shown: \(ref.label) has no text in \(selectedID)")
+            return
+        }
         blackout = false
         if live != .verse(ref) { shownAt = Date() }
         if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)]") }
@@ -714,7 +723,8 @@ final class AppState: ObservableObject {
             switch v.lowercased() {
             case "1", "true", "on", "yes": true
             case "0", "false", "off", "no": false
-            default: !current
+            // OSC numbers arrive as "1.0" / "0.0"; a Companion button release must switch off, not toggle again.
+            default: Double(v).map { $0 > 0.5 } ?? !current
             }
         }
         switch action {

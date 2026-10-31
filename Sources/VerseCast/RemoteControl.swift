@@ -15,18 +15,21 @@ final class RemoteControl: ObservableObject {
     private var osc: NWListener?
     private var http: NWListener?
     private var oscPort: UInt16 = 0, httpPort: UInt16 = 0
+    private var key = ""
+    private var openHTTP = 0
 
     static let actions = ["next", "prev", "show", "hide", "black", "live", "theme", "mode", "goto", "translation",
                           "nextslide", "prevslide", "alert", "hidealert"]
 
-    func configure(enabled: Bool, oscPort: Int, httpPort: Int) {
+    func configure(enabled: Bool, oscPort: Int, httpPort: Int, key: String) {
+        self.key = key     // a changed key applies at once, without restarting the listeners
         let o = UInt16(clamping: oscPort), h = UInt16(clamping: httpPort)
         if enabled, osc != nil, http != nil, o == self.oscPort, h == self.httpPort { return }
         stop()
         guard enabled else { return }
         self.oscPort = o; self.httpPort = h
         osc = listen(.udp, port: o) { [weak self] conn in self?.receiveOSC(conn) }
-        http = listen(.tcp, port: h) { [weak self] conn in self?.receiveHTTP(conn, buffer: Data()) }
+        http = listen(.tcp, port: h) { [weak self] conn in self?.acceptHTTP(conn) }
         summary = osc == nil && http == nil ? "Couldn't open ports \(o) / \(h)" : "OSC on UDP \(o) · web on http://\(Self.hostName):\(h)"
     }
 
@@ -59,7 +62,7 @@ final class RemoteControl: ObservableObject {
     private func receiveOSC(_ conn: NWConnection) {
         conn.receiveMessage { [weak self] data, _, _, error in
             MainActor.assumeIsolated {
-                if let data, let (address, args) = OSC.parse(data) { self?.handleOSC(address, args) }
+                if let data, data.count <= 1024, let (address, args) = OSC.parse(data) { self?.handleOSC(address, args) }
                 if error == nil { self?.receiveOSC(conn) } else { conn.cancel() }
             }
         }
@@ -69,11 +72,25 @@ final class RemoteControl: ObservableObject {
         let parts = address.split(separator: "/").map { String($0).lowercased() }
         guard parts.count >= 2, parts[0] == "versecast" else { return }
         // "/versecast/theme Azure" or "/versecast/theme/azure" both work; so does a Companion button sending 1.
-        let value = args.first ?? (parts.count > 2 ? parts[2...].joined(separator: " ") : nil)
+        let value = (args.first ?? (parts.count > 2 ? parts[2...].joined(separator: " ") : nil)).map { String($0.prefix(200)) }
         if let err = perform(parts[1], value) { Log.write("remote osc \(address): \(err)") }
     }
 
     // MARK: HTTP
+
+    /// One request is one short exchange: cap how many are open and give each a few seconds, so a stalled or hostile
+    /// client can't tie the server up.
+    private func acceptHTTP(_ conn: NWConnection) {
+        guard openHTTP < 16 else { conn.cancel(); return }
+        openHTTP += 1
+        conn.stateUpdateHandler = { [weak self] state in
+            if case .cancelled = state { MainActor.assumeIsolated { self?.openHTTP -= 1 } }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { conn.cancel() }
+        receiveHTTP(conn, buffer: Data())
+    }
+
+    private static let headerLimit = 8_192, requestLimit = 8_192 + 16_384
 
     private func receiveHTTP(_ conn: NWConnection, buffer: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -81,9 +98,12 @@ final class RemoteControl: ObservableObject {
                 guard let self else { return }
                 var buf = buffer
                 if let data { buf.append(data) }
-                if let request = HTTPRequest(buf) {
+                let headerDone = buf.range(of: Data("\r\n\r\n".utf8)) != nil
+                if buf.count > Self.requestLimit || (!headerDone && buf.count > Self.headerLimit) {
+                    conn.cancel()
+                } else if let request = HTTPRequest(buf) {
                     self.respond(conn, to: request)
-                } else if done || error != nil || buf.count > 1_000_000 {
+                } else if done || error != nil {
                     conn.cancel()
                 } else {
                     self.receiveHTTP(conn, buffer: buf)
@@ -92,9 +112,22 @@ final class RemoteControl: ObservableObject {
         }
     }
 
+    /// The key from the `X-VerseCast-Key` header or `?key=`, compared in constant time.
+    private func authorised(_ req: HTTPRequest) -> Bool {
+        let given = Array((req.headers["x-versecast-key"] ?? req.query["key"] ?? "").utf8), want = Array(key.utf8)
+        var diff = given.count ^ want.count
+        for i in 0..<given.count { diff |= Int(given[i] ^ (i < want.count ? want[i] : 0)) }
+        return !want.isEmpty && diff == 0
+    }
+
     private func respond(_ conn: NWConnection, to req: HTTPRequest) {
         var code = 200, type = "application/json", body: Data
         switch (req.method, req.path) {
+        case (let m, _) where m != "GET" && m != "POST":
+            code = 405; body = json(["ok": false, "error": "method not allowed"])
+        // Everything but the page itself and the health check needs the key.
+        case (_, let p) where !["/", "/remote", "/api/health"].contains(p) && !authorised(req):
+            code = 401; body = json(["ok": false, "error": "missing or wrong key"])
         case ("GET", "/"), ("GET", "/remote"):
             type = "text/html; charset=utf-8"; body = Data(Self.remotePage.utf8)
         case ("GET", "/api/health"):
@@ -108,17 +141,16 @@ final class RemoteControl: ObservableObject {
                 for (k, v) in obj { params[k] = "\(v)" }
             }
             let action = req.path == "/api/mode" ? "mode" : req.path == "/api/theme" ? "theme" : params["action"] ?? ""
-            let value = params["value"] ?? params["mode"] ?? params["theme"] ?? params["ref"]
+            let value = (params["value"] ?? params["mode"] ?? params["theme"] ?? params["ref"]).map { String($0.prefix(200)) }
             if let err = perform(action.lowercased(), value) { code = 400; body = json(["ok": false, "error": err]) }
             else { body = json(["ok": true]) }
-        case ("OPTIONS", _):
-            body = Data()
         default:
             code = 404; body = json(["ok": false, "error": "not found"])
         }
-        let head = "HTTP/1.1 \(code) \(code == 200 ? "OK" : code == 404 ? "Not Found" : "Bad Request")\r\n"
-            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nAccess-Control-Allow-Origin: *\r\n"
-            + "Access-Control-Allow-Headers: Content-Type\r\nConnection: close\r\n\r\n"
+        // No Access-Control-Allow-Origin: a web page open on this network must not be able to drive the screen.
+        let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
+        let head = "HTTP/1.1 \(code) \(reason)\r\n"
+            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
     }
 
@@ -143,9 +175,11 @@ final class RemoteControl: ObservableObject {
     <div class="g"><button onclick="c('mode','auto')">Auto mode</button><button onclick="c('mode','manual')">Manual mode</button></div>
     <form onsubmit="c('goto',document.getElementById('r').value);return false"><input id="r" placeholder="John 3:16"><button class="a">Go</button></form>
     <script>
-    function c(a,v){fetch('/api/control',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:a,value:v})}).then(s)}
-    function s(){fetch('/api/status').then(r=>r.json()).then(j=>{document.getElementById('st').textContent=
-      (j.live||'Nothing on screen')+' · '+j.translation+' · '+j.mode+(j.outputsLive?'':' · LIVE off')+(j.blackout?' · BLACK':'')}).catch(()=>{})}
+    var K=new URLSearchParams(location.search).get('key')||'',H={'Content-Type':'application/json','X-VerseCast-Key':K};
+    function m(t){document.getElementById('st').textContent=t}
+    function c(a,v){fetch('/api/control',{method:'POST',headers:H,body:JSON.stringify({action:a,value:v})}).then(r=>r.json()).then(j=>{if(j.ok)s();else m(j.error)}).catch(()=>m('No connection'))}
+    function s(){fetch('/api/status',{headers:H}).then(r=>r.status==401?Promise.reject('Open this page from the link in VerseCast Settings (it includes the key)'):r.json()).then(j=>{m(
+      (j.live||'Nothing on screen')+' · '+j.translation+' · '+j.mode+(j.outputsLive?'':' · LIVE off')+(j.blackout?' · BLACK':''))}).catch(e=>{if(typeof e=='string')m(e)})}
     s();setInterval(s,1500)
     </script></body></html>
     """
@@ -188,6 +222,7 @@ struct HTTPRequest {
     let method: String
     let path: String
     let query: [String: String]
+    let headers: [String: String]      // names lower-cased
     let body: Data
 
     /// Nil until the whole request (headers and any body) has arrived.
@@ -197,13 +232,16 @@ struct HTTPRequest {
         let lines = head.components(separatedBy: "\r\n")
         let first = lines.first?.split(separator: " ") ?? []
         guard first.count >= 2 else { return nil }
-        let length = lines.dropFirst().compactMap { line -> Int? in
+        let pairs = lines.dropFirst().compactMap { line -> (String, String)? in
             let kv = line.split(separator: ":", maxSplits: 1)
-            return kv.count == 2 && kv[0].lowercased() == "content-length" ? Int(kv[1].trimmingCharacters(in: .whitespaces)) : nil
-        }.first ?? 0
+            return kv.count == 2 ? (kv[0].lowercased(), kv[1].trimmingCharacters(in: .whitespaces)) : nil
+        }
+        let fields = Dictionary(pairs, uniquingKeysWith: { $1 })
+        let length = fields["content-length"].flatMap { Int($0) } ?? 0
         let body = data[split.upperBound...]
         guard body.count >= length else { return nil }
         method = String(first[0]).uppercased()
+        headers = fields
         let comps = URLComponents(string: String(first[1]))
         path = comps?.path ?? "/"
         query = Dictionary((comps?.queryItems ?? []).map { ($0.name, $0.value ?? "") }, uniquingKeysWith: { $1 })
