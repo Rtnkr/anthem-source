@@ -1,0 +1,33 @@
+# Euthus
+
+Euthus (Greek εὐθύς, "immediately") listens to a sermon and puts the Bible verses on the church screens as they are
+preached. Native macOS app, built with SwiftUI for macOS 26 or later.
+
+- Speech runs on the Mac (Apple SpeechTranscriber, optionally NVIDIA Parakeet via Core ML). Nothing leaves the room.
+- Spoken references ("turn to John 3:16", "verse 9", "from 8 onwards"), word-for-word quotes and paraphrases are detected.
+- Preview and Program monitors, one Live button, queue, suggestions, read-along in the open chapter.
+- Up to four outputs: projector displays, floating windows or NDI; themes with image and video backgrounds; a Media
+  gallery for live backgrounds; a confidence monitor for the preacher (current verse, next verse, timer, clock);
+  a green-key lower third for ATEM/vMix.
+- Two Macs on one network link so both show the same verse.
+- Sermon notes and slides (on-device model), songs, alerts, phone remote and OSC.
+
+## Install
+
+Download the latest DMG from [Releases](https://github.com/Rtnkr/euthus/releases), drag Euthus to Applications and open it.
+macOS will say it cannot verify the developer: open System Settings → Privacy & Security and click **Open Anyway**.
+That happens once; later versions arrive through **Euthus → Check for Updates…**.
+
+The app includes the public-domain King James Version. Put other Bibles (Zefania/OpenSong XML or MyBible SQLite)
+in Documents › Euthus Bibles, or choose a folder in Settings → Scripture. Use only translations you are licensed to use.
+
+## Build
+
+Open `Package.swift` in Xcode, or:
+
+```
+swift build            # debug binary in .build/debug/Euthus
+./build_app.sh         # Euthus.app (ad-hoc signed)
+```
+
+Releases: `docs/SHIPPING.md`. Design notes: `docs/superpowers/specs/`.
