@@ -1,13 +1,15 @@
 import SwiftUI
 
+/// Semantic colours: every one of these follows the system appearance and the user's accent colour.
 enum UI {
-    static let bg = Color(red: 0.055, green: 0.055, blue: 0.058)
-    static let panel = Color(red: 0.082, green: 0.082, blue: 0.086)
-    static let raised = Color(red: 0.125, green: 0.125, blue: 0.13)
-    static let stroke = Color.white.opacity(0.07)
-    static let accent = Color(red: 0.94, green: 0.40, blue: 0.16)
-    static let live = Color(red: 0.93, green: 0.25, blue: 0.25)
-    static let dim = Color.white.opacity(0.55)
+    static let bg = Color(nsColor: .windowBackgroundColor)
+    static let panel = Color(nsColor: .controlBackgroundColor)
+    static let raised = Color.primary.opacity(0.06)
+    static let stroke = Color(nsColor: .separatorColor)
+    static let accent = Color.accentColor
+    static let live = Color.red
+    static let dim = Color.secondary
+    static let selected = Color.primary.opacity(0.10)
 }
 
 struct Panel<Content: View, Trailing: View>: View {
@@ -22,7 +24,7 @@ struct Panel<Content: View, Trailing: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 15, weight: .semibold))
+                Text(title).font(.headline)
                 Spacer()
                 trailing
             }
@@ -37,11 +39,11 @@ struct Panel<Content: View, Trailing: View>: View {
 
 struct PillButtonStyle: ButtonStyle {
     var fill: Color = UI.raised
-    var foreground: Color = .white
+    var foreground: Color = .primary
     var outline: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .font(.system(size: 12, weight: .semibold))
+            .font(.callout.weight(.semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(fill.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 9))
@@ -53,26 +55,9 @@ struct IconButtonStyle: ButtonStyle {
     var active = false
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
-            .foregroundStyle(active ? UI.accent : .white)
+            .foregroundStyle(active ? UI.accent : .primary)
             .frame(width: 34, height: 34)
             .background(UI.raised.opacity(configuration.isPressed ? 0.6 : 1), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-struct TopIcon: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 15))
-                Text(label).font(.system(size: 10, weight: .medium))
-            }
-            .frame(width: 62, height: 50)
-            .background(UI.raised, in: RoundedRectangle(cornerRadius: 9))
-        }
-        .buttonStyle(.plain)
     }
 }
 
@@ -81,16 +66,8 @@ struct SegmentedChoice<T: Hashable & Identifiable>: View where T: RawRepresentab
     let options: [T]
     @Binding var selection: T
     var body: some View {
-        HStack(spacing: 4) {
-            ForEach(options) { o in
-                Button(o.rawValue) { selection = o }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 13, weight: .medium))
-                    .padding(.horizontal, 16).padding(.vertical, 8)
-                    .background(selection == o ? UI.accent : .clear, in: RoundedRectangle(cornerRadius: 8))
-            }
-        }
-        .padding(4).background(UI.raised, in: RoundedRectangle(cornerRadius: 10))
+        Picker("", selection: $selection) { ForEach(options) { Text($0.rawValue).tag($0) } }
+            .pickerStyle(.segmented).labelsHidden()
     }
 }
 
@@ -102,7 +79,7 @@ struct LevelMeter: View {
             ForEach(0..<bars, id: \.self) { i in
                 let on = Float(i) / Float(bars) < level
                 RoundedRectangle(cornerRadius: 1.5)
-                    .fill(on ? (i > bars * 3 / 4 ? UI.live : i > bars / 2 ? UI.accent : Color.green) : Color.white.opacity(0.12))
+                    .fill(on ? (i > bars * 3 / 4 ? UI.live : i > bars / 2 ? UI.accent : Color.green) : Color.primary.opacity(0.12))
                     .frame(width: 4, height: 16)
             }
         }
@@ -123,8 +100,8 @@ struct SettingRow<Control: View>: View {
     var body: some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.system(size: 14, weight: .semibold))
-                Text(detail).font(.system(size: 13)).foregroundStyle(UI.dim)
+                Text(title).font(.body.weight(.semibold))
+                Text(detail).font(.callout).foregroundStyle(UI.dim)
             }
             Spacer(minLength: 20)
             control
@@ -141,9 +118,9 @@ struct ModalFrame<Content: View>: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text(title).font(.system(size: 20, weight: .semibold))
+                Text(title).font(.title2.weight(.semibold))
                 Spacer()
-                Button(action: close) { Image(systemName: "xmark").font(.system(size: 15, weight: .medium)) }.buttonStyle(.plain)
+                Button(action: close) { Image(systemName: "xmark").font(.body.weight(.medium)) }.buttonStyle(.plain).keyboardShortcut(.cancelAction)
             }
             .padding(.horizontal, 24).frame(height: 64)
             Divider().overlay(UI.stroke)

@@ -4,47 +4,25 @@ import SwiftUI
 
 // MARK: - Settings
 
-struct SettingsSheet: View {
+/// The standard Settings window (⌘,). `VC_PAGE` picks the tab for snapshots.
+struct SettingsView: View {
     @EnvironmentObject var state: AppState
-    let close: () -> Void
     @State private var page = ProcessInfo.processInfo.environment["VC_PAGE"] ?? "Scripture"
-    private let pages = [("Scripture", "book.fill"), ("Audio", "speaker.wave.2.fill"), ("Language", "globe"), ("Linked Macs", "link"), ("Remote control", "dot.radiowaves.left.and.right"), ("Data", "externaldrive")]
 
     var body: some View {
-        HStack(spacing: 0) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Settings").font(.system(size: 20, weight: .semibold)).padding(.bottom, 16)
-                ForEach(pages, id: \.0) { name, icon in
-                    Button { page = name } label: {
-                        Label(name, systemImage: icon).foregroundStyle(page == name ? UI.accent : .white)
-                            .font(.system(size: 15)).frame(maxWidth: .infinity, alignment: .leading).padding(.vertical, 10)
-                    }.buttonStyle(.plain)
-                }
-                Spacer()
-                Text("Euthus " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")).font(.system(size: 11)).foregroundStyle(UI.dim)
-            }
-            .padding(24).frame(width: 240).background(UI.bg)
-            VStack(spacing: 0) {
-                HStack {
-                    Text(page).font(.system(size: 20, weight: .semibold))
-                    Spacer()
-                    Button(action: close) { Image(systemName: "xmark") }.buttonStyle(.plain)
-                }
-                .padding(.horizontal, 24).frame(height: 64)
-                Divider().overlay(UI.stroke)
-                ScrollView {
-                    switch page {
-                    case "Scripture": ScriptureSettings()
-                    case "Audio": AudioSettings()
-                    case "Language": LanguageSettings()
-                    case "Linked Macs": LinkSettings()
-                    case "Remote control": RemoteSettings()
-                    default: DataSettings()
-                    }
-                }
-            }
-            .background(UI.panel)
+        TabView(selection: $page) {
+            tab("Scripture", "book.fill") { ScriptureSettings() }
+            tab("Audio", "speaker.wave.2.fill") { AudioSettings() }
+            tab("Language", "globe") { LanguageSettings() }
+            tab("Linked Macs", "link") { LinkSettings() }
+            tab("Remote control", "dot.radiowaves.left.and.right") { RemoteSettings() }
+            tab("Data", "externaldrive") { DataSettings() }
         }
+        .frame(width: 760, height: 560)
+    }
+
+    private func tab<V: View>(_ name: String, _ icon: String, @ViewBuilder _ content: () -> V) -> some View {
+        ScrollView { content() }.tabItem { Label(name, systemImage: icon) }.tag(name)
     }
 }
 
@@ -426,7 +404,7 @@ struct AlertsSheet: View {
                     Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "stays until hidden" : "\(Int(seconds)) seconds") }
                     Spacer()
                     Button("Hide alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
-                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(PillButtonStyle(fill: UI.accent)).disabled(text.isEmpty)
+                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
                 }
                 Divider().overlay(UI.stroke)
                 HStack {

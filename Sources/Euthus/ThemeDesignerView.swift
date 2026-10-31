@@ -4,7 +4,6 @@ import UniformTypeIdentifiers
 
 struct ThemeDesignerView: View {
     @EnvironmentObject var state: AppState
-    let close: () -> Void
 
     @State private var selectedID = ""
     @State private var draft = Theme.presets[0]
@@ -32,8 +31,7 @@ struct ThemeDesignerView: View {
                 Text("Theme Designer").font(.system(size: 18, weight: .semibold))
                 Spacer()
                 Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
-                    .buttonStyle(PillButtonStyle(fill: UI.accent))
-                Button { close() } label: { Label("Close", systemImage: "xmark") }.buttonStyle(PillButtonStyle())
+                    .buttonStyle(.borderedProminent).keyboardShortcut("s")
             }
             .padding(.horizontal, 20).frame(height: 62)
             Divider().overlay(UI.stroke)
@@ -45,8 +43,6 @@ struct ThemeDesignerView: View {
                 inspector.frame(width: 340)
             }
         }
-        .background(UI.bg)
-        .preferredColorScheme(.dark)
         .onAppear {
             selectedID = state.outputConfig("main").themeID
             draft = state.themes.theme(selectedID)

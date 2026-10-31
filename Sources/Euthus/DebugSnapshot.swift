@@ -126,9 +126,20 @@ enum DebugSnapshot {
         try? await Task.sleep(for: .seconds(2.5))
         guard let window = NSApp.windows.first(where: { $0.title == "Euthus" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
               let view = (window.attachedSheet?.contentView?.superview ?? window.attachedSheet?.contentView) ?? window.contentView?.superview ?? window.contentView else { print("no window"); NSApp.terminate(nil); return }
-        let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
-        view.cacheDisplay(in: view.bounds, to: rep)
-        try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        // Key window, so toolbar tints and text are not drawn dimmed. VC_LIGHT=1 snapshots the light appearance.
+        if ProcessInfo.processInfo.environment["VC_LIGHT"] != nil { NSApp.appearance = NSAppearance(named: .aqua) }
+        NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
+        try? await Task.sleep(for: .seconds(1))
+        // screencapture renders the real window (vibrancy, glass, sheets); the view cache cannot.
+        let shot = Process()
+        shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+        shot.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
+        try? shot.run(); shot.waitUntilExit()
+        if !FileManager.default.fileExists(atPath: path) {
+            let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
+            view.cacheDisplay(in: view.bounds, to: rep)
+            try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+        }
         NSApp.terminate(nil)
     }
 }

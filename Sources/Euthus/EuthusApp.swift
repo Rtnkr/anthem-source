@@ -36,8 +36,51 @@ struct EuthusApp: App {
         Window("Euthus", id: "operator") {
             MainView()
                 .environmentObject(state)
-                .frame(minWidth: 1280, minHeight: 760)
+                .frame(minWidth: 1180, minHeight: 720)
         }
         .defaultSize(width: 1500, height: 900)
+        .commands {
+            CommandMenu("Output") {
+                Button("Take") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil)
+                Button(state.outputsLive ? "Pause Outputs" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
+                Button(state.blackout ? "Show Picture" : "Black Screen") { state.blackout.toggle() }.keyboardShortcut("b")
+                Button("Clear Screen") { state.clear() }.keyboardShortcut("k")
+                Divider()
+                Button("Next Verse") { state.step(1) }.keyboardShortcut("]")
+                Button("Previous Verse") { state.step(-1) }.keyboardShortcut("[")
+                Divider()
+                Button("Alerts…") { state.sheet = .alerts }.keyboardShortcut("e", modifiers: [.command, .shift])
+                Button("Output Settings…") { state.sheet = .outputs }
+                Button("Lexicon…") { state.sheet = .lexicon }.disabled(!state.settings.wordStudy)
+            }
+            CommandGroup(after: .sidebar) {
+                Button(state.showInspector ? "Hide Inspector" : "Show Inspector") { state.showInspector.toggle() }
+                    .keyboardShortcut("i", modifiers: [.command, .option])
+            }
+            CommandGroup(before: .windowList) { ToolWindowCommands() }
+            CommandGroup(replacing: .help) { Button("Euthus Help") { state.sheet = .help } }
+        }
+
+        Settings { SettingsView().environmentObject(state) }
+
+        Window("Studio", id: "studio") {
+            SermonsView().environmentObject(state).frame(minWidth: 900, minHeight: 600)
+        }
+        .defaultSize(width: 1100, height: 720)
+
+        Window("Theme Designer", id: "themes") {
+            ThemeDesignerView().environmentObject(state).frame(minWidth: 1240, minHeight: 780)
+        }
+        .defaultSize(width: 1240, height: 780)
+    }
+}
+
+/// Menu items that open the tool windows; a Window scene keeps one instance, so reopening just brings it forward.
+struct ToolWindowCommands: View {
+    @Environment(\.openWindow) private var openWindow
+    var body: some View {
+        Button("Studio") { openWindow(id: "studio") }.keyboardShortcut("s", modifiers: [.command, .shift])
+        Button("Theme Designer") { openWindow(id: "themes") }.keyboardShortcut("t", modifiers: [.command, .shift])
+        Divider()
     }
 }
