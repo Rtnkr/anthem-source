@@ -50,7 +50,7 @@ struct SlidesView: View {
     @ViewBuilder
     private func deckView(_ i: Int) -> some View {
         let deck = state.library.decks[i]
-        Panel("", trailing: { EmptyView() }) {
+        PanelBox {
             VStack(spacing: 10) {
                 HStack {
                     TextField("Deck title", text: $state.library.decks[i].title).textFieldStyle(.plain).font(.system(size: 17, weight: .semibold))
