@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.5</string>
+	<string>0.6</string>
 	<key>CFBundleVersion</key>
-	<string>6</string>
+	<string>7</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSBonjourServices</key>
@@ -34,6 +34,12 @@
 	<string>Euthus listens to the sermon to detect Bible references.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>SUFeedURL</key>
+	<string>https://github.com/Rtnkr/euthus/releases/latest/download/appcast.xml</string>
+	<key>SUPublicEDKey</key>
+	<string>CTtNzl1xlRYTDp+jGaxihdEgs+gi7VCVzwqYEXI9D7s=</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<false/>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Euthus transcribes the sermon to detect Bible references.</string>
 </dict>
