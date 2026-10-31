@@ -13,31 +13,65 @@ final class VideoBackgrounds {
         let player: AVPlayer
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
         var lastFrame: CGImage?
-        private var loop: NSObjectProtocol?
+        /// Set when the file can't be decoded or playback broke; the theme's colour shows instead.
+        private(set) var failed = false
+        private let file: String
+        private var observers: [NSObjectProtocol] = []
+        private var status: NSKeyValueObservation?
 
         init(url: URL) {
+            file = url.lastPathComponent
             let item = AVPlayerItem(url: url)
             item.add(output)
             player = AVPlayer(playerItem: item)
             player.isMuted = true
             player.actionAtItemEnd = .none
             player.preventsDisplaySleepDuringVideoPlayback = false
-            loop = NotificationCenter.default.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak player] _ in
+            let nc = NotificationCenter.default
+            // Loop: seek back and keep playing (a player paused by the system must not stay paused at the loop point).
+            observers.append(nc.addObserver(forName: AVPlayerItem.didPlayToEndTimeNotification, object: item, queue: .main) { [weak player] _ in
                 player?.seek(to: .zero)
+                player?.play()
+            })
+            observers.append(nc.addObserver(forName: AVPlayerItem.playbackStalledNotification, object: item, queue: .main) { [weak player] _ in
+                player?.play()
+            })
+            observers.append(nc.addObserver(forName: AVPlayerItem.failedToPlayToEndTimeNotification, object: item, queue: .main) { [weak self] note in
+                let error = note.userInfo?[AVPlayerItemFailedToPlayToEndTimeErrorKey] as? Error
+                self?.fail(error?.localizedDescription ?? "playback stopped")
+            })
+            status = item.observe(\.status, options: [.new]) { [weak self] item, _ in
+                guard item.status == .failed else { return }
+                let reason = item.error?.localizedDescription ?? "unknown error"
+                DispatchQueue.main.async { self?.fail(reason) }
             }
             player.play()
         }
 
-        deinit { if let loop { NotificationCenter.default.removeObserver(loop) } }
+        private func fail(_ reason: String) {
+            guard !failed else { return }
+            failed = true
+            player.pause()
+            lastFrame = nil
+            Log.write("video background \(file) can't be played (\(reason)); showing the theme colour instead")
+        }
+
+        deinit { observers.forEach { NotificationCenter.default.removeObserver($0) } }
     }
 
     private var clips: [String: Clip] = [:]
     private let ci = CIContext(options: [.cacheIntermediates: false])
 
+    /// The playing clip for a file, or nil when there's nothing to show (missing or undecodable), so callers fall back to the colour.
     func clip(_ file: String) -> Clip? {
-        if let c = clips[file] { return c }
         let url = AppPaths.backgroundsDir.appendingPathComponent(file)
-        guard FileManager.default.fileExists(atPath: url.path) else { return nil }
+        // A deleted file must not keep a player decoding in the background.
+        guard FileManager.default.fileExists(atPath: url.path) else { clips[file] = nil; return nil }
+        if let c = clips[file] {
+            if c.failed { return nil }
+            if c.player.timeControlStatus == .paused { c.player.play() }    // e.g. after a system interruption
+            return c
+        }
         let c = Clip(url: url)
         clips[file] = c
         return c
