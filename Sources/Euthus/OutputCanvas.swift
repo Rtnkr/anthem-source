@@ -218,7 +218,7 @@ struct ThemeBackground: View {
             ZStack {
                 theme.color1.color
                 if let file = theme.imageFile,
-                   let image = NSImage(contentsOf: AppPaths.backgroundsDir.appendingPathComponent(file)) {
+                   let image = NSImage(contentsOf: AppPaths.backgroundURL(file)) {
                     Image(nsImage: image).resizable().scaledToFill()
                     Color.black.opacity(theme.imageDim)
                 }

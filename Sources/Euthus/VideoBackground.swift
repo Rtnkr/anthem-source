@@ -64,7 +64,7 @@ final class VideoBackgrounds {
 
     /// The playing clip for a file, or nil when there's nothing to show (missing or undecodable), so callers fall back to the colour.
     func clip(_ file: String) -> Clip? {
-        let url = AppPaths.backgroundsDir.appendingPathComponent(file)
+        let url = AppPaths.backgroundURL(file)
         // A deleted file must not keep a player decoding in the background.
         guard FileManager.default.fileExists(atPath: url.path) else { clips[file] = nil; return nil }
         if let c = clips[file] {

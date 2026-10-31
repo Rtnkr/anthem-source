@@ -41,10 +41,13 @@ struct EuthusApp: App {
         .defaultSize(width: 1500, height: 900)
         .commands {
             CommandMenu("Output") {
-                Button("Take") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil)
+                Button("Live") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil)
                 Button(state.outputsLive ? "Pause Outputs" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
                 Button(state.blackout ? "Show Picture" : "Black Screen") { state.blackout.toggle() }.keyboardShortcut("b")
                 Button("Clear Screen") { state.clear() }.keyboardShortcut("k")
+                Divider()
+                Button(state.timerStart == nil ? "Start Timer" : "Restart Timer") { state.timerStart = Date() }.keyboardShortcut("r", modifiers: [.command, .shift])
+                Button("Stop Timer") { state.timerStart = nil }.disabled(state.timerStart == nil).keyboardShortcut("r", modifiers: [.command, .shift, .option])
                 Divider()
                 Button("Next Verse") { state.step(1) }.keyboardShortcut("]")
                 Button("Previous Verse") { state.step(-1) }.keyboardShortcut("[")

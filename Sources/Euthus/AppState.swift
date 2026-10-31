@@ -35,6 +35,8 @@ final class AppState: ObservableObject {
     @Published var outputsLive = true          // the ON AIR toggle
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
+    @Published var backgroundOverride: URL?     // a Media file replacing the theme background on audience outputs
+    @Published var timerStart: Date?            // the sermon timer on the confidence screen
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
     @Published var detections: [Detection] = []
@@ -89,7 +91,13 @@ final class AppState: ObservableObject {
     var displayed: LiveContent? { outputsLive ? live : nil }
 
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
-    func outputTheme(_ id: String) -> Theme { themes.theme(outputConfig(id).themeID) }
+    func outputTheme(_ id: String) -> Theme {
+        var t = themes.theme(outputConfig(id).themeID)
+        if let url = backgroundOverride, outputConfig(id).layout == .audience {
+            if VideoBackgrounds.isVideo(url) { t.background = .video; t.videoFile = url.path } else { t.background = .image; t.imageFile = url.path }
+        }
+        return t
+    }
     func outputTranslation(_ id: String) -> Translation? {
         outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
     }
@@ -533,7 +541,11 @@ final class AppState: ObservableObject {
     /// Typed reference ("john 3:16", "gen 1"). Returns false when it isn't a reference.
     @discardableResult
     func goToTyped(_ text: String) -> Bool {
-        guard let ref = ReferenceParser.find(in: text, translation: translation).first else { return false }
+        if let ref = ReferenceParser.find(in: text, translation: translation).first { goTo(ref); return true }
+        // Follow the typing before the book name is finished: "joh" → John 1, "joh 3" → John 3, "joh 3 16" → John 3:16.
+        guard let (book, rest) = Canon.completeBook(in: text) else { return false }
+        if rest.isEmpty { goTo(VerseRef(book: book, chapter: 1, start: 1)); return true }
+        guard let ref = ReferenceParser.find(in: Canon.name(book) + " " + rest, translation: translation).first else { return false }
         goTo(ref)
         return true
     }
