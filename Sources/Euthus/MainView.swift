@@ -109,23 +109,99 @@ struct ScripturesView: View {
             GeometryReader { geo in
                 VStack(spacing: 8) {
                     HStack(spacing: 8) {
-                        TranscriptPanel().frame(width: geo.size.width * 0.24)
-                        DetectionsPanel(openLexicon: openLexicon).frame(width: geo.size.width * 0.29)
-                        LiveDisplayPanel()
+                        PreviewMonitor()
+                        ProgramMonitor(openLexicon: openLexicon)
                     }
-                    .frame(height: geo.size.height * 0.52)
-                    HStack(spacing: 8) {
-                        ScriptureBrowser()
-                        PreviewPanel().frame(width: geo.size.width * 0.36)
-                    }
+                    .frame(height: geo.size.height * 0.46)
+                    ScriptureBrowser()
                 }
             }
             VStack(spacing: 8) {
-                MainOutputPanel(openLexicon: openLexicon)
+                DetectionsPanel(openLexicon: openLexicon)
                 QueuePanel()
+                TranscriptPanel()
             }
             .frame(width: 330)
         }
+    }
+}
+
+/// The next thing to go on air. TAKE sends it to Program.
+struct PreviewMonitor: View {
+    @EnvironmentObject var state: AppState
+
+    var body: some View {
+        Panel("PREVIEW · next") {
+            ZStack {
+                UI.bg
+                ScaledCanvas(content: state.preview.map { .verse($0) }, translation: state.outputTranslation("main"),
+                             theme: state.outputTheme("main"), animated: false)
+                    .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
+            }
+            Divider().overlay(UI.stroke)
+            HStack {
+                Button { state.stepPreview(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
+                Button { state.stepPreview(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+                Text(state.preview?.label ?? "Pick a verse below").font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(1)
+                Spacer()
+                Button("TAKE  ⌘↩") { state.showPreview() }
+                    .buttonStyle(PillButtonStyle(fill: UI.accent))
+                    .keyboardShortcut(.return, modifiers: [.command])
+                    .disabled(state.preview == nil)
+            }
+            .padding(.horizontal, 14).frame(height: 52)
+        }
+    }
+}
+
+/// What the audience sees right now, on the chosen output.
+struct ProgramMonitor: View {
+    @EnvironmentObject var state: AppState
+    let openLexicon: () -> Void
+    @State private var which = "main"
+
+    private var onAir: Bool { state.outputsLive && !state.blackout && state.live != nil }
+
+    var body: some View {
+        Panel("PROGRAM · on air", trailing: {
+            if !state.outputsLive { Text("PAUSED").font(.system(size: 10, weight: .bold)).foregroundStyle(UI.dim) }
+            else if state.blackout { Text("BLACK").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
+        }) {
+            ZStack {
+                UI.bg
+                ScaledCanvas(content: state.displayed, translation: state.outputTranslation(which), theme: state.outputTheme(which),
+                             alert: state.alert, blackout: state.blackout)
+                    .clipShape(RoundedRectangle(cornerRadius: 6))
+                    .overlay(alignment: .topTrailing) {
+                        if !state.outputConfig(which).enabled { Text("OFF").font(.system(size: 10, weight: .bold)).padding(5).background(.black.opacity(0.7)).padding(4) }
+                    }
+                    .padding(12)
+                    .opacity(state.outputsLive ? 1 : 0.35)
+            }
+            Divider().overlay(UI.stroke)
+            HStack(spacing: 8) {
+                Picker("", selection: $which) {
+                    ForEach(AppState.outputIDs, id: \.self) { Text(AppState.outputTitle($0)).tag($0) }
+                }
+                .labelsHidden().pickerStyle(.menu).frame(width: 150)
+                Text(statusLine).font(.system(size: 11)).foregroundStyle(UI.dim).lineLimit(1)
+                Spacer()
+                Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill") }
+                    .buttonStyle(PillButtonStyle()).disabled(!state.settings.wordStudy)
+                Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
+                Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+            }
+            .padding(.horizontal, 14).frame(height: 52)
+        }
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(onAir ? UI.live : .clear, lineWidth: 2))
+    }
+
+    private var statusLine: String {
+        let cfg = state.outputConfig(which)
+        let theme = state.outputTheme(which).name.uppercased()
+        guard cfg.enabled else { return "\(theme) · disabled — enable it in Outputs" }
+        if cfg.target == "ndi" { return "\(theme) · NDI “\(cfg.ndiName)” · \(state.ndi.status)" }
+        return theme
     }
 }
 
@@ -237,74 +313,6 @@ struct DetectionsPanel: View {
     }
 }
 
-struct LiveDisplayPanel: View {
-    @EnvironmentObject var state: AppState
-
-    var body: some View {
-        Panel("Live display", trailing: {
-            if !state.outputsLive { Text("OUTPUT PAUSED").font(.system(size: 10, weight: .bold)).foregroundStyle(UI.live) }
-            else if state.blackout { Text("BLACK").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
-        }) {
-            GeometryReader { geo in
-                ZStack {
-                    UI.bg
-                    ScaledCanvas(content: state.live, translation: state.outputTranslation("main"), theme: state.outputTheme("main"),
-                                 alert: state.alert, blackout: state.blackout)
-                        .clipShape(RoundedRectangle(cornerRadius: 6))
-                        .padding(12)
-                        .opacity(state.outputsLive ? 1 : 0.35)
-                }
-                .frame(width: geo.size.width, height: geo.size.height)
-            }
-        }
-    }
-}
-
-struct MainOutputPanel: View {
-    @EnvironmentObject var state: AppState
-    let openLexicon: () -> Void
-    @State private var which = "main"
-
-    var body: some View {
-        PanelBox {
-            VStack(spacing: 12) {
-                HStack {
-                    Picker("", selection: $which) {
-                        ForEach(AppState.outputIDs, id: \.self) { Text(AppState.outputTitle($0)).tag($0) }
-                    }
-                    .labelsHidden().pickerStyle(.menu).font(.system(size: 15, weight: .semibold)).frame(width: 160)
-                    Spacer()
-                    Text(state.outputTheme(which).name.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(UI.dim)
-                }
-                .padding(.bottom, 2)
-                ScaledCanvas(content: state.displayed, translation: state.outputTranslation(which), theme: state.outputTheme(which),
-                             alert: state.alert, blackout: state.blackout)
-                    .background(Color.black).clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay(alignment: .topTrailing) {
-                        if !state.outputConfig(which).enabled { Text("OFF").font(.system(size: 10, weight: .bold)).padding(5).background(.black.opacity(0.7)) }
-                    }
-                HStack {
-                    Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill") }
-                        .buttonStyle(PillButtonStyle()).disabled(!state.settings.wordStudy)
-                    Spacer()
-                    Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                    Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                }
-                if let line = statusLine { Text(line).font(.system(size: 11)).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading) }
-            }
-            .padding(14)
-        }
-        .frame(height: 316)
-    }
-
-    private var statusLine: String? {
-        let cfg = state.outputConfig(which)
-        guard cfg.enabled else { return "Output is disabled — enable it in Outputs." }
-        if cfg.target == "ndi" { return "NDI “\(cfg.ndiName)” · \(state.ndi.status)" }
-        return nil
-    }
-}
-
 struct QueuePanel: View {
     @EnvironmentObject var state: AppState
 
@@ -331,27 +339,6 @@ struct QueuePanel: View {
                 .onMove { state.queue.move(fromOffsets: $0, toOffset: $1) }
             }
             .scrollContentBackground(.hidden)
-        }
-    }
-}
-
-struct PreviewPanel: View {
-    @EnvironmentObject var state: AppState
-
-    var body: some View {
-        Panel("Preview", trailing: {
-            HStack {
-                Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("Go live") { state.showPreview() }.buttonStyle(PillButtonStyle(fill: UI.accent))
-                    .keyboardShortcut(.return, modifiers: [.command])
-            }
-        }) {
-            ZStack {
-                UI.bg
-                ScaledCanvas(content: state.preview.map { .verse($0) }, translation: state.outputTranslation("main"),
-                             theme: state.outputTheme("main"), animated: false)
-                    .clipShape(RoundedRectangle(cornerRadius: 6)).padding(14)
-            }
         }
     }
 }
