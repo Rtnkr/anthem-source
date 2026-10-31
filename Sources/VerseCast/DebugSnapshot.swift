@@ -92,7 +92,7 @@ enum DebugSnapshot {
         // `VC_REMOTE=<seconds>` switches remote control on and keeps running that long, to test it from outside.
         if let secs = ProcessInfo.processInfo.environment["VC_REMOTE"].flatMap(Double.init) {
             state.settings.remoteControl = true
-            print("remote:", state.remote.summary); fflush(stdout)
+            print("remote:", state.remote.summary); print("remote key:", state.settings.remoteKey); fflush(stdout)
             try? await Task.sleep(for: .seconds(secs))
             print("live at end:", state.live.map { $0.key } ?? "nil", "| outputsLive:", state.outputsLive, "| mode:", state.settings.verseMode.rawValue, "| theme:", state.outputTheme("main").name)
             state.settings.remoteControl = false

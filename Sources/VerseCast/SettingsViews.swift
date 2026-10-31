@@ -257,7 +257,7 @@ struct RemoteSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Allow remote control", detail: "Control VerseCast from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. Anyone on the network can use it while it's on.") {
+            SettingRow(title: "Allow remote control", detail: "Control VerseCast from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. The phone/web remote needs the key below; OSC (Stream Deck, lighting desks) has no key, so anyone on the network can send it commands while this is on.") {
                 Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
             }
             SettingRow(title: "Ports", detail: state.remote.summary) {
@@ -270,13 +270,17 @@ struct RemoteSettings: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Text("Phone remote").font(.system(size: 14, weight: .semibold))
-                Text("On a phone or tablet on the same Wi-Fi, open  http://\(RemoteControl.hostName):\(String(state.settings.httpPort))  for Next, Previous, Show, Clear, LIVE, Black and a box to type a reference.")
-                    .font(.system(size: 13)).foregroundStyle(UI.dim).textSelection(.enabled)
+                Text("On a phone or tablet on the same Wi-Fi, open this link for Next, Previous, Show, Clear, LIVE, Black and a box to type a reference. The key in it is what lets the phone in:")
+                    .font(.system(size: 13)).foregroundStyle(UI.dim)
+                Text("http://\(RemoteControl.hostName):\(String(state.settings.httpPort))/?key=\(state.settings.remoteKey)")
+                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                Button("Make a new key (old phone links stop working)") { state.settings.remoteKey = AppSettings.newKey() }
+                    .buttonStyle(.link).font(.system(size: 12))
                 Text("Stream Deck / Companion (OSC)").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
                 Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/versecast/next · /versecast/prev · /versecast/show · /versecast/hide · /versecast/black · /versecast/live\n/versecast/goto \"John 3:16\" · /versecast/theme \"Azure\" · /versecast/mode \"auto\" · /versecast/translation \"NIV\"\n/versecast/nextslide · /versecast/prevslide · /versecast/alert \"text\" · /versecast/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
                 Text("Web API").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
-                Text("GET /api/status · GET /api/health\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next — same actions as OSC.")
+                Text("Add the key as the X-VerseCast-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
