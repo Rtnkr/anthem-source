@@ -458,19 +458,26 @@ struct ScriptureBrowser: View {
 
     private var verseList: some View {
         let chapter = state.translation?.verses[state.browseBook]?[state.browseChapter]?.sorted { $0.key < $1.key } ?? []
+        // The verse range on air, when it is in this chapter: it gets the red marker.
+        let onAir: ClosedRange<Int>? = {
+            guard state.displayed != nil, case .verse(let r)? = state.live, r.book == state.browseBook, r.chapter == state.browseChapter else { return nil }
+            return r.start...max(r.start, r.end)
+        }()
         return ScrollViewReader { proxy in
             ScrollView {
                 LazyVStack(spacing: 6) {
                     ForEach(chapter, id: \.key) { n, text in
                         let selected = state.selStart.map { s in n >= min(s, state.selEnd ?? s) && n <= max(s, state.selEnd ?? s) } ?? false
+                        let live = onAir?.contains(n) ?? false
                         HStack(alignment: .top, spacing: 10) {
-                            Text("\(n)").foregroundStyle(UI.accent).frame(width: 24, alignment: .trailing)
+                            Text("\(n)").foregroundStyle(UI.dim).frame(width: 24, alignment: .trailing)
                             Text(text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                         }
                         .font(.system(size: 14))
                         .padding(.horizontal, 12).padding(.vertical, 11)
-                        .background(selected ? UI.accent.opacity(0.18) : UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? UI.accent : .clear))
+                        .background(selected ? UI.selected : UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.white.opacity(0.35) : .clear))
+                        .overlay(alignment: .leading) { if live { RoundedRectangle(cornerRadius: 1.5).fill(UI.live).frame(width: 3).padding(.vertical, 6) } }
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { focused = false; state.selectVerse(n, extend: false); state.showPreview() }
                         .onTapGesture { focused = false; state.selectVerse(n, extend: NSEvent.modifierFlags.contains(.shift)) }
