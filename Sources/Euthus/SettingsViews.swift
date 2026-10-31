@@ -21,7 +21,7 @@ struct SettingsSheet: View {
                     }.buttonStyle(.plain)
                 }
                 Spacer()
-                Text("VerseCast " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")).font(.system(size: 11)).foregroundStyle(UI.dim)
+                Text("Euthus " + (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "")).font(.system(size: 11)).foregroundStyle(UI.dim)
             }
             .padding(24).frame(width: 240).background(UI.bg)
             VStack(spacing: 0) {
@@ -224,7 +224,7 @@ struct LinkSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Link with other Macs", detail: "VerseCast Macs on the same network show the same verse. Either Mac can drive; each keeps its own outputs and themes — e.g. one feeds the livestream, the other the projector and confidence screen.") {
+            SettingRow(title: "Link with other Macs", detail: "Euthus Macs on the same network show the same verse. Either Mac can drive; each keeps its own outputs and themes — e.g. one feeds the livestream, the other the projector and confidence screen.") {
                 Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch)
             }
             VStack(alignment: .leading, spacing: 10) {
@@ -232,7 +232,7 @@ struct LinkSettings: View {
                 if !state.settings.link {
                     Text("Linking is off.").font(.system(size: 13)).foregroundStyle(UI.dim)
                 } else if state.link.peers.isEmpty {
-                    Text("Looking for other VerseCast Macs… Open VerseCast on the other Mac and make sure both are on the same Wi-Fi or network. If macOS asks to find devices on your local network, choose Allow.")
+                    Text("Looking for other Euthus Macs… Open Euthus on the other Mac and make sure both are on the same Wi-Fi or network. If macOS asks to find devices on your local network, choose Allow.")
                         .font(.system(size: 13)).foregroundStyle(UI.dim)
                 }
                 ForEach(state.link.peers) { p in
@@ -257,7 +257,7 @@ struct RemoteSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Allow remote control", detail: "Control VerseCast from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. The phone/web remote needs the key below; OSC (Stream Deck, lighting desks) has no key, so anyone on the network can send it commands while this is on.") {
+            SettingRow(title: "Allow remote control", detail: "Control Euthus from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. The phone/web remote needs the key below; OSC (Stream Deck, lighting desks) has no key, so anyone on the network can send it commands while this is on.") {
                 Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
             }
             SettingRow(title: "Ports", detail: state.remote.summary) {
@@ -277,10 +277,10 @@ struct RemoteSettings: View {
                 Button("Make a new key (old phone links stop working)") { state.settings.remoteKey = AppSettings.newKey() }
                     .buttonStyle(.link).font(.system(size: 12))
                 Text("Stream Deck / Companion (OSC)").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
-                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/versecast/next · /versecast/prev · /versecast/show · /versecast/hide · /versecast/black · /versecast/live\n/versecast/goto \"John 3:16\" · /versecast/theme \"Azure\" · /versecast/mode \"auto\" · /versecast/translation \"NIV\"\n/versecast/nextslide · /versecast/prevslide · /versecast/alert \"text\" · /versecast/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
+                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/euthus/next · /euthus/prev · /euthus/show · /euthus/hide · /euthus/black · /euthus/live\n/euthus/goto \"John 3:16\" · /euthus/theme \"Azure\" · /euthus/mode \"auto\" · /euthus/translation \"NIV\"\n/euthus/nextslide · /euthus/prevslide · /euthus/alert \"text\" · /euthus/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
                 Text("Web API").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
-                Text("Add the key as the X-VerseCast-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
+                Text("Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
                     .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
@@ -306,7 +306,7 @@ struct DataSettings: View {
             }
             SettingRow(title: "Diagnostic log", detail: "Speech events are logged here — useful if something isn't being heard.") {
                 Button("Reveal log") {
-                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")])
+                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Euthus.log")])
                 }.buttonStyle(PillButtonStyle())
             }
         }
@@ -395,7 +395,7 @@ struct OutputSettingsSheet: View {
         VStack(alignment: .leading, spacing: 8) {
             Text("NDI").font(.system(size: 16, weight: .semibold))
             Text("Status: \(state.ndi.status)").font(.system(size: 13))
-            Text("Choose “NDI Output” as the monitor to send an output to OBS, vMix, ProPresenter and other NDI receivers. Themes with a transparent background send alpha, so a lower-third can be keyed over video. VerseCast uses the NDI runtime installed on your Mac (free NDI Tools from ndi.video) and does not bundle it.")
+            Text("Choose “NDI Output” as the monitor to send an output to OBS, vMix, ProPresenter and other NDI receivers. Themes with a transparent background send alpha, so a lower-third can be keyed over video. Euthus uses the NDI runtime installed on your Mac (free NDI Tools from ndi.video) and does not bundle it.")
                 .font(.system(size: 12)).foregroundStyle(UI.dim)
             HStack {
                 Text("Runtime path (optional)").font(.system(size: 12))
@@ -462,13 +462,13 @@ struct HelpSheet: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
                     block("Getting started", "1. Press “Start transcribing” and allow Microphone access when macOS asks.\n2. Say a reference — “turn to John 3:16”, “Romans 8 28”, “second Timothy three sixteen”. It appears under Recent detections and, in Auto mode, goes straight to the screen.\n3. Quotes and paraphrases without a reference show up as suggestions with a percentage.\n4. Use Queue to line verses up in advance, and LIVE / BLACK / CLEAR to control what the congregation sees.")
-                    block("Best audio: take a feed from the sound desk", "Detection is only as good as what VerseCast hears. A room microphone picks up echo, music and the congregation; a feed from the mixer is clean.\n1. Connect a spare output on the mixer (an aux send or the record out) to a USB audio interface, and plug that into the Mac.\n2. Settings → Audio → Microphone: choose the USB interface.\n3. Settings → Audio → Test microphone, then adjust Input volume until the meter moves well without hitting the top.\n4. Press “Start transcribing”.\nAsk your sound team to send only the preacher's microphone to that output — not the band or the room.")
-                    block("If nothing is being heard", "• Settings → Audio → Transcription engine should say Apple; it is the fastest and the most accurate on references.\n• Check the level meter beside “Live transcript” moves when you speak.\n• Open Settings → Audio → Test microphone, and pick the right microphone.\n• If macOS blocked access, open System Settings → Privacy & Security → Microphone and enable VerseCast, then restart the app.\n• Settings → Data → Reveal log shows what the recognizer heard (~/Library/Logs/VerseCast.log).")
+                    block("Best audio: take a feed from the sound desk", "Detection is only as good as what Euthus hears. A room microphone picks up echo, music and the congregation; a feed from the mixer is clean.\n1. Connect a spare output on the mixer (an aux send or the record out) to a USB audio interface, and plug that into the Mac.\n2. Settings → Audio → Microphone: choose the USB interface.\n3. Settings → Audio → Test microphone, then adjust Input volume until the meter moves well without hitting the top.\n4. Press “Start transcribing”.\nAsk your sound team to send only the preacher's microphone to that output — not the band or the room.")
+                    block("If nothing is being heard", "• Settings → Audio → Transcription engine should say Apple; it is the fastest and the most accurate on references.\n• Check the level meter beside “Live transcript” moves when you speak.\n• Open Settings → Audio → Test microphone, and pick the right microphone.\n• If macOS blocked access, open System Settings → Privacy & Security → Microphone and enable Euthus, then restart the app.\n• Settings → Data → Reveal log shows what the recognizer heard (~/Library/Logs/Euthus.log).")
                     block("Voice commands", "“next verse”, “previous verse”, “next chapter”, “clear screen”, “black screen”, “next slide”. Name a translation to switch to it — “switch to ESV”, “give me NIV”, “John 3:16 in NASB”, “put that in NIV”. After a chapter is on screen you can say “verse 9”, “from 8 onwards” or “chapter 42”. Add your own phrases in Settings → Audio.")
                     block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen (in the search box, Esc just leaves the box) · ⌘↩ go live · 0–9 jump to that verse of the open chapter (type 1 then 2 quickly for verse 12) · L turn LIVE on or off · Tab switch the search box between reference and topic search · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
                     block("Searching", "Reference search (book icon): type “john 3:16” or just “jo” to pick a book; the chapter follows as you type. Topic search (quote icon, or press Tab): type a phrase or theme — “do not worry about tomorrow”, “God's love” — and matching verses appear as you type, by meaning and by exact words.")
                     block("Outputs & NDI", "Outputs (top right) lets you send up to four outputs to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
-                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run VerseCast over the church network: next/previous, show, clear, LIVE, black, Auto/Manual, theme, and going to a reference. Open the address shown there on a phone for a ready-made remote.")
+                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run Euthus over the church network: next/previous, show, clear, LIVE, black, Auto/Manual, theme, and going to a reference. Open the address shown there on a phone for a ready-made remote.")
                     block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background — colour, gradient, image or a looping video — panel and transition. Built-in themes duplicate automatically when you edit them. Use Export and Import to move themes between Macs.")
                 }
                 .padding(24)

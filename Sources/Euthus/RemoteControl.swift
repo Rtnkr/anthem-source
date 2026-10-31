@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// Lets a Stream Deck, Bitfocus Companion, a lighting desk or a phone drive VerseCast over the local network.
-/// OSC (UDP): `/versecast/next`, `/versecast/theme "Azure"` … · HTTP: `GET /api/status`, `POST /api/control`,
+/// Lets a Stream Deck, Bitfocus Companion, a lighting desk or a phone drive Euthus over the local network.
+/// OSC (UDP): `/euthus/next`, `/euthus/theme "Azure"` … · HTTP: `GET /api/status`, `POST /api/control`,
 /// and a small remote-control page at `/`. Off unless switched on in Settings → Remote control.
 @MainActor
 final class RemoteControl: ObservableObject {
@@ -70,8 +70,9 @@ final class RemoteControl: ObservableObject {
 
     private func handleOSC(_ address: String, _ args: [String]) {
         let parts = address.split(separator: "/").map { String($0).lowercased() }
-        guard parts.count >= 2, parts[0] == "versecast" else { return }
-        // "/versecast/theme Azure" or "/versecast/theme/azure" both work; so does a Companion button sending 1.
+        // "/versecast/…" still works: Stream Deck and Companion buttons were set up under the old name.
+        guard parts.count >= 2, parts[0] == "euthus" || parts[0] == "versecast" else { return }
+        // "/euthus/theme Azure" or "/euthus/theme/azure" both work; so does a Companion button sending 1.
         let value = (args.first ?? (parts.count > 2 ? parts[2...].joined(separator: " ") : nil)).map { String($0.prefix(200)) }
         if let err = perform(parts[1], value) { Log.write("remote osc \(address): \(err)") }
     }
@@ -112,9 +113,9 @@ final class RemoteControl: ObservableObject {
         }
     }
 
-    /// The key from the `X-VerseCast-Key` header or `?key=`, compared in constant time.
+    /// The key from the `X-Euthus-Key` header or `?key=`, compared in constant time.
     private func authorised(_ req: HTTPRequest) -> Bool {
-        let given = Array((req.headers["x-versecast-key"] ?? req.query["key"] ?? "").utf8), want = Array(key.utf8)
+        let given = Array((req.headers["x-euthus-key"] ?? req.query["key"] ?? "").utf8), want = Array(key.utf8)
         var diff = given.count ^ want.count
         for i in 0..<given.count { diff |= Int(given[i] ^ (i < want.count ? want[i] : 0)) }
         return !want.isEmpty && diff == 0
@@ -161,31 +162,31 @@ final class RemoteControl: ObservableObject {
     /// A phone-sized remote: open http://<this Mac>.local:8080 on any device on the church network.
     static let remotePage = """
     <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>VerseCast Remote</title><style>
+    <title>Euthus Remote</title><style>
     body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#111;color:#eee;padding:16px}
     h1{font-size:18px;margin:0 0 4px} #st{color:#999;font-size:13px;min-height:36px;margin-bottom:12px}
     .g{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
     button{font:600 17px -apple-system,system-ui;border:0;border-radius:12px;padding:20px 8px;background:#2a2a2a;color:#fff}
     button:active{opacity:.6} .a{background:#e8743b} .r{background:#d64541} .w{background:#eee;color:#111}
     form{display:flex;gap:8px;margin-top:6px} input{flex:1;font-size:17px;padding:12px;border-radius:10px;border:1px solid #444;background:#1c1c1c;color:#fff}
-    </style></head><body><h1>VerseCast</h1><div id="st">Connecting…</div>
+    </style></head><body><h1>Euthus</h1><div id="st">Connecting…</div>
     <div class="g"><button onclick="c('prev')">◀ Previous</button><button onclick="c('next')">Next ▶</button></div>
     <div class="g"><button class="a" onclick="c('show')">Show</button><button onclick="c('hide')">Clear</button>
     <button class="r" onclick="c('live')">LIVE on/off</button><button class="w" onclick="c('black')">Black</button></div>
     <div class="g"><button onclick="c('mode','auto')">Auto mode</button><button onclick="c('mode','manual')">Manual mode</button></div>
     <form onsubmit="c('goto',document.getElementById('r').value);return false"><input id="r" placeholder="John 3:16"><button class="a">Go</button></form>
     <script>
-    var K=new URLSearchParams(location.search).get('key')||'',H={'Content-Type':'application/json','X-VerseCast-Key':K};
+    var K=new URLSearchParams(location.search).get('key')||'',H={'Content-Type':'application/json','X-Euthus-Key':K};
     function m(t){document.getElementById('st').textContent=t}
     function c(a,v){fetch('/api/control',{method:'POST',headers:H,body:JSON.stringify({action:a,value:v})}).then(r=>r.json()).then(j=>{if(j.ok)s();else m(j.error)}).catch(()=>m('No connection'))}
-    function s(){fetch('/api/status',{headers:H}).then(r=>r.status==401?Promise.reject('Open this page from the link in VerseCast Settings (it includes the key)'):r.json()).then(j=>{m(
+    function s(){fetch('/api/status',{headers:H}).then(r=>r.status==401?Promise.reject('Open this page from the link in Euthus Settings (it includes the key)'):r.json()).then(j=>{m(
       (j.live||'Nothing on screen')+' · '+j.translation+' · '+j.mode+(j.outputsLive?'':' · LIVE off')+(j.blackout?' · BLACK':''))}).catch(e=>{if(typeof e=='string')m(e)})}
     s();setInterval(s,1500)
     </script></body></html>
     """
 }
 
-/// The parts of an OSC 1.0 message VerseCast needs: the address and its arguments as text.
+/// The parts of an OSC 1.0 message Euthus needs: the address and its arguments as text.
 enum OSC {
     static func parse(_ data: Data) -> (String, [String])? {
         let bytes = [UInt8](data)

@@ -19,11 +19,11 @@ private struct LinkMessage: Codable {
     var state: LinkState
 }
 
-/// Finds other VerseCast Macs on the local network (Bonjour) and keeps their live state in step.
+/// Finds other Euthus Macs on the local network (Bonjour) and keeps their live state in step.
 /// Either Mac can drive: whichever changed most recently is what every linked Mac shows.
 @MainActor
 final class LinkService: ObservableObject {
-    static let serviceType = "_versecast._tcp"
+    static let serviceType = "_euthus._tcp"
 
     struct Peer: Identifiable, Equatable {
         let id: String

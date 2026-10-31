@@ -13,13 +13,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationShouldRestoreApplicationState(_ sender: NSApplication) -> Bool { false }
 }
 
+/// The app used to be called VerseCast (bundle id com.ratnakar.versecast). Carry its saved settings across, once.
+enum Migration {
+    static func fromVerseCast() {
+        let new = UserDefaults.standard
+        guard ProcessInfo.processInfo.environment["VC_SNAP"] == nil,       // test runs must never adopt the real configuration
+              new.data(forKey: "settings-v2") == nil,
+              let old = new.persistentDomain(forName: "com.ratnakar.versecast") else { return }
+        for (key, value) in old where new.object(forKey: key) == nil { new.set(value, forKey: key) }
+        Log.write("carried the saved VerseCast settings over to Euthus")
+    }
+}
+
 @main
-struct VerseCastApp: App {
+struct EuthusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state = AppState()
 
+    init() { Migration.fromVerseCast() }      // before AppState is created, so it reads the carried-over settings
+
     var body: some Scene {
-        Window("VerseCast", id: "operator") {
+        Window("Euthus", id: "operator") {
             MainView()
                 .environmentObject(state)
                 .frame(minWidth: 1280, minHeight: 760)

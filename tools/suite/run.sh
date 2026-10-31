@@ -2,7 +2,7 @@
 # Recognition suite: speaks every line of phrases.txt with a macOS voice, plays it through the live audio path
 # and reports hit rate, wrong-first shows and time-to-screen.   Usage: tools/suite/run.sh [voice] [apple|parakeet|both]
 # Real recordings: drop WAVs into a folder with a suite.txt (file|expected|speech seconds|phrase) and run the app
-# directly:  VC_SNAP=/tmp/none.png VC_SUITE=<folder>/suite.txt VC_SUITE_MODE=apple .build/out/Products/Debug/VerseCast
+# directly:  VC_SNAP=/tmp/none.png VC_SUITE=<folder>/suite.txt VC_SUITE_MODE=apple .build/out/Products/Debug/Euthus
 set -e
 cd "$(dirname "$0")/../.."
 VOICE=${1:-Aman}; MODE=${2:-apple}
@@ -19,4 +19,4 @@ while IFS='|' read -r exp phrase; do
 done < tools/suite/phrases.txt
 rm -f "$OUT/raw.wav"
 swift build 2>&1 | grep -E "error|Build complete"
-VC_SNAP=/tmp/none.png VC_SUITE="$OUT/suite.txt" VC_SUITE_MODE=$MODE .build/out/Products/Debug/VerseCast 2>/dev/null | grep -E "^suite|^[✓✗]|heard:|SUMMARY|ERROR"
+VC_SNAP=/tmp/none.png VC_SUITE="$OUT/suite.txt" VC_SUITE_MODE=$MODE .build/out/Products/Debug/Euthus 2>/dev/null | grep -E "^suite|^[✓✗]|heard:|SUMMARY|ERROR"

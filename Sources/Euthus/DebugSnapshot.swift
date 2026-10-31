@@ -1,7 +1,7 @@
 import AppKit
 import SwiftUI
 
-/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=settings] [VC_DEMO=1] open -n VerseCast.app`
+/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=settings] [VC_DEMO=1] open -n Euthus.app`
 /// makes the app render its own window to a PNG and quit. No effect unless VC_SNAP is set.
 @MainActor
 enum DebugSnapshot {
@@ -100,7 +100,7 @@ enum DebugSnapshot {
         }
         if ProcessInfo.processInfo.environment["VC_KEYTEST"] != nil {
             try? await Task.sleep(for: .seconds(1.5))
-            guard let win = NSApp.windows.first(where: { $0.title == "VerseCast" }) else { print("keytest: no window"); NSApp.terminate(nil); return }
+            guard let win = NSApp.windows.first(where: { $0.title == "Euthus" }) else { print("keytest: no window"); NSApp.terminate(nil); return }
             win.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .seconds(0.5))
             print("keyWindow:", NSApp.keyWindow?.title ?? "nil", "| firstResponder:", String(describing: type(of: win.firstResponder as Any)))
@@ -124,7 +124,7 @@ enum DebugSnapshot {
             NSApp.terminate(nil); return
         }
         try? await Task.sleep(for: .seconds(2.5))
-        guard let window = NSApp.windows.first(where: { $0.title == "VerseCast" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
+        guard let window = NSApp.windows.first(where: { $0.title == "Euthus" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
               let view = (window.attachedSheet?.contentView?.superview ?? window.attachedSheet?.contentView) ?? window.contentView?.superview ?? window.contentView else { print("no window"); NSApp.terminate(nil); return }
         let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
         view.cacheDisplay(in: view.bounds, to: rep)

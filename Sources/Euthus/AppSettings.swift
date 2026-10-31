@@ -26,7 +26,7 @@ struct AppSettings: Codable, Equatable {
     var speech = SpeechSettings()
     var voiceCommands = true
     var custom: [CustomCommand] = []
-    var link = true                     // share the live picture with other VerseCast Macs on this network
+    var link = true                     // share the live picture with other Euthus Macs on this network
     var remoteControl = false           // OSC + web remote on the local network
     var oscPort = 8000
     var httpPort = 8080
@@ -75,11 +75,11 @@ struct OutputConfig: Codable, Equatable {
     var translationID: String?          // nil = same as the scripture panel
     var target = "window"               // "window", "ndi", or "display:<id>"
     var format = OutputFormat.hd60
-    var ndiName = "VerseCast"
+    var ndiName = "Euthus"
     var layout = OutputLayout.audience
 
     init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
-         format: OutputFormat = .hd60, ndiName: String = "VerseCast") {
+         format: OutputFormat = .hd60, ndiName: String = "Euthus") {
         self.enabled = enabled; self.themeID = themeID; self.translationID = translationID
         self.target = target; self.format = format; self.ndiName = ndiName
     }
@@ -91,7 +91,7 @@ struct OutputConfig: Codable, Equatable {
         translationID = try c.decodeIfPresent(String.self, forKey: .translationID)
         target = try c.decodeIfPresent(String.self, forKey: .target) ?? "window"
         format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? .hd60
-        ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "VerseCast"
+        ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "Euthus"
         layout = try c.decodeIfPresent(OutputLayout.self, forKey: .layout) ?? .audience
     }
     private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout }
