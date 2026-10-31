@@ -1,8 +1,24 @@
 # Shipping Euthus outside the App Store
 
-Euthus is distributed as a notarized Developer ID app in a DMG, not through the Mac App Store.
-Users download it, drag it to Applications, and it opens without Gatekeeper warnings. Updates arrive
-inside the app once Sparkle is wired in (step 5).
+Euthus ships as a DMG on GitHub Releases (https://github.com/Rtnkr/euthus/releases) and updates itself with
+Sparkle. No Apple Developer Program is needed for this path; the only cost is a one-time "Open Anyway" on each
+Mac's first install, because the app is ad-hoc signed. Sections 1–2 describe the optional paid path that removes
+that dialog.
+
+## 0. The free path (what we do)
+
+Each release:
+1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist`. Quit Euthus.
+2. `NOTES="what changed" ./publish_release.sh` — builds the app and DMG, signs the DMG with our Sparkle EdDSA key
+   (private key in this Mac's login keychain; back it up once with `.build/sparkle-tools/bin/generate_keys -x ~/euthus-sparkle-key.txt`
+   and keep that file somewhere safe, never in the repo), writes `appcast.xml`, and creates the GitHub release
+   `v<version>` with both files.
+3. Installed copies read `https://github.com/Rtnkr/euthus/releases/latest/download/appcast.xml` on launch
+   and offer the update ("Check for Updates…" in the Euthus menu forces a check). Sparkle strips the quarantine
+   flag from the update it installs, so the Open Anyway step happens only on the very first install.
+
+First install on a new Mac: download the DMG, drag Euthus to Applications, open it, then System Settings →
+Privacy & Security → "Open Anyway". (Or `xattr -dr com.apple.quarantine /Applications/Euthus.app`.)
 
 ## 1. One-time: Apple Developer Program (US$99/year)
 
@@ -44,9 +60,9 @@ site. Keep every version's DMG online; Sparkle links to them.
 The existing `release.sh` makes the internal zip with the licensed Bibles for the church's own Macs. Keep using it
 for the two church machines; the DMG is for everyone else and ships only the public-domain KJV.
 
-## 5. In-app updates (Sparkle 2) — the "future updates within the build" part
+## 5. In-app updates (Sparkle 2) — already wired
 
-Sparkle is the standard framework for this; the Mac App Store is not involved.
+Sparkle is the standard framework for this; the Mac App Store is not involved. The steps below are done; kept for reference.
 
 1. Add the package `https://github.com/sparkle-project/Sparkle` (2.x) to `Package.swift` and create the updater
    in `EuthusApp` (`SPUStandardUpdaterController`), with a "Check for Updates…" item in the Euthus menu.
@@ -56,7 +72,7 @@ Sparkle is the standard framework for this; the Mac App Store is not involved.
    EdDSA signature and version. Upload the DMG and the appcast to the host.
 4. Euthus checks the appcast on launch and offers the download; the user clicks Install and it relaunches.
 
-Say the word and I will wire steps 5.1–5.2 into the code; you need the hosting URL first.
+Keys and feed URL live in `Info.plist` (`SUPublicEDKey`, `SUFeedURL`); the updater is created in `EuthusApp`.
 
 ## Checklist before a release
 
