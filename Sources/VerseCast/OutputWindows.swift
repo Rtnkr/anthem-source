@@ -31,6 +31,8 @@ struct DisplayInfo: Identifiable, Hashable {
 final class OutputWindows {
     private var windows: [String: NSWindow] = [:]
     private var targets: [String: String] = [:]
+    /// Outputs aimed at a display that isn't connected: shown in a small window until it comes back.
+    private var waiting: Set<String> = []
 
     static func displays() -> [DisplayInfo] {
         NSScreen.screens.enumerated().compactMap { i, s in
@@ -47,10 +49,21 @@ final class OutputWindows {
         for (id, title, cfg) in outputs {
             let wantsWindow = cfg.enabled && (cfg.target == "window" || cfg.target.hasPrefix("display:"))
             guard wantsWindow else { close(id); continue }
-            if let w = windows[id], targets[id] == cfg.target, w.isVisible { continue }
+            let displayID = cfg.target.hasPrefix("display:") ? UInt32(cfg.target.dropFirst(8)) : nil
+            let screen = displayID.flatMap { self.screen($0) }       // nil for a floating window, or a display that isn't connected
+            if let w = windows[id], targets[id] == cfg.target, w.isVisible {
+                if displayID == nil { continue }                     // a plain floating window has nothing to track
+                if let screen, !waiting.contains(id) {
+                    if w.frame != screen.frame { w.setFrame(screen.frame, display: true) }   // resolution or arrangement changed
+                    continue
+                }
+                if screen == nil, waiting.contains(id) { continue }  // still waiting for the display
+                // Otherwise the display just came back (window was waiting) or just went away (a full-screen window would be
+                // dragged onto the operator's screen): rebuild below.
+            }
             close(id)
             let window: NSWindow
-            if cfg.target.hasPrefix("display:"), let sid = UInt32(cfg.target.dropFirst(8)), let screen = screen(sid) {
+            if let screen {
                 window = NSWindow(contentRect: screen.frame, styleMask: [.borderless], backing: .buffered, defer: false, screen: screen)
                 window.level = .screenSaver
                 window.setFrame(screen.frame, display: true)
@@ -60,6 +73,12 @@ final class OutputWindows {
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
                 window.title = title
                 window.contentAspectRatio = NSSize(width: 16, height: 9)
+                if let displayID {
+                    // Say so on the window itself, and in the log; the next screen change moves it onto the display.
+                    window.title = title + " — display not connected"
+                    waiting.insert(id)
+                    Log.write("output \(id): display \(displayID) is not connected; showing a window until it returns")
+                }
             }
             window.isReleasedWhenClosed = false
             window.backgroundColor = .black
@@ -74,6 +93,7 @@ final class OutputWindows {
         windows[id]?.orderOut(nil)
         windows[id] = nil
         targets[id] = nil
+        waiting.remove(id)
     }
 
     func bringToFront(_ id: String) { windows[id]?.orderFront(nil) }
