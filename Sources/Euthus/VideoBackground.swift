@@ -77,6 +77,9 @@ final class VideoBackgrounds {
         return c
     }
 
+    /// Stops and drops a clip nothing shows any more (a Media video the operator moved away from).
+    func release(_ file: String) { clips[file]?.player.pause(); clips[file] = nil }
+
     /// The frame playing now, for NDI (which renders off-screen and can't use a player layer).
     func frame(_ file: String) -> CGImage? {
         guard let c = clip(file) else { return nil }

@@ -7,7 +7,7 @@ struct BookPicker: View {
     private var book: Int { state.browseBook }
     private var chapter: Int { state.browseChapter }
     private var chapters: Int { state.translation?.lastChapter(book) ?? 0 }
-    private var verses: Int { state.translation?.verses[book]?[chapter]?.count ?? 0 }
+    private var verses: Int { state.translation?.lastVerse(book, chapter) ?? 0 }
 
     var body: some View {
         HStack(spacing: 0) {
@@ -30,17 +30,22 @@ struct BookPicker: View {
     private func numbers(_ title: String, count: Int, selected: Int, pick: @escaping (Int) -> Void) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             Text(title).font(.headline).padding(.horizontal, 12).padding(.top, 10)
+            if count == 0 {
+                Text("Not in this translation").font(.callout).foregroundStyle(UI.dim).padding(12)
+                Spacer()
+            } else {
             ScrollView {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 36), spacing: 4)], spacing: 4) {
-                    ForEach(1...max(count, 1), id: \.self) { n in
+                    ForEach(1...count, id: \.self) { n in
                         Button("\(n)") { pick(n) }
                             .buttonStyle(.plain).font(.callout.monospacedDigit())
                             .frame(width: 36, height: 30)
                             .background(n == selected ? Color.accentColor : UI.raised, in: RoundedRectangle(cornerRadius: 6))
-                            .foregroundStyle(n == selected ? .white : .primary)
+                            .foregroundStyle(n == selected ? Color(nsColor: .selectedMenuItemTextColor) : .primary)
                     }
                 }
                 .padding(10)
+            }
             }
         }
         .frame(width: 236)

@@ -35,7 +35,9 @@ final class AppState: ObservableObject {
     @Published var outputsLive = true          // the ON AIR toggle
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
-    @Published var backgroundOverride: URL?     // a Media file replacing the theme background on audience outputs
+    @Published var backgroundOverride: URL? {   // a Media file replacing the theme background on audience outputs
+        didSet { if let old = oldValue, old != backgroundOverride, VideoBackgrounds.isVideo(old) { VideoBackgrounds.shared.release(old.path) } }
+    }
     @Published var timerStart: Date?            // the sermon timer on the confidence screen
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
@@ -93,7 +95,8 @@ final class AppState: ObservableObject {
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
     func outputTheme(_ id: String) -> Theme {
         var t = themes.theme(outputConfig(id).themeID)
-        if let url = backgroundOverride, outputConfig(id).layout == .audience {
+        // Lower-third style themes are transparent so the stream can key them; a picture must not fill them.
+        if let url = backgroundOverride, outputConfig(id).layout == .audience, t.background != .transparent {
             if VideoBackgrounds.isVideo(url) { t.background = .video; t.videoFile = url.path } else { t.background = .image; t.imageFile = url.path }
         }
         return t
@@ -122,7 +125,8 @@ final class AppState: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
         // Settings assigned in init don't trigger didSet, so save once: a freshly made remote key must survive a relaunch
         // (the phone link and Companion buttons depend on it).
-        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
         // Once, on upgrade: Apple alone proved faster and more accurate on references than the old "Both" default.
         if !UserDefaults.standard.bool(forKey: "engineMovedToApple") {
             settings.speech.engine = .apple
@@ -163,7 +167,8 @@ final class AppState: ObservableObject {
     static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }
 
     private func settingsChanged(old: AppSettings) {
-        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
