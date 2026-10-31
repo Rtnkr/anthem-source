@@ -7,6 +7,7 @@ struct LinkState: Codable, Equatable {
     var live: LiveContent?
     var outputsLive = true
     var blackout = false
+    var cleared: Bool?      // optional so a Mac on the previous build still decodes our messages
     var alert: String?
     var translation = ""
 }

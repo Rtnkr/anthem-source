@@ -59,6 +59,7 @@ struct MainView: View {
                 Button { openWindow(id: "studio") } label: { row("Studio", "note.text") }
                 Button { openWindow(id: "themes") } label: { row("Theme Designer", "paintpalette") }
                 Button { state.sheet = .outputs } label: { row("Outputs…", "display.2") }
+                Button { state.sheet = .alerts } label: { row("Alerts…", "exclamationmark.bubble") }
             }
             .buttonStyle(.plain)
         }
@@ -80,22 +81,19 @@ struct MainView: View {
 
     @ToolbarContentBuilder
     private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .navigation) {
-            Button { state.step(-1) } label: { Label("Previous verse", systemImage: "chevron.left") }
-            Button { state.step(1) } label: { Label("Next verse", systemImage: "chevron.right") }
-        }
         ToolbarItemGroup(placement: .primaryAction) {
             Button("Live") { state.showPreview() }
                 .buttonStyle(.borderedProminent).disabled(state.preview == nil)
                 .help("Put the Preview verse on screen (⌘↩)")
             Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }
-                .toggleStyle(.button).tint(.red)
+                .toggleStyle(.button).tint(.red).labelStyle(.titleAndIcon)
                 .help(state.outputsLive ? "Outputs are live. Turn off to stage content without sending it." : "Outputs are paused — the audience sees the last picture.")
-            Toggle(isOn: $state.blackout) { Label("Black", systemImage: "rectangle.fill") }
-                .toggleStyle(.button).help("Black out every output (⌘B)")
-            Button { state.clear() } label: { Label("Clear", systemImage: "xmark.rectangle") }.help("Clear the screen (⌘K)")
-            Button { state.sheet = .alerts } label: { Label("Alerts", systemImage: "exclamationmark.bubble") }.help("Show a message across the outputs")
-            Button { state.showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }.help("Suggestions, Queue and Transcript (⌥⌘I)")
+            Button { state.clear() } label: { Label("Clear text", systemImage: "xmark.rectangle") }
+                .labelStyle(.titleAndIcon).disabled(state.cleared || state.live == nil)
+                .help("Take the words off the audience screens; the confidence screen keeps them (⌘K)")
+            Toggle(isOn: $state.blackout) { Label("Blank screen", systemImage: "rectangle.fill") }
+                .toggleStyle(.button).labelStyle(.titleAndIcon)
+                .help("Blank every audience screen; the confidence screen keeps the verse (⌘B)")
         }
     }
 }
@@ -167,11 +165,11 @@ struct ProgramMonitor: View {
     let openLexicon: () -> Void
     @State private var which = ProcessInfo.processInfo.environment["VC_OUTPUT"] ?? "main"
 
-    private var onAir: Bool { state.outputsLive && !state.blackout && state.live != nil }
+    private var onAir: Bool { state.displayed != nil && !state.blackout }
 
     var body: some View {
         Panel("Program", trailing: {
-            Text(!state.outputsLive ? "Paused" : state.blackout ? "Black" : "On air")
+            Text(!state.outputsLive ? "Paused" : state.blackout ? "Blank" : state.cleared ? "Cleared" : "On air")
                 .font(.caption.weight(.semibold)).foregroundStyle(onAir ? UI.live : UI.dim)
         }) {
             ZStack {

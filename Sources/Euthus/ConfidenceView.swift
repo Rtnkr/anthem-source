@@ -40,8 +40,8 @@ struct ConfidenceView: View {
         HStack(alignment: .firstTextBaseline, spacing: 24 * s) {
             Text(title).font(.system(size: 60 * s, weight: .bold)).foregroundStyle(Color(red: 1, green: 0.8, blue: 0.3))
                 .lineLimit(1).minimumScaleFactor(0.5)
-            if !state.outputsLive || state.blackout {
-                Text(state.blackout ? "AUDIENCE: BLACK" : "NOT LIVE")
+            if !state.outputsLive || state.blackout || state.cleared {
+                Text(!state.outputsLive ? "NOT LIVE" : state.blackout ? "AUDIENCE: BLANK" : "AUDIENCE: CLEARED")
                     .font(.system(size: 30 * s, weight: .heavy)).foregroundStyle(.white)
                     .padding(.horizontal, 16 * s).padding(.vertical, 6 * s)
                     .background(Color.red, in: RoundedRectangle(cornerRadius: 10 * s))
