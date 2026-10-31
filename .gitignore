@@ -3,3 +3,7 @@ VerseCast.app
 Euthus.app
 dist/
 .DS_Store
+.agents/
+.claude/
+skills-lock.json
+.superpowers/

@@ -1,4 +1,5 @@
 import AppKit
+import Sparkle
 import SwiftUI
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
@@ -29,6 +30,8 @@ enum Migration {
 struct EuthusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state = AppState()
+    /// Checks the appcast (SUFeedURL in Info.plist) on launch and offers the download; updates are verified with SUPublicEDKey.
+    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
 
     init() { Migration.fromVerseCast() }      // before AppState is created, so it reads the carried-over settings
 
@@ -40,6 +43,7 @@ struct EuthusApp: App {
         }
         .defaultSize(width: 1500, height: 900)
         .commands {
+            CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater.updater) }
             CommandMenu("Output") {
                 Button("Live") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil)
                 Button(state.outputsLive ? "Pause Outputs" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
@@ -85,5 +89,16 @@ struct ToolWindowCommands: View {
         Button("Studio") { openWindow(id: "studio") }.keyboardShortcut("s", modifiers: [.command, .shift])
         Button("Theme Designer") { openWindow(id: "themes") }.keyboardShortcut("t", modifiers: [.command, .shift])
         Divider()
+    }
+}
+
+/// "Check for Updates…" in the Euthus menu; disabled while Sparkle is already busy.
+struct CheckForUpdatesButton: View {
+    let updater: SPUUpdater
+    @State private var canCheck = false
+    var body: some View {
+        Button("Check for Updates…") { updater.checkForUpdates() }
+            .disabled(!canCheck)
+            .onReceive(updater.publisher(for: \.canCheckForUpdates)) { canCheck = $0 }
     }
 }
