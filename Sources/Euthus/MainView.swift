@@ -144,6 +144,8 @@ struct PreviewMonitor: View {
                 Button { state.stepPreview(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
                 Text(state.preview?.label ?? "Pick a verse below").font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer()
+                Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
+                    .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to queue")
                 Button("TAKE  ⌘↩") { state.showPreview() }
                     .buttonStyle(PillButtonStyle(fill: UI.accent))
                     .keyboardShortcut(.return, modifiers: [.command])
@@ -461,7 +463,7 @@ struct ScriptureBrowser: View {
         let chapter = state.translation?.verses[state.browseBook]?[state.browseChapter]?.sorted { $0.key < $1.key } ?? []
         // The verse range on air, when it is in this chapter: it gets the red marker.
         let onAir: ClosedRange<Int>? = {
-            guard state.displayed != nil, case .verse(let r)? = state.live, r.book == state.browseBook, r.chapter == state.browseChapter else { return nil }
+            guard state.displayed != nil, !state.blackout, case .verse(let r)? = state.live, r.book == state.browseBook, r.chapter == state.browseChapter else { return nil }
             return r.start...max(r.start, r.end)
         }()
         return ScrollViewReader { proxy in

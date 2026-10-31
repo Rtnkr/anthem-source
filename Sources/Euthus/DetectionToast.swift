@@ -27,8 +27,10 @@ struct DetectionToast: View {
         }
         .animation(.easeOut(duration: 0.2), value: shown?.id)
         .allowsHitTesting(shown != nil)
-        .onChange(of: state.detections.first?.id) { _, _ in
-            guard let d = state.detections.first, d.kind == .command || d.kind == .word else { return }
+        // Several detections can land in one pass (a command plus a verse, or six word studies);
+        // watch the newest command/word, not whatever happens to be at index 0.
+        .onChange(of: state.detections.first(where: { $0.kind == .command || $0.kind == .word })?.id) { _, _ in
+            guard let d = state.detections.first(where: { $0.kind == .command || $0.kind == .word }) else { return }
             shown = d
             hide?.cancel()
             hide = Task {
