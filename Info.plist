@@ -3,13 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDisplayName</key>
-	<string>VerseCast</string>
+	<string>Euthus</string>
 	<key>CFBundleExecutable</key>
-	<string>VerseCast</string>
+	<string>Euthus</string>
 	<key>CFBundleIdentifier</key>
-	<string>com.ratnakar.versecast</string>
+	<string>com.ratnakar.euthus</string>
 	<key>CFBundleName</key>
-	<string>VerseCast</string>
+	<string>Euthus</string>
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
@@ -20,19 +20,19 @@
 	<string>26.0</string>
 	<key>NSBonjourServices</key>
 	<array>
-		<string>_versecast._tcp</string>
+		<string>_euthus._tcp</string>
 	</array>
 	<key>NSDocumentsFolderUsageDescription</key>
-	<string>VerseCast reads your Bible XML files.</string>
+	<string>Euthus reads your Bible XML files.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>VerseCast finds your other VerseCast Macs on this network so they show the same verse.</string>
+	<string>Euthus finds your other Euthus Macs on this network so they show the same verse.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>VerseCast listens to the sermon to detect Bible references.</string>
+	<string>Euthus listens to the sermon to detect Bible references.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>VerseCast transcribes the sermon to detect Bible references.</string>
+	<string>Euthus transcribes the sermon to detect Bible references.</string>
 </dict>
 </plist>

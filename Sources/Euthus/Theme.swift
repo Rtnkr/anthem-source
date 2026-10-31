@@ -226,12 +226,19 @@ final class ThemeStore: ObservableObject {
 }
 
 enum AppPaths {
-    static var supportDir: URL {
-        let dir = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("VerseCast", isDirectory: true)
-        try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    /// The app's data folder. It used to be called "VerseCast": the first time, the old one is copied across (and left alone).
+    static let supportDir: URL = {
+        let fm = FileManager.default
+        let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let dir = base.appendingPathComponent("Euthus", isDirectory: true)
+        let old = base.appendingPathComponent("VerseCast", isDirectory: true)
+        if !fm.fileExists(atPath: dir.path), fm.fileExists(atPath: old.path) {
+            do { try fm.copyItem(at: old, to: dir); Log.write("copied the old VerseCast data folder to Euthus") }
+            catch { Log.write("couldn't copy the old VerseCast data folder: \(error.localizedDescription)") }
+        }
+        try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
-    }
+    }()
     static var backgroundsDir: URL {
         let dir = supportDir.appendingPathComponent("Backgrounds", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

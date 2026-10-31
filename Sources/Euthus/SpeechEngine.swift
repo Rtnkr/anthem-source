@@ -253,7 +253,7 @@ final class SpeechEngine: ObservableObject {
         case .authorized: return true
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
         default:
-            problem = "Microphone access is off for VerseCast. Open System Settings → Privacy & Security → Microphone and switch it on."
+            problem = "Microphone access is off for Euthus. Open System Settings → Privacy & Security → Microphone and switch it on."
             return false
         }
     }
@@ -281,14 +281,14 @@ final class SpeechEngine: ObservableObject {
                 }
                 let format = engine.inputNode.outputFormat(forBus: 0)
                 guard format.sampleRate > 0, format.channelCount > 0 else {
-                    throw NSError(domain: "VerseCast", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone isn't providing audio."])
+                    throw NSError(domain: "Euthus", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone isn't providing audio."])
                 }
                 let pipe = self.pipe
                 engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in pipe.handle(buffer) }
                 engine.prepare()
                 try engine.start()
                 if n > 0 {
-                    problem = "Couldn't start your chosen microphone settings, so VerseCast is running \(plan.note)."
+                    problem = "Couldn't start your chosen microphone settings, so Euthus is running \(plan.note)."
                     log("audio fallback: \(plan.note) (first error: \(String(describing: lastError)))")
                 }
                 log("audio engine started: vp=\(plan.voiceProcessing) device=\(plan.device?.name ?? "default") format=\(format)")
@@ -298,7 +298,7 @@ final class SpeechEngine: ObservableObject {
                 log("audio start attempt \(n + 1) failed (vp=\(plan.voiceProcessing), device=\(plan.device?.name ?? "default")): \(error)")
             }
         }
-        throw lastError ?? NSError(domain: "VerseCast", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone could not be started."])
+        throw lastError ?? NSError(domain: "Euthus", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone could not be started."])
     }
 
     private func stopEngine() {
@@ -530,11 +530,11 @@ final class SpeechEngine: ObservableObject {
     }
 }
 
-/// ~/Library/Logs/VerseCast.log — what was heard, what was shown, and what the link did.
+/// ~/Library/Logs/Euthus.log — what was heard, what was shown, and what the link did.
 enum Log {
     static func write(_ s: String) {
         let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/VerseCast.log")
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Euthus.log")
         if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
         else { try? line.write(to: url, atomically: true, encoding: .utf8) }
     }

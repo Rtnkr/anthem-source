@@ -2,15 +2,15 @@
 import PackageDescription
 
 let package = Package(
-    name: "VerseCast",
+    name: "Euthus",
     platforms: [.macOS("26.0")],
     dependencies: [
         // Parakeet speech recognition (Core ML, runs on the Neural Engine). Apache-2.0.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.7")
     ],
     targets: [
-        .executableTarget(name: "VerseCast",
+        .executableTarget(name: "Euthus",
                           dependencies: [.product(name: "FluidAudio", package: "FluidAudio")],
-                          path: "Sources/VerseCast")
+                          path: "Sources/Euthus")
     ]
 )

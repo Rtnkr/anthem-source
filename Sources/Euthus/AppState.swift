@@ -6,18 +6,18 @@ import SwiftUI
 @MainActor
 final class AppState: ObservableObject {
     /// Where to look for Bibles before the operator picks a folder: the original toolkit folder, or the
-    /// "VerseCast Bibles" folder the release zip carries (copied into Documents on a second Mac).
+    /// "Euthus Bibles" folder the release zip carries (copied into Documents on a second Mac).
     static var defaultFolder: String {
         let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
-        let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
+        let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[1]
     }
     static let outputIDs = ["main", "out2", "out3", "out4"]
     static let defaultOutputs: [String: OutputConfig] = [
-        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "VerseCast"),
-        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "VerseCast Output 2"),
-        "out3": OutputConfig(enabled: false, themeID: "azure", ndiName: "VerseCast Output 3"),
-        "out4": OutputConfig(enabled: false, themeID: "azure", ndiName: "VerseCast Output 4"),
+        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "Euthus"),
+        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "Euthus Output 2"),
+        "out3": OutputConfig(enabled: false, themeID: "azure", ndiName: "Euthus Output 3"),
+        "out4": OutputConfig(enabled: false, themeID: "azure", ndiName: "Euthus Output 4"),
     ]
 
     // Bibles
