@@ -12,8 +12,15 @@ cp Info.plist "$APP/Contents/Info.plist"
 mkdir -p "$APP/Contents/Resources/Bibles"
 cp Resources/Bibles/* "$APP/Contents/Resources/Bibles/"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
-# Ad-hoc signing normally produces a new identity per build, so macOS forgets Microphone/Speech/Documents
-# permissions after every rebuild. Pinning the designated requirement to the bundle id keeps them.
-codesign --force --deep --sign - --identifier com.ratnakar.euthus \
-  -r='designated => identifier "com.ratnakar.euthus"' "$APP"
+if [[ -n "$SIGN_ID" ]]; then
+  # Release: Developer ID + hardened runtime + secure timestamp, as notarization requires. See docs/SHIPPING.md.
+  codesign --force --deep --options runtime --timestamp --entitlements Euthus.entitlements \
+    --sign "$SIGN_ID" --identifier com.ratnakar.euthus "$APP"
+  codesign --verify --strict --verbose=1 "$APP"
+else
+  # Ad-hoc signing normally produces a new identity per build, so macOS forgets Microphone/Speech/Documents
+  # permissions after every rebuild. Pinning the designated requirement to the bundle id keeps them.
+  codesign --force --deep --sign - --identifier com.ratnakar.euthus \
+    -r='designated => identifier "com.ratnakar.euthus"' "$APP"
+fi
 echo "Built $PWD/$APP"

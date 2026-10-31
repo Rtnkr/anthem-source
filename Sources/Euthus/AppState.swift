@@ -31,7 +31,9 @@ final class AppState: ObservableObject {
     @Published var outputs: [String: OutputConfig] = AppState.defaultOutputs { didSet { outputsChanged() } }
 
     // Live state
-    @Published var live: LiveContent?
+    @Published var live: LiveContent? { didSet { if live != oldValue { cleared = false } } }   // new content un-clears the screen
+    /// "Clear text": audience outputs show their background only; the confidence screen keeps the verse for the preacher.
+    @Published var cleared = false
     @Published var outputsLive = true          // the ON AIR toggle
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
@@ -90,7 +92,7 @@ final class AppState: ObservableObject {
     // MARK: Accessors
 
     var translation: Translation? { translations.first { $0.id == selectedID } ?? translations.first }
-    var displayed: LiveContent? { outputsLive ? live : nil }
+    var displayed: LiveContent? { outputsLive && !cleared ? live : nil }
 
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
     func outputTheme(_ id: String) -> Theme {
@@ -606,7 +608,7 @@ final class AppState: ObservableObject {
         }
     }
 
-    func clear() { live = nil; blackout = false }
+    func clear() { cleared = true; blackout = false }
 
     /// Puts a word-study card on screen.
     func showWord(_ e: LexiconEntry) {
@@ -797,7 +799,7 @@ final class AppState: ObservableObject {
 
     private func publishLink() {
         guard link.running else { return }
-        link.publish(LinkState(live: live, outputsLive: outputsLive, blackout: blackout, alert: alert,
+        link.publish(LinkState(live: live, outputsLive: outputsLive, blackout: blackout, cleared: cleared, alert: alert,
                                translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
     }
 
@@ -808,6 +810,7 @@ final class AppState: ObservableObject {
         }
         if outputsLive != s.outputsLive { outputsLive = s.outputsLive }
         if blackout != s.blackout { blackout = s.blackout }
+        if cleared != (s.cleared ?? false) { cleared = s.cleared ?? false }
         if alert != s.alert { alert = s.alert }
         if s.translation != selectedID {
             if translations.contains(where: { $0.id == s.translation }) { selectedID = s.translation }

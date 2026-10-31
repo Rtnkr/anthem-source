@@ -31,4 +31,14 @@ mkdir -p dist
 rm -f "dist/Euthus-$VERSION.dmg"
 hdiutil create -volname "Euthus $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "dist/Euthus-$VERSION.dmg" >/dev/null
 rm -rf "$STAGE"
-echo "Built $PWD/dist/Euthus-$VERSION.dmg ($(du -h "dist/Euthus-$VERSION.dmg" | cut -f1))"
+DMG="dist/Euthus-$VERSION.dmg"
+if [[ -n "$SIGN_ID" ]]; then
+  codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
+fi
+if [[ -n "$NOTARY_PROFILE" ]]; then
+  # Apple scans the disk image (and the app inside it); the ticket is then stapled so it opens offline. See docs/SHIPPING.md.
+  xcrun notarytool submit "$DMG" --keychain-profile "$NOTARY_PROFILE" --wait
+  xcrun stapler staple "$DMG"
+  spctl --assess --type open --context context:primary-signature -v "$DMG"
+fi
+echo "Built $PWD/$DMG ($(du -h "$DMG" | cut -f1))"
