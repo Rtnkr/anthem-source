@@ -32,7 +32,9 @@ final class AppState: ObservableObject {
 
     // Live state
     @Published var live: LiveContent?
-    @Published var outputsLive = true          // the LIVE button
+    @Published var outputsLive = true          // the ON AIR toggle
+    @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
+    @Published var showInspector = true        // Suggestions / Queue / Transcript column
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
     @Published var detections: [Detection] = []

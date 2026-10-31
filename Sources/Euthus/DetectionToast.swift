@@ -12,8 +12,8 @@ struct DetectionToast: View {
             if let d = shown {
                 HStack(spacing: 10) {
                     Image(systemName: d.kind == .word ? "character.book.closed.fill" : "waveform").foregroundStyle(UI.dim)
-                    Text(d.title).font(.system(size: 13, weight: .semibold))
-                    if !d.subtitle.isEmpty { Text(d.subtitle).font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(1) }
+                    Text(d.title).font(.callout.weight(.semibold))
+                    if !d.subtitle.isEmpty { Text(d.subtitle).font(.caption).foregroundStyle(UI.dim).lineLimit(1) }
                     if d.kind == .word, let e = d.entry {
                         Button("Show") { state.showWord(e); shown = nil }.buttonStyle(PillButtonStyle()).controlSize(.small)
                     }

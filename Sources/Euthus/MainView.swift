@@ -1,100 +1,97 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable { case scriptures = "Scriptures", slides = "Slides", songs = "Songs"; var id: String { rawValue } }
-enum Sheet: String, Identifiable { case settings, outputs, themes, studio, alerts, help, lexicon; var id: String { rawValue } }
+enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon; var id: String { rawValue } }
 
 struct MainView: View {
     @EnvironmentObject var state: AppState
-    @State private var tab = Tab.scriptures
-    @State private var sheet: Sheet?
+    @Environment(\.openWindow) private var openWindow
+    @State private var tab: Tab? = .scriptures
+
+    private var current: Tab { tab ?? .scriptures }
 
     var body: some View {
-        VStack(spacing: 0) {
-            topBar
+        NavigationSplitView {
+            sidebar
+        } detail: {
             Group {
-                switch tab {
-                case .scriptures: ScripturesView(openLexicon: { sheet = .lexicon })
+                switch current {
+                case .scriptures: ScripturesView(openLexicon: { state.sheet = .lexicon })
                 case .slides: SlidesView()
                 case .songs: SongsView()
                 }
             }
             .padding(8)
+            .inspector(isPresented: $state.showInspector) {
+                InspectorColumn().inspectorColumnWidth(min: 280, ideal: 330, max: 440)
+            }
+            .navigationSubtitle(current.rawValue)
         }
-        .background(UI.bg)
-        .focusEffectDisabled()
+        .navigationSplitViewColumnWidth(min: 170, ideal: 200)
+        .toolbar { toolbarItems }
         .onAppear {
             state.uiAppeared()
             if let t = DebugSnapshot.tab, let tt = Tab(rawValue: t.capitalized) { tab = tt }
-            if let sh = DebugSnapshot.sheet { sheet = Sheet(rawValue: sh) }
+            if let sh = DebugSnapshot.sheet { state.sheet = Sheet(rawValue: sh) }
         }
         .task {
             if ProcessInfo.processInfo.environment["VC_AUTOLISTEN"] != nil { try? await Task.sleep(for: .seconds(2)); state.toggleListening() }
             await DebugSnapshot.engineTest(state: state)
             await DebugSnapshot.run(state: state)
         }
-        .preferredColorScheme(.dark)
-        .tint(UI.accent)
-        .sheet(item: $sheet) { s in
+        .sheet(item: $state.sheet) { s in
             Group { switch s {
-            case .settings: SettingsSheet(close: { sheet = nil }).frame(width: 980, height: 640)
-            case .outputs: OutputSettingsSheet(close: { sheet = nil }).frame(width: 980, height: 620)
-            case .themes: ThemeDesignerView(close: { sheet = nil }).frame(minWidth: 1240, minHeight: 780)
-            case .studio: ModalFrame(title: "Studio — sermon notes & slides", close: { sheet = nil }) { SermonsView() }.frame(width: 1100, height: 720)
-            case .alerts: AlertsSheet(close: { sheet = nil }).frame(width: 640, height: 520)
-            case .help: HelpSheet(close: { sheet = nil }).frame(width: 760, height: 640)
-            case .lexicon: LexiconSheet(close: { sheet = nil }).frame(width: 680, height: 560)
+            case .outputs: OutputSettingsSheet(close: { state.sheet = nil }).frame(width: 980, height: 620)
+            case .alerts: AlertsSheet(close: { state.sheet = nil }).frame(width: 640, height: 520)
+            case .help: HelpSheet(close: { state.sheet = nil }).frame(width: 760, height: 640)
+            case .lexicon: LexiconSheet(close: { state.sheet = nil }).frame(width: 680, height: 560)
             } }
-            .tint(UI.accent).preferredColorScheme(.dark).focusEffectDisabled()
         }
     }
 
-    private var topBar: some View {
-        HStack(spacing: 8) {
-            ForEach(Tab.allCases) { t in
-                Button(t.rawValue) { tab = t }
-                    .buttonStyle(.plain)
-                    .font(.system(size: 15, weight: .semibold))
-                    .foregroundStyle(tab == t ? .white : UI.dim)
-                    .padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(tab == t ? UI.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
+    private var sidebar: some View {
+        List(selection: $tab) {
+            Section("Library") {
+                Label("Scriptures", systemImage: "book").tag(Tab.scriptures)
+                Label("Slides", systemImage: "rectangle.on.rectangle").tag(Tab.slides)
+                Label("Songs", systemImage: "music.note").tag(Tab.songs)
             }
-            Spacer()
+            Section("Tools") {
+                Button { openWindow(id: "studio") } label: { Label("Studio", systemImage: "note.text") }
+                Button { openWindow(id: "themes") } label: { Label("Theme Designer", systemImage: "paintpalette") }
+                Button { state.sheet = .outputs } label: { Label("Outputs…", systemImage: "display.2") }
+            }
+            .buttonStyle(.plain)
+        }
+        .listStyle(.sidebar)
+        .safeAreaInset(edge: .bottom) {
             if state.settings.link, !state.link.peers.isEmpty {
                 Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.green).lineLimit(1)
+                    .font(.caption).foregroundStyle(.green).lineLimit(1).padding(10)
                     .help("Linked: these Macs show the same verse")
             }
-            Button { state.outputsLive.toggle() } label: {
-                HStack(spacing: 6) {
-                    Circle().fill(.white.opacity(state.outputsLive ? 1 : 0.35)).frame(width: 8, height: 8)
-                    Text(state.outputsLive ? "ON AIR" : "PAUSED")
-                }
-                .frame(width: 92, height: 38)
-            }
-            .buttonStyle(PillButtonStyle(fill: state.outputsLive ? UI.live : UI.raised))
-            .help("Outputs are showing live content. Turn off to stage content without sending it.")
-            Button("BLACK") { state.blackout.toggle() }
-                .buttonStyle(PillButtonStyle(fill: state.blackout ? .white : UI.raised, foreground: state.blackout ? .black : .white))
-                .frame(height: 38)
-            Button("CLEAR") { state.clear() }
-                .buttonStyle(PillButtonStyle())
-                .frame(height: 38)
-            Divider().frame(height: 36).padding(.horizontal, 4)
-            Menu {
-                Button("Outputs", systemImage: "display.2") { sheet = .outputs }
-                Button("Themes", systemImage: "paintpalette") { sheet = .themes }
-                Button("Studio", systemImage: "note.text") { sheet = .studio }
-                Button("Alerts", systemImage: "exclamationmark.bubble") { sheet = .alerts }
-                Button("Get help", systemImage: "questionmark.bubble") { sheet = .help }
-                Button("Settings", systemImage: "gearshape") { sheet = .settings }
-            } label: {
-                Label("Tools", systemImage: "ellipsis.circle").font(.system(size: 12, weight: .semibold))
-            }
-            .menuStyle(.borderlessButton).menuIndicator(.hidden)
-            .frame(width: 90, height: 38)
-            .background(UI.raised, in: RoundedRectangle(cornerRadius: 9))
         }
-        .padding(.horizontal, 12).padding(.vertical, 8)
+    }
+
+    @ToolbarContentBuilder
+    private var toolbarItems: some ToolbarContent {
+        ToolbarItemGroup(placement: .navigation) {
+            Button { state.step(-1) } label: { Label("Previous verse", systemImage: "chevron.left") }
+            Button { state.step(1) } label: { Label("Next verse", systemImage: "chevron.right") }
+        }
+        ToolbarItemGroup(placement: .primaryAction) {
+            Button("Take") { state.showPreview() }
+                .buttonStyle(.borderedProminent).disabled(state.preview == nil)
+                .help("Send the Preview verse to Program (⌘↩)")
+            Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }
+                .toggleStyle(.button).tint(.red)
+                .help(state.outputsLive ? "Outputs are live. Turn off to stage content without sending it." : "Outputs are paused — the audience sees the last picture.")
+            Toggle(isOn: $state.blackout) { Label("Black", systemImage: "rectangle.fill") }
+                .toggleStyle(.button).help("Black out every output (⌘B)")
+            Button { state.clear() } label: { Label("Clear", systemImage: "xmark.rectangle") }.help("Clear the screen (⌘K)")
+            Button { state.sheet = .alerts } label: { Label("Alerts", systemImage: "exclamationmark.bubble") }.help("Show a message across the outputs")
+            Button { state.showInspector.toggle() } label: { Label("Inspector", systemImage: "sidebar.trailing") }.help("Suggestions, Queue and Transcript (⌥⌘I)")
+        }
     }
 }
 
@@ -105,24 +102,27 @@ struct ScripturesView: View {
     let openLexicon: () -> Void
 
     var body: some View {
-        HStack(spacing: 8) {
-            GeometryReader { geo in
-                VStack(spacing: 8) {
-                    HStack(spacing: 8) {
-                        PreviewMonitor()
-                        ProgramMonitor(openLexicon: openLexicon)
-                    }
-                    .frame(height: geo.size.height * 0.46)
-                    ScriptureBrowser()
-                }
+        VSplitView {
+            HStack(spacing: 8) {
+                PreviewMonitor()
+                ProgramMonitor(openLexicon: openLexicon)
             }
-            VStack(spacing: 8) {
-                SuggestionsPanel()
-                QueuePanel()
-                TranscriptBar()
-            }
-            .frame(width: 330)
+            .frame(minHeight: 260)
+            .padding(.bottom, 8)
+            ScriptureBrowser().frame(minHeight: 200).padding(.top, 8)
         }
+    }
+}
+
+/// Suggestions, Queue and the transcript bar, in the inspector so the operator can hide them.
+struct InspectorColumn: View {
+    var body: some View {
+        VStack(spacing: 8) {
+            SuggestionsPanel()
+            QueuePanel()
+            TranscriptBar()
+        }
+        .padding(8)
     }
 }
 
@@ -142,13 +142,12 @@ struct PreviewMonitor: View {
             HStack {
                 Button { state.stepPreview(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                 Button { state.stepPreview(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                Text(state.preview?.label ?? "Pick a verse below").font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(1)
+                Text(state.preview?.label ?? "Pick a verse below").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer()
                 Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
                     .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to queue")
-                Button("TAKE  ⌘↩") { state.showPreview() }
+                Button("Take") { state.showPreview() }
                     .buttonStyle(.borderedProminent)
-                    .keyboardShortcut(.return, modifiers: [.command])
                     .disabled(state.preview == nil)
             }
             .padding(.horizontal, 14).frame(height: 52)
@@ -166,8 +165,8 @@ struct ProgramMonitor: View {
 
     var body: some View {
         Panel("PROGRAM · on air", trailing: {
-            if !state.outputsLive { Text("PAUSED").font(.system(size: 10, weight: .bold)).foregroundStyle(UI.dim) }
-            else if state.blackout { Text("BLACK").font(.system(size: 10, weight: .bold)).foregroundStyle(.white) }
+            if !state.outputsLive { Text("PAUSED").font(.caption2.weight(.bold)).foregroundStyle(UI.dim) }
+            else if state.blackout { Text("BLACK").font(.caption2.weight(.bold)).foregroundStyle(.primary) }
         }) {
             ZStack {
                 UI.bg
@@ -175,7 +174,7 @@ struct ProgramMonitor: View {
                              alert: state.alert, blackout: state.blackout)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(alignment: .topTrailing) {
-                        if !state.outputConfig(which).enabled { Text("OFF").font(.system(size: 10, weight: .bold)).padding(5).background(.black.opacity(0.7)).padding(4) }
+                        if !state.outputConfig(which).enabled { Text("OFF").font(.caption2.weight(.bold)).padding(5).background(.black.opacity(0.7)).padding(4) }
                     }
                     .padding(12)
                     .opacity(state.outputsLive ? 1 : 0.35)
@@ -187,7 +186,7 @@ struct ProgramMonitor: View {
                     ForEach(AppState.outputIDs, id: \.self) { Text(AppState.outputTitle($0)).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.menu).frame(width: 150)
-                Text(statusLine).font(.system(size: 11)).foregroundStyle(UI.dim).lineLimit(1)
+                Text(statusLine).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer()
                 Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill") }
                     .buttonStyle(PillButtonStyle()).disabled(!state.settings.wordStudy)
@@ -216,12 +215,12 @@ struct SuggestionsPanel: View {
 
     var body: some View {
         Panel("Suggestions", trailing: {
-            Button { state.detections.removeAll() } label: { Label("Clear", systemImage: "xmark").font(.system(size: 12)) }.buttonStyle(.plain)
+            Button { state.detections.removeAll() } label: { Label("Clear", systemImage: "xmark").font(.caption) }.buttonStyle(.plain)
         }) {
             VStack(spacing: 8) {
                 if items.isEmpty {
                     Text("Verses and quotes heard in the sermon appear here. Newest three.")
-                        .font(.system(size: 13)).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading)
+                        .font(.callout).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading)
                 }
                 ForEach(items) { d in card(d) }
                 Spacer(minLength: 0)
@@ -233,16 +232,16 @@ struct SuggestionsPanel: View {
     private func card(_ d: Detection) -> some View {
         VStack(alignment: .leading, spacing: 5) {
             HStack {
-                Text(d.title).font(.system(size: 14, weight: .semibold))
-                Text(d.subtitle).font(.system(size: 10, weight: .medium)).padding(.horizontal, 6).padding(.vertical, 2)
+                Text(d.title).font(.headline)
+                Text(d.subtitle).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 2)
                     .background(UI.selected, in: Capsule()).fixedSize()
-                if let s = d.score { Text("\(Int(s * 100))%").font(.system(size: 10)).foregroundStyle(UI.dim) }
+                if let s = d.score { Text("\(Int(s * 100))%").font(.caption2).foregroundStyle(UI.dim) }
                 Spacer()
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
                 Button("TAKE") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
             }
             if let r = d.ref, let t = state.translation?.text(for: r) {
-                Text(t).font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(2)
+                Text(t).font(.caption).foregroundStyle(UI.dim).lineLimit(2)
             }
         }
         .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
@@ -264,14 +263,14 @@ struct TranscriptBar: View {
                         Label(state.speech.isListening ? "Stop" : "Listen",
                               systemImage: state.speech.isListening ? "stop.circle.fill" : "mic.fill")
                             .foregroundStyle(state.speech.isListening ? UI.live : .green)
-                            .font(.system(size: 14, weight: .semibold))
+                            .font(.headline)
                     }
                     .buttonStyle(.plain)
-                    Text(state.speech.status).font(.system(size: 11)).foregroundStyle(UI.dim).lineLimit(1)
+                    Text(state.speech.status).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
                     Spacer()
                     LiveLevelMeter(meter: state.speech.meter, bars: 10).scaleEffect(0.8)
                     Button { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } } label: {
-                        Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.system(size: 11, weight: .semibold))
+                        Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
                     }
                     .buttonStyle(.plain).foregroundStyle(UI.dim).help("Show the live transcript")
                 }
@@ -289,7 +288,7 @@ struct TranscriptBar: View {
                                 }
                                 Color.clear.frame(height: 1).id("end")
                             }
-                            .font(.system(size: 13))
+                            .font(.callout)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                         }
                         .onChange(of: state.speech.displayText) { _, _ in proxy.scrollTo("end") }
@@ -297,7 +296,7 @@ struct TranscriptBar: View {
                     .frame(height: 220)
                 }
                 if let p = state.speech.problem {
-                    Text(p).font(.system(size: 12)).foregroundStyle(UI.live).padding(.horizontal, 14).padding(.bottom, 8)
+                    Text(p).font(.caption).foregroundStyle(UI.live).padding(.horizontal, 14).padding(.bottom, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             }
@@ -310,18 +309,18 @@ struct QueuePanel: View {
 
     var body: some View {
         Panel("Queue", trailing: {
-            Button { state.queue.removeAll() } label: { Label("Clear all", systemImage: "xmark").font(.system(size: 12)) }.buttonStyle(.plain)
+            Button { state.queue.removeAll() } label: { Label("Clear all", systemImage: "xmark").font(.caption) }.buttonStyle(.plain)
         }) {
             List {
                 if state.queue.isEmpty {
-                    Text("Add verses with the + button, or right-click a verse.").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    Text("Add verses with the + button, or right-click a verse.").font(.caption).foregroundStyle(UI.dim)
                         .listRowBackground(Color.clear)
                 }
                 ForEach(state.queue) { item in
                     HStack {
-                        Text(item.title).font(.system(size: 13, weight: .medium))
+                        Text(item.title).font(.callout.weight(.medium))
                         Spacer()
-                        Button { state.queue.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark").font(.system(size: 10)) }.buttonStyle(.plain)
+                        Button { state.queue.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark").font(.caption2) }.buttonStyle(.plain)
                     }
                     .padding(.vertical, 4)
                     .contentShape(Rectangle())
@@ -373,9 +372,9 @@ struct ScriptureBrowser: View {
             VStack(spacing: 0) {
                 HStack {
                     Text(searching ? "SEARCH RESULTS" : !books.isEmpty ? "BOOKS" : "\(Canon.name(state.browseBook).uppercased()) \(state.browseChapter)")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(UI.dim)
+                        .font(.callout.weight(.medium)).foregroundStyle(UI.dim)
                     Spacer()
-                    if searching { Button("Back to chapter") { searching = false }.buttonStyle(.plain).font(.system(size: 12)).foregroundStyle(UI.accent) }
+                    if searching { Button("Back to chapter") { searching = false }.buttonStyle(.plain).font(.caption).foregroundStyle(UI.accent) }
                 }
                 .padding(.horizontal, 14).frame(height: 38)
                 if searching { searchList } else if !books.isEmpty { bookList } else { verseList }
@@ -445,9 +444,9 @@ struct ScriptureBrowser: View {
             LazyVStack(spacing: 6) {
                 ForEach(books, id: \.self) { b in
                     HStack {
-                        Text(Canon.name(b)).font(.system(size: 14, weight: .medium))
+                        Text(Canon.name(b)).font(.body.weight(.medium))
                         Spacer()
-                        Text("\(state.translation?.lastChapter(b) ?? 0) chapters").font(.system(size: 11)).foregroundStyle(UI.dim)
+                        Text("\(state.translation?.lastChapter(b) ?? 0) chapters").font(.caption2).foregroundStyle(UI.dim)
                     }
                     .padding(.horizontal, 12).padding(.vertical, 10)
                     .background(UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
@@ -476,10 +475,10 @@ struct ScriptureBrowser: View {
                             Text("\(n)").foregroundStyle(UI.dim).frame(width: 24, alignment: .trailing)
                             Text(text).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                         }
-                        .font(.system(size: 14))
+                        .font(.body)
                         .padding(.horizontal, 12).padding(.vertical, 11)
                         .background(selected ? UI.selected : UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
-                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.white.opacity(0.35) : .clear))
+                        .overlay(RoundedRectangle(cornerRadius: 8).stroke(selected ? Color.primary.opacity(0.3) : .clear))
                         .overlay(alignment: .leading) { if live { RoundedRectangle(cornerRadius: 1.5).fill(UI.live).frame(width: 3).padding(.vertical, 6) } }
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { focused = false; state.selectVerse(n, extend: false); state.showPreview() }
@@ -511,13 +510,13 @@ struct ScriptureBrowser: View {
     }
 
     private func section(_ t: String) -> some View {
-        Text(t.uppercased()).font(.system(size: 11, weight: .semibold)).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
+        Text(t.uppercased()).font(.caption2.weight(.semibold)).foregroundStyle(UI.dim).frame(maxWidth: .infinity, alignment: .leading).padding(.top, 6)
     }
 
     private func result(_ ref: VerseRef, text: String, badge: String?) -> some View {
         VStack(alignment: .leading, spacing: 3) {
-            HStack { Text(ref.label).font(.system(size: 13, weight: .semibold)); Spacer(); if let badge { Text(badge).font(.system(size: 11)).foregroundStyle(UI.dim) } }
-            Text(text).font(.system(size: 13)).foregroundStyle(UI.dim).lineLimit(2)
+            HStack { Text(ref.label).font(.callout.weight(.semibold)); Spacer(); if let badge { Text(badge).font(.caption2).foregroundStyle(UI.dim) } }
+            Text(text).font(.callout).foregroundStyle(UI.dim).lineLimit(2)
         }
         .padding(10).frame(maxWidth: .infinity, alignment: .leading)
         .background(UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
