@@ -27,7 +27,6 @@ struct MainView: View {
             }
             .navigationSubtitle(current.rawValue)
         }
-        .navigationSplitViewColumnWidth(min: 170, ideal: 200)
         .toolbar { toolbarItems }
         .onAppear {
             state.uiAppeared()
@@ -57,13 +56,14 @@ struct MainView: View {
                 Label("Songs", systemImage: "music.note").tag(Tab.songs)
             }
             Section("Tools") {
-                Button { openWindow(id: "studio") } label: { Label("Studio", systemImage: "note.text") }
-                Button { openWindow(id: "themes") } label: { Label("Theme Designer", systemImage: "paintpalette") }
-                Button { state.sheet = .outputs } label: { Label("Outputs…", systemImage: "display.2") }
+                Button { openWindow(id: "studio") } label: { row("Studio", "note.text") }
+                Button { openWindow(id: "themes") } label: { row("Theme Designer", "paintpalette") }
+                Button { state.sheet = .outputs } label: { row("Outputs…", "display.2") }
             }
             .buttonStyle(.plain)
         }
         .listStyle(.sidebar)
+        .navigationSplitViewColumnWidth(min: 180, ideal: 230)
         .safeAreaInset(edge: .bottom) {
             if state.settings.link, !state.link.peers.isEmpty {
                 Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
@@ -71,6 +71,11 @@ struct MainView: View {
                     .help("Linked: these Macs show the same verse")
             }
         }
+    }
+
+    /// A sidebar row that is clickable across its whole width, like the selectable rows above it.
+    private func row(_ title: String, _ icon: String) -> some View {
+        Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 
     @ToolbarContentBuilder
@@ -174,7 +179,7 @@ struct ProgramMonitor: View {
                              alert: state.alert, blackout: state.blackout)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
                     .overlay(alignment: .topTrailing) {
-                        if !state.outputConfig(which).enabled { Text("OFF").font(.caption2.weight(.bold)).padding(5).background(.black.opacity(0.7)).padding(4) }
+                        if !state.outputConfig(which).enabled { Text("OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
                     }
                     .padding(12)
                     .opacity(state.outputsLive ? 1 : 0.35)

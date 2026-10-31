@@ -40,14 +40,12 @@ struct Panel<Content: View, Trailing: View>: View {
 struct PillButtonStyle: ButtonStyle {
     var fill: Color = UI.raised
     var foreground: Color = .primary
-    var outline: Color? = nil
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(.callout.weight(.semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 14).padding(.vertical, 9)
             .background(fill.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 9))
-            .overlay { if let outline { RoundedRectangle(cornerRadius: 9).stroke(outline, lineWidth: 1.5) } }
     }
 }
 
@@ -61,7 +59,7 @@ struct IconButtonStyle: ButtonStyle {
     }
 }
 
-/// Segmented orange/gray toggle used across the settings screens.
+/// Segmented choice used across the settings screens.
 struct SegmentedChoice<T: Hashable & Identifiable>: View where T: RawRepresentable, T.RawValue == String {
     let options: [T]
     @Binding var selection: T

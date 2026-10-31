@@ -655,7 +655,8 @@ final class AppState: ObservableObject {
     private func installKeyMonitor() {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
-            guard let window = event.window ?? NSApp.keyWindow, !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            // Only the operator window: Studio, Theme Designer and Settings are ordinary windows now, and Esc there must not clear the projector.
+            guard let window = event.window ?? NSApp.keyWindow, window.title == "Euthus", !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
             // Arrow keys move a text cursor only when there is text to move through.
             var typing = false, inField = false

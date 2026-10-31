@@ -58,7 +58,7 @@ struct EuthusApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
             CommandGroup(before: .windowList) { ToolWindowCommands() }
-            CommandGroup(replacing: .help) { Button("Euthus Help") { state.sheet = .help } }
+            CommandGroup(replacing: .help) { Button("Euthus Help") { state.sheet = .help }.keyboardShortcut("?", modifiers: .command) }
         }
 
         Settings { SettingsView().environmentObject(state) }
@@ -69,7 +69,7 @@ struct EuthusApp: App {
         .defaultSize(width: 1100, height: 720)
 
         Window("Theme Designer", id: "themes") {
-            ThemeDesignerView().environmentObject(state).frame(minWidth: 1240, minHeight: 780)
+            ThemeDesignerView().environmentObject(state).frame(minWidth: 1000, minHeight: 640)
         }
         .defaultSize(width: 1240, height: 780)
     }
