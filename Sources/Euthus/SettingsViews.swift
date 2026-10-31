@@ -426,7 +426,7 @@ struct AlertsSheet: View {
                     Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "stays until hidden" : "\(Int(seconds)) seconds") }
                     Spacer()
                     Button("Hide alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
-                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(PillButtonStyle(fill: UI.accent)).disabled(text.isEmpty)
+                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
                 }
                 Divider().overlay(UI.stroke)
                 HStack {

@@ -32,7 +32,7 @@ struct ThemeDesignerView: View {
                 Text("Theme Designer").font(.system(size: 18, weight: .semibold))
                 Spacer()
                 Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
-                    .buttonStyle(PillButtonStyle(fill: UI.accent))
+                    .buttonStyle(.borderedProminent)
                 Button { close() } label: { Label("Close", systemImage: "xmark") }.buttonStyle(PillButtonStyle())
             }
             .padding(.horizontal, 20).frame(height: 62)

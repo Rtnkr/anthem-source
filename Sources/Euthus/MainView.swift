@@ -147,7 +147,7 @@ struct PreviewMonitor: View {
                 Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
                     .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to queue")
                 Button("TAKE  ⌘↩") { state.showPreview() }
-                    .buttonStyle(PillButtonStyle(fill: UI.accent))
+                    .buttonStyle(.borderedProminent)
                     .keyboardShortcut(.return, modifiers: [.command])
                     .disabled(state.preview == nil)
             }
@@ -239,7 +239,7 @@ struct SuggestionsPanel: View {
                 if let s = d.score { Text("\(Int(s * 100))%").font(.system(size: 10)).foregroundStyle(UI.dim) }
                 Spacer()
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("TAKE") { if let r = d.ref { state.show(r) } }.buttonStyle(PillButtonStyle(fill: UI.accent))
+                Button("TAKE") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
             }
             if let r = d.ref, let t = state.translation?.text(for: r) {
                 Text(t).font(.system(size: 12)).foregroundStyle(UI.dim).lineLimit(2)

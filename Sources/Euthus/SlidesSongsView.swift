@@ -57,7 +57,7 @@ struct SlidesView: View {
                     Spacer()
                     if let s = state.slideSuggestion, state.activeSlides == deck.slides, deck.slides.indices.contains(s) {
                         Button { state.present(slides: deck.slides, at: s) } label: { Label("Suggested: slide \(s + 1)", systemImage: "sparkles") }
-                            .buttonStyle(PillButtonStyle(fill: UI.accent))
+                            .buttonStyle(.borderedProminent)
                     }
                     Button { addSlide(i) } label: { Label("Add slide", systemImage: "plus") }.buttonStyle(PillButtonStyle())
                     Button { step(-1, deck) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
