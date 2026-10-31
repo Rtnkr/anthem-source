@@ -8,6 +8,7 @@ enum UI {
     static let accent = Color(red: 0.94, green: 0.40, blue: 0.16)
     static let live = Color(red: 0.93, green: 0.25, blue: 0.25)
     static let dim = Color.white.opacity(0.55)
+    static let selected = Color.white.opacity(0.14)
 }
 
 struct Panel<Content: View, Trailing: View>: View {
@@ -56,23 +57,6 @@ struct IconButtonStyle: ButtonStyle {
             .foregroundStyle(active ? UI.accent : .white)
             .frame(width: 34, height: 34)
             .background(UI.raised.opacity(configuration.isPressed ? 0.6 : 1), in: RoundedRectangle(cornerRadius: 8))
-    }
-}
-
-struct TopIcon: View {
-    let symbol: String
-    let label: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 3) {
-                Image(systemName: symbol).font(.system(size: 15))
-                Text(label).font(.system(size: 10, weight: .medium))
-            }
-            .frame(width: 62, height: 50)
-            .background(UI.raised, in: RoundedRectangle(cornerRadius: 9))
-        }
-        .buttonStyle(.plain)
     }
 }
 

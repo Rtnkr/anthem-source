@@ -54,13 +54,22 @@ struct MainView: View {
                 Button(t.rawValue) { tab = t }
                     .buttonStyle(.plain)
                     .font(.system(size: 15, weight: .semibold))
+                    .foregroundStyle(tab == t ? .white : UI.dim)
                     .padding(.horizontal, 20).padding(.vertical, 12)
-                    .background(tab == t ? UI.accent : .clear, in: RoundedRectangle(cornerRadius: 12))
+                    .background(tab == t ? UI.selected : .clear, in: RoundedRectangle(cornerRadius: 12))
             }
             Spacer()
+            if state.settings.link, !state.link.peers.isEmpty {
+                Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
+                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.green).lineLimit(1)
+                    .help("Linked: these Macs show the same verse")
+            }
             Button { state.outputsLive.toggle() } label: {
-                HStack(spacing: 6) { Circle().fill(.white.opacity(state.outputsLive ? 1 : 0.35)).frame(width: 8, height: 8); Text("LIVE") }
-                    .frame(width: 66, height: 38)
+                HStack(spacing: 6) {
+                    Circle().fill(.white.opacity(state.outputsLive ? 1 : 0.35)).frame(width: 8, height: 8)
+                    Text(state.outputsLive ? "ON AIR" : "PAUSED")
+                }
+                .frame(width: 92, height: 38)
             }
             .buttonStyle(PillButtonStyle(fill: state.outputsLive ? UI.live : UI.raised))
             .help("Outputs are showing live content. Turn off to stage content without sending it.")
@@ -68,20 +77,22 @@ struct MainView: View {
                 .buttonStyle(PillButtonStyle(fill: state.blackout ? .white : UI.raised, foreground: state.blackout ? .black : .white))
                 .frame(height: 38)
             Button("CLEAR") { state.clear() }
-                .buttonStyle(PillButtonStyle(fill: .clear, foreground: UI.accent, outline: UI.accent))
+                .buttonStyle(PillButtonStyle())
                 .frame(height: 38)
-            if state.settings.link, !state.link.peers.isEmpty {
-                Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
-                    .font(.system(size: 12, weight: .medium)).foregroundStyle(.green).lineLimit(1)
-                    .help("Linked: these Macs show the same verse")
-            }
             Divider().frame(height: 36).padding(.horizontal, 4)
-            TopIcon(symbol: "display.2", label: "Outputs") { sheet = .outputs }
-            TopIcon(symbol: "paintpalette", label: "Themes") { sheet = .themes }
-            TopIcon(symbol: "note.text", label: "Studio") { sheet = .studio }
-            TopIcon(symbol: "exclamationmark.bubble", label: "Alerts") { sheet = .alerts }
-            TopIcon(symbol: "questionmark.bubble", label: "Get help") { sheet = .help }
-            TopIcon(symbol: "gearshape", label: "Settings") { sheet = .settings }
+            Menu {
+                Button("Outputs", systemImage: "display.2") { sheet = .outputs }
+                Button("Themes", systemImage: "paintpalette") { sheet = .themes }
+                Button("Studio", systemImage: "note.text") { sheet = .studio }
+                Button("Alerts", systemImage: "exclamationmark.bubble") { sheet = .alerts }
+                Button("Get help", systemImage: "questionmark.bubble") { sheet = .help }
+                Button("Settings", systemImage: "gearshape") { sheet = .settings }
+            } label: {
+                Label("Tools", systemImage: "ellipsis.circle").font(.system(size: 12, weight: .semibold))
+            }
+            .menuStyle(.borderlessButton).menuIndicator(.hidden)
+            .frame(width: 90, height: 38)
+            .background(UI.raised, in: RoundedRectangle(cornerRadius: 9))
         }
         .padding(.horizontal, 12).padding(.vertical, 8)
     }
