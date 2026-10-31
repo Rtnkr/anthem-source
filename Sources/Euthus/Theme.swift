@@ -217,6 +217,9 @@ final class ThemeStore: ObservableObject {
     func importTheme(_ data: Data) -> Theme? {
         guard var t = try? JSONDecoder().decode(Theme.self, from: data) else { return nil }
         t.id = UUID().uuidString; t.builtIn = false
+        // An imported file may only name a file in the Backgrounds folder, never a path elsewhere on the Mac.
+        if t.imageFile?.contains("/") == true { t.imageFile = nil }
+        if t.videoFile?.contains("/") == true { t.videoFile = nil }
         custom.append(t); persist(); return t
     }
 
@@ -239,6 +242,9 @@ enum AppPaths {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+    /// A theme background: a file name in the Backgrounds folder, or an absolute path picked from the Media folder.
+    static func backgroundURL(_ file: String) -> URL { file.hasPrefix("/") ? URL(fileURLWithPath: file) : backgroundsDir.appendingPathComponent(file) }
+
     static var backgroundsDir: URL {
         let dir = supportDir.appendingPathComponent("Backgrounds", isDirectory: true)
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)

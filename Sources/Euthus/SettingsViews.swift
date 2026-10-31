@@ -279,6 +279,12 @@ struct DataSettings: View {
                     state.buildIndex()
                 }.buttonStyle(PillButtonStyle())
             }
+            SettingRow(title: "Media folder", detail: state.settings.mediaFolder ?? "Images and videos in this folder appear in the Media panel as live backgrounds.") {
+                HStack {
+                    if state.settings.mediaFolder != nil { Button("Clear") { state.settings.mediaFolder = nil }.buttonStyle(PillButtonStyle()) }
+                    Button("Choose…") { if let f = MediaPanel.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
+                }
+            }
             SettingRow(title: "Open data folder", detail: AppPaths.supportDir.path) {
                 Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir]) }.buttonStyle(PillButtonStyle())
             }

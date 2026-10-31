@@ -40,10 +40,21 @@ struct ConfidenceView: View {
             }
             Spacer()
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                if let start = state.timerStart {
+                    Text(Self.elapsed(from: start, to: ctx.date))
+                        .font(.system(size: 56 * s, weight: .semibold).monospacedDigit()).foregroundStyle(Color(red: 0.45, green: 0.9, blue: 0.5))
+                        .padding(.trailing, 24 * s)
+                }
                 Text(ctx.date.formatted(date: .omitted, time: .shortened))
                     .font(.system(size: 56 * s, weight: .semibold).monospacedDigit()).foregroundStyle(.white.opacity(0.85))
             }
         }
+    }
+
+    /// "12:05" under an hour, "1:02:05" past it.
+    static func elapsed(from start: Date, to now: Date) -> String {
+        let t = max(0, Int(now.timeIntervalSince(start)))
+        return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%02d:%02d", t / 60, t % 60)
     }
 
     private var title: String {

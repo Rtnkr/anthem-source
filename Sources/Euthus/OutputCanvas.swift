@@ -217,8 +217,7 @@ struct ThemeBackground: View {
         case .image:
             ZStack {
                 theme.color1.color
-                if let file = theme.imageFile,
-                   let image = NSImage(contentsOf: AppPaths.backgroundsDir.appendingPathComponent(file)) {
+                if let file = theme.imageFile, let image = BackgroundImages.image(file) {
                     Image(nsImage: image).resizable().scaledToFill()
                     Color.black.opacity(theme.imageDim)
                 }
@@ -233,6 +232,26 @@ struct ThemeBackground: View {
                 }
             }
         }
+    }
+}
+
+/// Picture backgrounds, decoded once at output size. Camera photos from the Media folder can be 20+ MP, and the
+/// previews redraw on every keystroke, so decoding them on each draw would stutter the projector.
+@MainActor
+enum BackgroundImages {
+    private static var cache: [String: NSImage] = [:]
+
+    static func image(_ file: String) -> NSImage? {
+        if let hit = cache[file] { return hit }
+        let url = AppPaths.backgroundURL(file)
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
+        if cache.count > 24 { cache.removeAll() }   // shortcut: whole-cache flush, fine for a folder of backgrounds; revisit if galleries grow large
+        cache[file] = image
+        return image
     }
 }
 

@@ -2,6 +2,18 @@ import Foundation
 
 /// The 66-book canon with spoken/typed aliases, used for reference detection.
 enum Canon {
+
+    /// A typed prefix of a book name and whatever follows it: "joh 3 16" → (43, "3 16"), "1 sa" → (9, "").
+    /// Nil when no book starts that way; the first book in canon order wins ("jo" is Joshua until "joh").
+    static func completeBook(in text: String) -> (book: Int, rest: String)? {
+        let q = text.lowercased().trimmingCharacters(in: .whitespaces)
+        guard let m = q.firstMatch(of: #/^([1-3]?\s*[a-z]+)\s*(.*)$/#) else { return nil }
+        let prefix = String(m.1).replacing(#/\s+/#, with: " "), rest = String(m.2)
+        guard prefix.count >= 2 else { return nil }
+        for (i, b) in data.enumerated() where ([b.name] + b.aliases).contains(where: { $0.lowercased().hasPrefix(prefix) }) { return (i + 1, rest) }
+        return nil
+    }
+
     /// (display name, extra aliases). Index + 1 is the book number.
     static let data: [(name: String, aliases: [String])] = [
         ("Genesis", ["gen", "ge"]),

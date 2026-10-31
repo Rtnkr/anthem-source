@@ -52,6 +52,19 @@ enum DebugSnapshot {
             waited += 1
             if waited % 10 == 0 { print("waiting: translations=\(state.translations.count) loading=\(state.loading) index=\(state.index != nil) building=\(state.indexBuilding) \(Int(state.indexProgress * 100))%"); fflush(stdout) }
         }
+        // `VC_TYPED="joh 3 16|ps 2"` prints where each typed string lands (the type-ahead path).
+        if let lines = ProcessInfo.processInfo.environment["VC_TYPED"] {
+            for q in lines.split(separator: "|") {
+                let ok = state.goToTyped(String(q))
+                print("typed \(q) → \(ok ? "\(Canon.name(state.browseBook)) \(state.browseChapter):\(state.selStart ?? 0)" : "no match")"); fflush(stdout)
+            }
+        }
+        // `VC_MEDIA=<folder>` points the Media panel at a folder and puts its first file behind the verse.
+        if let folder = ProcessInfo.processInfo.environment["VC_MEDIA"] {
+            state.settings.mediaFolder = folder
+            state.backgroundOverride = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil))?
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }.first
+        }
         if ProcessInfo.processInfo.environment["VC_DEMO"] != nil {
             state.settings.verseMode = .auto
             state.process("good morning church please turn with me to John chapter 3 verse 16", final: true)
@@ -126,6 +139,13 @@ enum DebugSnapshot {
         try? await Task.sleep(for: .seconds(2.5))
         guard let window = NSApp.windows.first(where: { $0.title == "Euthus" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
               let view = (window.attachedSheet?.contentView?.superview ?? window.attachedSheet?.contentView) ?? window.contentView?.superview ?? window.contentView else { print("no window"); NSApp.terminate(nil); return }
+        // An open popover is its own window and closes when the app activates, so it is captured first, as <path>-popover.png.
+        print("windows:", NSApp.windows.map { "\(type(of: $0)) \($0.isVisible)" }); fflush(stdout)
+        if let pop = NSApp.windows.first(where: { String(describing: type(of: $0)).contains("Popover") && $0.isVisible }) {
+            let p2 = Process(); p2.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
+            p2.arguments = ["-x", "-o", "-l", String(pop.windowNumber), path.replacingOccurrences(of: ".png", with: "-popover.png")]
+            try? p2.run(); p2.waitUntilExit()
+        }
         // Key window, so toolbar tints and text are not drawn dimmed. VC_LIGHT=1 snapshots the light appearance.
         if ProcessInfo.processInfo.environment["VC_LIGHT"] != nil { NSApp.appearance = NSAppearance(named: .aqua) }
         NSApp.activate(ignoringOtherApps: true); window.makeKeyAndOrderFront(nil)
@@ -135,6 +155,7 @@ enum DebugSnapshot {
         shot.executableURL = URL(fileURLWithPath: "/usr/sbin/screencapture")
         shot.arguments = ["-x", "-o", "-l", String(window.windowNumber), path]
         try? shot.run(); shot.waitUntilExit()
+
         if !FileManager.default.fileExists(atPath: path) {
             let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds)!
             view.cacheDisplay(in: view.bounds, to: rep)

@@ -35,6 +35,10 @@ final class AppState: ObservableObject {
     @Published var outputsLive = true          // the ON AIR toggle
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
+    @Published var backgroundOverride: URL? {   // a Media file replacing the theme background on audience outputs
+        didSet { if let old = oldValue, old != backgroundOverride, VideoBackgrounds.isVideo(old) { VideoBackgrounds.shared.release(old.path) } }
+    }
+    @Published var timerStart: Date?            // the sermon timer on the confidence screen
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
     @Published var detections: [Detection] = []
@@ -89,7 +93,14 @@ final class AppState: ObservableObject {
     var displayed: LiveContent? { outputsLive ? live : nil }
 
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
-    func outputTheme(_ id: String) -> Theme { themes.theme(outputConfig(id).themeID) }
+    func outputTheme(_ id: String) -> Theme {
+        var t = themes.theme(outputConfig(id).themeID)
+        // Lower-third style themes are transparent so the stream can key them; a picture must not fill them.
+        if let url = backgroundOverride, outputConfig(id).layout == .audience, t.background != .transparent {
+            if VideoBackgrounds.isVideo(url) { t.background = .video; t.videoFile = url.path } else { t.background = .image; t.imageFile = url.path }
+        }
+        return t
+    }
     func outputTranslation(_ id: String) -> Translation? {
         outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
     }
@@ -114,7 +125,8 @@ final class AppState: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
         // Settings assigned in init don't trigger didSet, so save once: a freshly made remote key must survive a relaunch
         // (the phone link and Companion buttons depend on it).
-        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
         // Once, on upgrade: Apple alone proved faster and more accurate on references than the old "Both" default.
         if !UserDefaults.standard.bool(forKey: "engineMovedToApple") {
             settings.speech.engine = .apple
@@ -155,7 +167,8 @@ final class AppState: ObservableObject {
     static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }
 
     private func settingsChanged(old: AppSettings) {
-        if let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
@@ -533,7 +546,11 @@ final class AppState: ObservableObject {
     /// Typed reference ("john 3:16", "gen 1"). Returns false when it isn't a reference.
     @discardableResult
     func goToTyped(_ text: String) -> Bool {
-        guard let ref = ReferenceParser.find(in: text, translation: translation).first else { return false }
+        if let ref = ReferenceParser.find(in: text, translation: translation).first { goTo(ref); return true }
+        // Follow the typing before the book name is finished: "joh" → John 1, "joh 3" → John 3, "joh 3 16" → John 3:16.
+        guard let (book, rest) = Canon.completeBook(in: text) else { return false }
+        if rest.isEmpty { goTo(VerseRef(book: book, chapter: 1, start: 1)); return true }
+        guard let ref = ReferenceParser.find(in: Canon.name(book) + " " + rest, translation: translation).first else { return false }
         goTo(ref)
         return true
     }

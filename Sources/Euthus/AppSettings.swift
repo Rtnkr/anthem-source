@@ -33,6 +33,7 @@ struct AppSettings: Codable, Equatable {
     /// The web remote needs this key (it's in the phone link shown in Settings), so a stranger on the network can't drive the screen.
     var remoteKey = AppSettings.newKey()
     static func newKey() -> String { String((0..<16).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! }) }
+    var mediaFolder: String?           // images and videos offered as live backgrounds (Media panel)
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -57,9 +58,10 @@ struct AppSettings: Codable, Equatable {
         oscPort = try c.decodeIfPresent(Int.self, forKey: .oscPort) ?? d.oscPort
         httpPort = try c.decodeIfPresent(Int.self, forKey: .httpPort) ?? d.httpPort
         remoteKey = try c.decodeIfPresent(String.self, forKey: .remoteKey) ?? d.remoteKey
+        mediaFolder = try c.decodeIfPresent(String.self, forKey: .mediaFolder)
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder
     }
 }
 

@@ -85,9 +85,9 @@ struct MainView: View {
             Button { state.step(1) } label: { Label("Next verse", systemImage: "chevron.right") }
         }
         ToolbarItemGroup(placement: .primaryAction) {
-            Button("Take") { state.showPreview() }
+            Button("Live") { state.showPreview() }
                 .buttonStyle(.borderedProminent).disabled(state.preview == nil)
-                .help("Send the Preview verse to Program (⌘↩)")
+                .help("Put the Preview verse on screen (⌘↩)")
             Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }
                 .toggleStyle(.button).tint(.red)
                 .help(state.outputsLive ? "Outputs are live. Turn off to stage content without sending it." : "Outputs are paused — the audience sees the last picture.")
@@ -125,6 +125,7 @@ struct InspectorColumn: View {
         VStack(spacing: 8) {
             SuggestionsPanel()
             QueuePanel()
+            MediaPanel().frame(maxHeight: 240)
             TranscriptBar()
         }
         .padding(8)
@@ -151,7 +152,7 @@ struct PreviewMonitor: View {
                 Spacer()
                 Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
                     .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to queue")
-                Button("Take") { state.showPreview() }
+                Button("Live") { state.showPreview() }
                     .buttonStyle(.borderedProminent)
                     .disabled(state.preview == nil)
             }
@@ -212,7 +213,7 @@ struct ProgramMonitor: View {
     }
 }
 
-/// The newest three verses and quotes heard in the sermon, each one TAKE away from Program.
+/// The newest three verses and quotes heard in the sermon, each one Live away from Program.
 struct SuggestionsPanel: View {
     @EnvironmentObject var state: AppState
 
@@ -243,7 +244,7 @@ struct SuggestionsPanel: View {
                 if let s = d.score { Text("\(Int(s * 100))%").font(.caption2).foregroundStyle(UI.dim) }
                 Spacer()
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("Take") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
+                Button("Live") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
             }
             if let r = d.ref, let t = state.translation?.text(for: r) {
                 Text(t).font(.caption).foregroundStyle(UI.dim).lineLimit(2)
@@ -346,6 +347,7 @@ struct ScriptureBrowser: View {
     @State private var hits: [VerseHit] = []
     @State private var words: [VerseEntry] = []
     @FocusState private var focused: Bool
+    @State private var browsing = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -370,9 +372,13 @@ struct ScriptureBrowser: View {
                 .background(UI.panel, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(UI.stroke))
                 Button { state.stepChapter(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                 Button { state.stepChapter(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+                Button { browsing.toggle() } label: { Image(systemName: "books.vertical") }.buttonStyle(IconButtonStyle())
+                    .help("Pick a book, chapter and verse")
+                    .popover(isPresented: $browsing, arrowEdge: .bottom) { BookPicker() }
             }
             .frame(height: 48)
             .onChange(of: state.focusSearch) { _, _ in focused = true; typed() }
+            .onAppear { if ProcessInfo.processInfo.environment["VC_BROWSE"] != nil { browsing = true } }
 
             VStack(spacing: 0) {
                 HStack {
