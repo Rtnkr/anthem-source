@@ -60,9 +60,11 @@ enum DebugSnapshot {
             }
         }
         // `VC_MEDIA=<folder>` points the Media panel at a folder and puts its first file behind the verse.
+        // `VC_OUTPUT=out2` previews that output in Program and makes it a confidence monitor.
+        if let o = ProcessInfo.processInfo.environment["VC_OUTPUT"], o != "main" { var c = state.outputConfig(o); c.layout = .confidence; c.enabled = true; c.target = "ndi"; state.outputs[o] = c }
         if let folder = ProcessInfo.processInfo.environment["VC_MEDIA"] {
             state.settings.mediaFolder = folder
-            state.backgroundOverride = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil))?
+            state.backgroundOverride = (try? FileManager.default.contentsOfDirectory(at: URL(fileURLWithPath: folder), includingPropertiesForKeys: nil, options: .skipsHiddenFiles))?
                 .sorted { $0.lastPathComponent < $1.lastPathComponent }.first
         }
         if ProcessInfo.processInfo.environment["VC_DEMO"] != nil {

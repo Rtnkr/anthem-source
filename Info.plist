@@ -6,6 +6,8 @@
 	<string>Euthus</string>
 	<key>CFBundleExecutable</key>
 	<string>Euthus</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
 	<key>CFBundleIdentifier</key>
 	<string>com.ratnakar.euthus</string>
 	<key>CFBundleName</key>

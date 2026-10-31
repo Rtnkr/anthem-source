@@ -79,6 +79,7 @@ struct OutputConfig: Codable, Equatable {
     var format = OutputFormat.hd60
     var ndiName = "Euthus"
     var layout = OutputLayout.audience
+    var mediaBackgrounds: Bool?         // nil = yes; off for a keyed livestream output whose green must stay green
 
     init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
          format: OutputFormat = .hd60, ndiName: String = "Euthus") {

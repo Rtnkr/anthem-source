@@ -357,6 +357,10 @@ struct OutputSettingsSheet: View {
                     Picker("", selection: binding(id, \.format)) { ForEach(OutputFormat.all) { Text($0.label).tag($0) } }.labelsHidden()
                 }
             }
+            Toggle("Media backgrounds can replace this output's background", isOn: Binding(
+                get: { state.outputConfig(id).mediaBackgrounds ?? true },
+                set: { v in var c = state.outputConfig(id); c.mediaBackgrounds = v; state.outputs[id] = c }))
+                .toggleStyle(.switch).font(.system(size: 13))
             if state.outputConfig(id).target == "ndi" {
                 HStack {
                     Text("NDI source name").font(.system(size: 13, weight: .medium))

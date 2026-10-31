@@ -96,8 +96,10 @@ final class AppState: ObservableObject {
     func outputTheme(_ id: String) -> Theme {
         var t = themes.theme(outputConfig(id).themeID)
         // Lower-third style themes are transparent so the stream can key them; a picture must not fill them.
-        if let url = backgroundOverride, outputConfig(id).layout == .audience, t.background != .transparent {
+        let cfg = outputConfig(id)
+        if let url = backgroundOverride, cfg.layout == .audience, cfg.mediaBackgrounds ?? true, t.background != .transparent {
             if VideoBackgrounds.isVideo(url) { t.background = .video; t.videoFile = url.path } else { t.background = .image; t.imageFile = url.path }
+            t.color1 = .black    // behind a transparent picture or a video that is still loading: black, not the theme's colour
         }
         return t
     }
@@ -177,7 +179,7 @@ final class AppState: ObservableObject {
     }
 
     private func outputsChanged() {
-        if let data = try? JSONEncoder().encode(outputs) { UserDefaults.standard.set(data, forKey: "outputs-v2") }
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(outputs) { UserDefaults.standard.set(data, forKey: "outputs-v2") }
         applyOutputs()
     }
 

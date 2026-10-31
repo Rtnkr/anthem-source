@@ -165,7 +165,7 @@ struct PreviewMonitor: View {
 struct ProgramMonitor: View {
     @EnvironmentObject var state: AppState
     let openLexicon: () -> Void
-    @State private var which = "main"
+    @State private var which = ProcessInfo.processInfo.environment["VC_OUTPUT"] ?? "main"
 
     private var onAir: Bool { state.outputsLive && !state.blackout && state.live != nil }
 
@@ -176,6 +176,10 @@ struct ProgramMonitor: View {
         }) {
             ZStack {
                 UI.bg
+                if state.outputConfig(which).layout == .confidence {
+                    ConfidenceView(output: which).aspectRatio(16 / 9, contentMode: .fit)
+                        .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
+                } else {
                 ScaledCanvas(content: state.displayed, translation: state.outputTranslation(which), theme: state.outputTheme(which),
                              alert: state.alert, blackout: state.blackout)
                     .clipShape(RoundedRectangle(cornerRadius: 6))
@@ -184,6 +188,7 @@ struct ProgramMonitor: View {
                     }
                     .padding(12)
                     .opacity(state.outputsLive ? 1 : 0.35)
+                }
             }
             .overlay(alignment: .bottom) { DetectionToast() }
             Divider().overlay(UI.stroke)
@@ -194,7 +199,7 @@ struct ProgramMonitor: View {
                 .labelsHidden().pickerStyle(.menu).frame(width: 150)
                 Text(statusLine).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer()
-                Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill") }
+                Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill").fixedSize() }
                     .buttonStyle(PillButtonStyle()).disabled(!state.settings.wordStudy)
                 Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                 Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
