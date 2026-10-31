@@ -178,6 +178,7 @@ struct ProgramMonitor: View {
                     .padding(12)
                     .opacity(state.outputsLive ? 1 : 0.35)
             }
+            .overlay(alignment: .bottom) { DetectionToast() }
             Divider().overlay(UI.stroke)
             HStack(spacing: 8) {
                 Picker("", selection: $which) {
