@@ -158,8 +158,12 @@ final class AppState: ObservableObject {
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.persistCurrent() }
         }
-        NotificationCenter.default.addObserver(forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.applyOutputs() }
+        // Displays come and go, and the operator window may move to another screen: outputs follow in both cases.
+        for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                if name == NSWindow.didChangeScreenNotification, (note.object as? NSWindow)?.title != "Euthus" { return }
+                MainActor.assumeIsolated { self?.applyOutputs() }
+            }
         }
         installKeyMonitor()
         reload()

@@ -96,8 +96,9 @@ struct OutputConfig: Codable, Equatable {
         format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? .hd60
         ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "Euthus"
         layout = try c.decodeIfPresent(OutputLayout.self, forKey: .layout) ?? .audience
+        mediaBackgrounds = try c.decodeIfPresent(Bool.self, forKey: .mediaBackgrounds)
     }
-    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout }
+    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout, mediaBackgrounds }
 }
 
 struct Detection: Identifiable {

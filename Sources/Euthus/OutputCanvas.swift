@@ -54,7 +54,8 @@ struct OutputCanvas: View {
                 .transition(animated ? transition : .identity)
             }
             if let alert, !alert.isEmpty { alertBanner(alert) }
-            if blackout { Color.black }
+            // A lower-third (keyed) output blanks to its own backdrop so the switcher keeps keying; full-frame themes go black.
+            if blackout { if theme.panel != nil { ThemeBackground(theme: theme) } else { Color.black } }
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .clipped()

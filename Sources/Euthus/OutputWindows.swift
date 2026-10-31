@@ -31,7 +31,7 @@ struct DisplayInfo: Identifiable, Hashable {
 final class OutputWindows {
     private var windows: [String: NSWindow] = [:]
     private var targets: [String: String] = [:]
-    /// Outputs aimed at a display that isn't connected: shown in a small window until it comes back.
+    /// Outputs aimed at a display that isn't connected (or at the operator's own screen): nothing is shown until another display is there.
     private var waiting: Set<String> = []
 
     static func displays() -> [DisplayInfo] {
@@ -46,14 +46,16 @@ final class OutputWindows {
     }
 
     func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
-        let operatorScreen = NSApp.windows.first { $0.title == "Euthus" }?.screen
+        // The operator's screen: where the Euthus window is, or the main screen while that window is off-screen or closed.
+        let operatorScreen = (NSApp.windows.first { $0.title == "Euthus" }?.screen ?? NSScreen.main ?? NSScreen.screens.first)
+            .flatMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }?.uint32Value
         for (id, title, cfg) in outputs {
             let wantsWindow = cfg.enabled && (cfg.target == "window" || cfg.target.hasPrefix("display:"))
             guard wantsWindow else { close(id); continue }
             let displayID = cfg.target.hasPrefix("display:") ? UInt32(cfg.target.dropFirst(8)) : nil
             var screen = displayID.flatMap { self.screen($0) }       // nil for a floating window, or a display that isn't connected
             // An output never covers the screen the operator is working on; it waits for the projector to be plugged in.
-            if let s = screen, s == operatorScreen, NSScreen.screens.count >= 1 { screen = nil }
+            if let d = displayID, d == operatorScreen { screen = nil }
             if displayID != nil, screen == nil {
                 windows[id]?.orderOut(nil); windows[id] = nil; targets[id] = nil
                 if !waiting.contains(id) {
@@ -64,11 +66,10 @@ final class OutputWindows {
             }
             if let w = windows[id], targets[id] == cfg.target, w.isVisible {
                 if displayID == nil { continue }                     // a plain floating window has nothing to track
-                if let screen, !waiting.contains(id) {
+                if let screen {
                     if w.frame != screen.frame { w.setFrame(screen.frame, display: true) }   // resolution or arrangement changed
                     continue
                 }
-                // The display just came back: rebuild below.
             }
             close(id)
             let window: NSWindow
