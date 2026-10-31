@@ -11,6 +11,7 @@ cp Info.plist "$APP/Contents/Info.plist"
 # Public-domain Bibles ship inside the app so a fresh install has something to show.
 mkdir -p "$APP/Contents/Resources/Bibles"
 cp Resources/Bibles/* "$APP/Contents/Resources/Bibles/"
+cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Ad-hoc signing normally produces a new identity per build, so macOS forgets Microphone/Speech/Documents
 # permissions after every rebuild. Pinning the designated requirement to the bundle id keeps them.
 codesign --force --deep --sign - --identifier com.ratnakar.euthus \

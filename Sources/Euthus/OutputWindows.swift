@@ -46,20 +46,29 @@ final class OutputWindows {
     }
 
     func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
+        let operatorScreen = NSApp.windows.first { $0.title == "Euthus" }?.screen
         for (id, title, cfg) in outputs {
             let wantsWindow = cfg.enabled && (cfg.target == "window" || cfg.target.hasPrefix("display:"))
             guard wantsWindow else { close(id); continue }
             let displayID = cfg.target.hasPrefix("display:") ? UInt32(cfg.target.dropFirst(8)) : nil
-            let screen = displayID.flatMap { self.screen($0) }       // nil for a floating window, or a display that isn't connected
+            var screen = displayID.flatMap { self.screen($0) }       // nil for a floating window, or a display that isn't connected
+            // An output never covers the screen the operator is working on; it waits for the projector to be plugged in.
+            if let s = screen, s == operatorScreen, NSScreen.screens.count >= 1 { screen = nil }
+            if displayID != nil, screen == nil {
+                windows[id]?.orderOut(nil); windows[id] = nil; targets[id] = nil
+                if !waiting.contains(id) {
+                    waiting.insert(id)
+                    Log.write("output \(id): display \(displayID!) is not connected or is the operator's screen; nothing is shown until another display is there")
+                }
+                continue
+            }
             if let w = windows[id], targets[id] == cfg.target, w.isVisible {
                 if displayID == nil { continue }                     // a plain floating window has nothing to track
                 if let screen, !waiting.contains(id) {
                     if w.frame != screen.frame { w.setFrame(screen.frame, display: true) }   // resolution or arrangement changed
                     continue
                 }
-                if screen == nil, waiting.contains(id) { continue }  // still waiting for the display
-                // Otherwise the display just came back (window was waiting) or just went away (a full-screen window would be
-                // dragged onto the operator's screen): rebuild below.
+                // The display just came back: rebuild below.
             }
             close(id)
             let window: NSWindow
@@ -73,12 +82,6 @@ final class OutputWindows {
                                   styleMask: [.titled, .closable, .resizable, .miniaturizable], backing: .buffered, defer: false)
                 window.title = title
                 window.contentAspectRatio = NSSize(width: 16, height: 9)
-                if let displayID {
-                    // Say so on the window itself, and in the log; the next screen change moves it onto the display.
-                    window.title = title + " — display not connected"
-                    waiting.insert(id)
-                    Log.write("output \(id): display \(displayID) is not connected; showing a window until it returns")
-                }
             }
             window.isReleasedWhenClosed = false
             window.backgroundColor = .black
