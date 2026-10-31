@@ -131,7 +131,7 @@ struct PreviewMonitor: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        Panel("PREVIEW · next") {
+        Panel("Preview", trailing: { Text("Next").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
             ZStack {
                 UI.bg
                 ScaledCanvas(content: state.preview.map { .verse($0) }, translation: state.outputTranslation("main"),
@@ -164,9 +164,9 @@ struct ProgramMonitor: View {
     private var onAir: Bool { state.outputsLive && !state.blackout && state.live != nil }
 
     var body: some View {
-        Panel("PROGRAM · on air", trailing: {
-            if !state.outputsLive { Text("PAUSED").font(.caption2.weight(.bold)).foregroundStyle(UI.dim) }
-            else if state.blackout { Text("BLACK").font(.caption2.weight(.bold)).foregroundStyle(.primary) }
+        Panel("Program", trailing: {
+            Text(!state.outputsLive ? "Paused" : state.blackout ? "Black" : "On air")
+                .font(.caption.weight(.semibold)).foregroundStyle(onAir ? UI.live : UI.dim)
         }) {
             ZStack {
                 UI.bg
@@ -238,7 +238,7 @@ struct SuggestionsPanel: View {
                 if let s = d.score { Text("\(Int(s * 100))%").font(.caption2).foregroundStyle(UI.dim) }
                 Spacer()
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("TAKE") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
+                Button("Take") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
             }
             if let r = d.ref, let t = state.translation?.text(for: r) {
                 Text(t).font(.caption).foregroundStyle(UI.dim).lineLimit(2)
