@@ -16,7 +16,7 @@ struct BookPicker: View {
                     Section("Old Testament") { ForEach(1...39, id: \.self) { Text(Canon.name($0)).tag($0).id($0) } }
                     Section("New Testament") { ForEach(40...66, id: \.self) { Text(Canon.name($0)).tag($0).id($0) } }
                 }
-                .onAppear { proxy.scrollTo(book, anchor: .center) }
+                .task { try? await Task.sleep(for: .milliseconds(80)); proxy.scrollTo(book, anchor: .center) }   // after the list has laid out
             }
             .frame(width: 200)
             Divider()
