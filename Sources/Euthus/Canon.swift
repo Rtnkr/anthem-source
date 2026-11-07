@@ -8,6 +8,7 @@ enum Canon {
     static func completeBook(in text: String) -> (book: Int, rest: String)? {
         let q = text.lowercased().trimmingCharacters(in: .whitespaces)
             .replacing(#/^([1-3])([a-z])/#) { "\($0.1) \($0.2)" }                 // "1sa" → "1 sa"
+            .replacing(#/([a-z])(\d)/#) { "\($0.1) \($0.2)" }                    // "joh3" → "joh 3"
         var words = q.split(separator: " ").map(String.init)
         // Longest run of leading words that starts a book name: "song of sol 2" → Song of Solomon, "john 3 16" → John.
         var rest: [String] = []

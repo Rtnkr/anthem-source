@@ -42,7 +42,8 @@ final class AppState: ObservableObject {
         didSet { if let old = oldValue, old != backgroundOverride, VideoBackgrounds.isVideo(old) { VideoBackgrounds.shared.release(old.path) } }
     }
     // The sermon timer on the confidence screen; kept across a relaunch so a crash or restart mid-sermon doesn't reset it.
-    @Published var timerStart: Date? = UserDefaults.standard.object(forKey: "timerStart") as? Date {
+    // A start older than 6 hours is a timer left running last week, not this sermon.
+    @Published var timerStart: Date? = (UserDefaults.standard.object(forKey: "timerStart") as? Date).flatMap { Date().timeIntervalSince($0) < 6 * 3600 ? $0 : nil } {
         didSet { if DebugSnapshot.path == nil { UserDefaults.standard.set(timerStart, forKey: "timerStart") } }
     }
     @Published var blackout = false            // the BLACK button

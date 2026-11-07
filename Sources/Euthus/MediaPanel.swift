@@ -60,7 +60,8 @@ struct MediaPanel: View {
         let next = found.filter { Self.kinds.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
         if next != files { files = next }
-        if let o = state.backgroundOverride, !files.contains(o) { state.backgroundOverride = nil }   // file gone: back to the theme
+        // Only a file that is really gone drops the backdrop; a folder that blinks away (network drive, sync) doesn't.
+        if let o = state.backgroundOverride, FileManager.default.fileExists(atPath: folder.path), !FileManager.default.fileExists(atPath: o.path) { state.backgroundOverride = nil }   // file gone: back to the theme
     }
 
     static func chooseFolder() -> URL? {
