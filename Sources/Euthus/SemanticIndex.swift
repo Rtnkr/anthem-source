@@ -60,6 +60,18 @@ final class SemanticIndex: @unchecked Sendable {
         AppPaths.supportDir.appendingPathComponent("semantic-\(id)-\(count).f32")
     }
 
+    /// A prebuilt index in the app bundle, only valid for the embedding model revision it was made with.
+    static func bundledURL(_ id: String, count: Int) -> URL? {
+        let rev = NLEmbedding.currentSentenceEmbeddingRevision(for: .english)
+        return Bundle.main.url(forResource: "semantic-\(id)-\(count)-r\(rev)", withExtension: "f16", subdirectory: "Index")
+    }
+
+    /// True when this translation's index can be loaded instead of built.
+    static func isAvailable(for translation: Translation) -> Bool {
+        let n = translation.flat.count
+        return FileManager.default.fileExists(atPath: cacheURL(translation.id, count: n).path) || bundledURL(translation.id, count: n) != nil
+    }
+
     /// `progress` is called with 0...1 from background threads while embedding runs.
     static func build(from translation: Translation, progress: @escaping @Sendable (Double) -> Void) -> SemanticIndex {
         let entries = translation.flat
@@ -70,6 +82,12 @@ final class SemanticIndex: @unchecked Sendable {
         let cache = cacheURL(translation.id, count: n)
         if let data = try? Data(contentsOf: cache), data.count == n * dim * 4 {
             index.vectors = data.withUnsafeBytes { Array($0.bindMemory(to: Float.self)) }
+            progress(1)
+            return index
+        }
+        // Shipped inside the app (KJV), so a new Mac has meaning search at once instead of minutes of embedding.
+        if let url = bundledURL(translation.id, count: n), let data = try? Data(contentsOf: url), data.count == n * dim * 2 {
+            index.vectors = data.withUnsafeBytes { $0.bindMemory(to: Float16.self).map(Float.init) }
             progress(1)
             return index
         }
@@ -96,7 +114,9 @@ final class SemanticIndex: @unchecked Sendable {
             }
         }
         index.vectors = vectors
-        vectors.withUnsafeBytes { try? Data($0).write(to: cache) }
+        let missing = stride(from: 0, to: n, by: 1).filter { vectors[$0 * dim] == 0 && vectors[$0 * dim + 1] == 0 }.count
+        if missing <= n / 100 { vectors.withUnsafeBytes { try? Data($0).write(to: cache, options: .atomic) } }
+        else { Log.write("meaning index for \(translation.id): \(missing) of \(n) verses had no vector; not cached") }
         progress(1)
         return index
     }

@@ -191,7 +191,7 @@ final class ThemeStore: ObservableObject {
     var all: [Theme] { Theme.presets + custom }
 
     init() {
-        if let data = try? Data(contentsOf: file), let t = try? JSONDecoder().decode([Theme].self, from: data) { custom = t }
+        custom = AppPaths.loadJSON([Theme].self, from: file) ?? []
     }
 
     func theme(_ id: String) -> Theme { all.first { $0.id == id } ?? Theme.presets[0] }
@@ -226,13 +226,14 @@ final class ThemeStore: ObservableObject {
         guard var t = try? JSONDecoder().decode(Theme.self, from: data) else { return nil }
         t.id = UUID().uuidString; t.builtIn = false
         // An imported file may only name a file in the Backgrounds folder, never a path elsewhere on the Mac.
-        if t.imageFile?.contains("/") == true { t.imageFile = nil }
-        if t.videoFile?.contains("/") == true { t.videoFile = nil }
+        func unsafe(_ f: String?) -> Bool { f.map { $0.contains("/") || $0.hasPrefix(".") } ?? false }
+        if unsafe(t.imageFile) { t.imageFile = nil }
+        if unsafe(t.videoFile) { t.videoFile = nil }
         custom.append(t); persist(); return t
     }
 
     private func persist() {
-        if let data = try? JSONEncoder().encode(custom) { try? data.write(to: file) }
+        if let data = try? JSONEncoder().encode(custom) { try? data.write(to: file, options: .atomic) }
     }
 }
 
@@ -250,6 +251,18 @@ enum AppPaths {
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()
+    /// Reads one of the app's JSON files. A file that exists but can't be read (damaged, or from a newer version) is
+    /// renamed aside and kept, so the next save can't overwrite the operator's songs or themes.
+    static func loadJSON<T: Decodable>(_ type: T.Type, from url: URL) -> T? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        do { return try JSONDecoder().decode(T.self, from: data) } catch {
+            let aside = url.deletingPathExtension().appendingPathExtension("unreadable-\(Int(Date().timeIntervalSince1970)).json")
+            try? FileManager.default.moveItem(at: url, to: aside)
+            Log.write("\(url.lastPathComponent) could not be read (\(error)); kept as \(aside.lastPathComponent)")
+            return nil
+        }
+    }
+
     /// A theme background: a file name in the Backgrounds folder, or an absolute path picked from the Media folder.
     static func backgroundURL(_ file: String) -> URL { file.hasPrefix("/") ? URL(fileURLWithPath: file) : backgroundsDir.appendingPathComponent(file) }
 

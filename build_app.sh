@@ -11,6 +11,8 @@ cp Info.plist "$APP/Contents/Info.plist"
 # Public-domain Bibles ship inside the app so a fresh install has something to show.
 mkdir -p "$APP/Contents/Resources/Bibles"
 cp Resources/Bibles/* "$APP/Contents/Resources/Bibles/"
+# The prebuilt KJV meaning index (tools/bundle_index.swift), so a new Mac does not spend minutes building it.
+ditto Resources/Index "$APP/Contents/Resources/Index"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Sparkle is a binary framework: it has to travel inside the bundle, and the executable has to know where.
 FW=$(find .build/artifacts -path "*macos*" -name Sparkle.framework -type d 2>/dev/null | head -1)

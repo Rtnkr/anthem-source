@@ -13,11 +13,7 @@ struct MediaPanel: View {
     private static let kinds: Set<String> = ["png", "jpg", "jpeg", "heic", "gif", "webp", "mp4", "mov", "m4v"]
 
     var body: some View {
-        Panel("Media", trailing: {
-            if folder != nil {
-                Button { reload() } label: { Image(systemName: "arrow.clockwise").font(.caption) }.buttonStyle(.plain).help("Re-read the folder")
-            }
-        }) {
+        Panel("Media", trailing: { EmptyView() }) {
             if folder == nil {
                 VStack(spacing: 10) {
                     Text("Pictures and videos from a folder you choose, ready to put behind the verse.").font(.callout).foregroundStyle(UI.dim)
@@ -43,8 +39,10 @@ struct MediaPanel: View {
                 }
             }
         }
-        .onAppear(perform: reload)
-        .onChange(of: state.settings.mediaFolder) { _, _ in reload() }
+        // Files dropped into the folder (or removed) show up on their own: a directory listing every few seconds is cheap.
+        .task(id: state.settings.mediaFolder) {
+            while !Task.isCancelled { reload(); try? await Task.sleep(for: .seconds(3)) }
+        }
     }
 
     private func tile<C: View>(selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
@@ -59,8 +57,9 @@ struct MediaPanel: View {
     private func reload() {
         guard let folder else { files = []; return }
         let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        files = found.filter { Self.kinds.contains($0.pathExtension.lowercased()) }
+        let next = found.filter { Self.kinds.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+        if next != files { files = next }
         if let o = state.backgroundOverride, !files.contains(o) { state.backgroundOverride = nil }   // file gone: back to the theme
     }
 

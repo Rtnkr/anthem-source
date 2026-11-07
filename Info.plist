@@ -15,9 +15,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>0.6</string>
+	<string>0.7</string>
 	<key>CFBundleVersion</key>
-	<string>7</string>
+	<string>8</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
 	<key>NSBonjourServices</key>
@@ -28,19 +28,21 @@
 	<string>Euthus reads your Bible XML files.</string>
 	<key>NSHighResolutionCapable</key>
 	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Copyright © 2026 Ratnakar Boddu. All rights reserved.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Euthus finds your other Euthus Macs on this network so they show the same verse.</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>Euthus listens to the sermon to detect Bible references.</string>
 	<key>NSPrincipalClass</key>
 	<string>NSApplication</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Euthus transcribes the sermon to detect Bible references.</string>
+	<key>SUEnableInstallerLauncherService</key>
+	<false/>
 	<key>SUFeedURL</key>
 	<string>https://github.com/Rtnkr/euthus/releases/latest/download/appcast.xml</string>
 	<key>SUPublicEDKey</key>
 	<string>CTtNzl1xlRYTDp+jGaxihdEgs+gi7VCVzwqYEXI9D7s=</string>
-	<key>SUEnableInstallerLauncherService</key>
-	<false/>
-	<key>NSSpeechRecognitionUsageDescription</key>
-	<string>Euthus transcribes the sermon to detect Bible references.</string>
 </dict>
 </plist>

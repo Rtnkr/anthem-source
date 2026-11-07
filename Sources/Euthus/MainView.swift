@@ -27,7 +27,7 @@ struct MainView: View {
             }
             .navigationSubtitle(current.rawValue)
         }
-        .toolbar { toolbarItems }
+        .toolbar(id: "operator") { toolbarItems }
         .onAppear {
             state.uiAppeared()
             if let t = DebugSnapshot.tab, let tt = Tab(rawValue: t.capitalized) { tab = tt }
@@ -79,21 +79,35 @@ struct MainView: View {
         Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
     }
 
+    /// Customizable (right-click the toolbar → Customize Toolbar…); ids keep each operator's arrangement across launches.
     @ToolbarContentBuilder
-    private var toolbarItems: some ToolbarContent {
-        ToolbarItemGroup(placement: .primaryAction) {
+    private var toolbarItems: some CustomizableToolbarContent {
+        ToolbarItem(id: "live", placement: .primaryAction) {
             Button("Live") { state.showPreview() }
                 .buttonStyle(.borderedProminent).disabled(state.preview == nil)
                 .help("Put the Preview verse on screen (⌘↩)")
+        }
+        ToolbarItem(id: "onair", placement: .primaryAction) {
             Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }
                 .toggleStyle(.button).tint(.red).labelStyle(.titleAndIcon)
                 .help(state.outputsLive ? "Outputs are live. Turn off to stage content without sending it." : "Outputs are paused — the audience sees the last picture.")
+        }
+        ToolbarItem(id: "clear", placement: .primaryAction) {
             Button { state.clear() } label: { Label("Clear text", systemImage: "xmark.rectangle") }
                 .labelStyle(.titleAndIcon).disabled(state.cleared || state.live == nil)
                 .help("Take the words off the audience screens; the confidence screen keeps them (⌘K)")
+        }
+        ToolbarItem(id: "blank", placement: .primaryAction) {
             Toggle(isOn: $state.blackout) { Label("Blank screen", systemImage: "rectangle.fill") }
                 .toggleStyle(.button).labelStyle(.titleAndIcon)
                 .help("Blank every audience screen; the confidence screen keeps the verse (⌘B)")
+        }
+        ToolbarItem(id: "timer", placement: .primaryAction, showsByDefault: false) {
+            Button { state.timerStart = state.timerStart == nil ? Date() : nil } label: { Label(state.timerStart == nil ? "Start timer" : "Stop timer", systemImage: "timer") }
+                .labelStyle(.titleAndIcon).help("The sermon timer on the confidence screen (⇧⌘R)")
+        }
+        ToolbarItem(id: "outputs", placement: .primaryAction, showsByDefault: false) {
+            Button { state.sheet = .outputs } label: { Label("Outputs", systemImage: "display.2") }.help("Outputs…")
         }
     }
 }

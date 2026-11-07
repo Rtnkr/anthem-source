@@ -333,6 +333,12 @@ final class SpeechEngine: ObservableObject {
 
     // MARK: Apple transcription
 
+    /// Fetches the speech model at launch, so the first Listen (often mid-service, on a new Mac) doesn't wait for a download.
+    func prepareModel() async {
+        do { _ = try await makeTranscriber(); if !isListening { status = "Idle" } }
+        catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model not downloaded — check the internet connection" } }
+    }
+
     private func makeTranscriber() async throws -> SpeechTranscriber {
         let locale = Locale(identifier: settings.localeID)
         let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)

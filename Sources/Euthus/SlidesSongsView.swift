@@ -18,8 +18,8 @@ struct SlidesView: View {
                 List(selection: $deckID) {
                     ForEach(state.library.decks) { d in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(d.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                            Text("\(d.slides.count) slides").font(.system(size: 11)).foregroundStyle(UI.dim)
+                            Text(d.title).font(.body.weight(.medium)).lineLimit(1)
+                            Text("\(d.slides.count) slides").font(.subheadline).foregroundStyle(UI.dim)
                         }
                         .tag(d.id)
                         .contextMenu { Button("Delete", role: .destructive) { state.library.decks.removeAll { $0.id == d.id } } }
@@ -53,7 +53,7 @@ struct SlidesView: View {
         PanelBox {
             VStack(spacing: 10) {
                 HStack {
-                    TextField("Deck title", text: $state.library.decks[i].title).textFieldStyle(.plain).font(.system(size: 17, weight: .semibold))
+                    TextField("Deck title", text: $state.library.decks[i].title).textFieldStyle(.plain).font(.title3.weight(.semibold))
                     Spacer()
                     if let s = state.slideSuggestion, state.activeSlides == deck.slides, deck.slides.indices.contains(s) {
                         Button { state.present(slides: deck.slides, at: s) } label: { Label("Suggested: slide \(s + 1)", systemImage: "sparkles") }
@@ -76,9 +76,9 @@ struct SlidesView: View {
                                     .onTapGesture(count: 2) { present(deck, n) }
                                     .onTapGesture { slideID = slide.id }
                                 HStack {
-                                    Text("\(n + 1). \(slide.title)").font(.system(size: 11)).lineLimit(1)
+                                    Text("\(n + 1). \(slide.title)").font(.subheadline).lineLimit(1)
                                     Spacer()
-                                    Button { state.library.decks[i].slides.removeAll { $0.id == slide.id } } label: { Image(systemName: "trash").font(.system(size: 11)) }.buttonStyle(.plain)
+                                    Button { state.library.decks[i].slides.removeAll { $0.id == slide.id } } label: { Image(systemName: "trash").font(.subheadline) }.buttonStyle(.plain)
                                 }
                             }
                         }
@@ -137,8 +137,8 @@ struct SongsView: View {
                 List(selection: $songID) {
                     ForEach(state.library.songs) { s in
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(s.title).font(.system(size: 14, weight: .medium)).lineLimit(1)
-                            if !s.author.isEmpty { Text(s.author).font(.system(size: 11)).foregroundStyle(UI.dim) }
+                            Text(s.title).font(.body.weight(.medium)).lineLimit(1)
+                            if !s.author.isEmpty { Text(s.author).font(.subheadline).foregroundStyle(UI.dim) }
                         }
                         .tag(s.id)
                         .contextMenu { Button("Delete", role: .destructive) { state.library.songs.removeAll { $0.id == s.id } } }
@@ -154,8 +154,8 @@ struct SongsView: View {
                         TextField("Title", text: $state.library.songs[i].title).textFieldStyle(.roundedBorder)
                         TextField("Author", text: $state.library.songs[i].author).textFieldStyle(.roundedBorder)
                         Text("Separate sections with a blank line. Start a section with a label ending in “:” (for example “Chorus:”).")
-                            .font(.system(size: 11)).foregroundStyle(UI.dim)
-                        TextEditor(text: $state.library.songs[i].lyrics).font(.system(size: 14)).scrollContentBackground(.hidden)
+                            .font(.subheadline).foregroundStyle(UI.dim)
+                        TextEditor(text: $state.library.songs[i].lyrics).font(.body).scrollContentBackground(.hidden)
                             .padding(6).background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
                     }
                     .padding(14)
@@ -181,8 +181,8 @@ struct SongsView: View {
                     ForEach(Array(song.sections.enumerated()), id: \.element.id) { n, sec in
                         let isLive = { if case .slide(let s)? = state.live { return s.body == sec.text && s.kind == .lyric } else { return false } }()
                         VStack(alignment: .leading, spacing: 4) {
-                            Text(sec.label.uppercased()).font(.system(size: 10, weight: .bold)).foregroundStyle(UI.accent)
-                            Text(sec.text).font(.system(size: 13)).lineLimit(5)
+                            Text(sec.label.uppercased()).font(.caption.weight(.bold)).foregroundStyle(UI.accent)
+                            Text(sec.text).font(.body).lineLimit(5)
                         }
                         .frame(maxWidth: .infinity, alignment: .leading).padding(12)
                         .background(isLive ? UI.live.opacity(0.2) : UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
