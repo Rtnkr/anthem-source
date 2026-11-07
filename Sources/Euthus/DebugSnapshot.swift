@@ -59,6 +59,26 @@ enum DebugSnapshot {
                 print("typed \(q) → \(ok ? "\(Canon.name(state.browseBook)) \(state.browseChapter):\(state.selStart ?? 0)" : "no match")"); fflush(stdout)
             }
         }
+        // `VC_REPLAY="John 316. Let's go to the next verse.|…"` feeds each line word by word as partials, then as a final
+        // (the way the recogniser delivers speech), printing every change to what is live. Starts from Psalms 1:1 when VC_REPLAY_FROM is set.
+        if let text = ProcessInfo.processInfo.environment["VC_REPLAY"] {
+            state.settings.verseMode = .auto
+            for line in text.split(separator: "|").map(String.init) {
+                state.resetForTest()
+                state.selectedID = state.settings.primaryTranslation
+                if ProcessInfo.processInfo.environment["VC_REPLAY_FROM"] != nil { state.show(VerseRef(book: 19, chapter: 1, start: 1)) }
+                let words = line.split(separator: " ").map(String.init)
+                var last = state.live.map(\.key) ?? "nil"
+                for n in 1...words.count {
+                    state.process(words.prefix(n).joined(separator: " "), final: false, allowChapterOnly: false)
+                    let now = state.live.map(\.key) ?? "nil"
+                    if now != last { print("    \"\(words.prefix(n).joined(separator: " "))\" → \(now)"); last = now }
+                }
+                state.process(line, final: true)
+                print("replay \"\(line)\" → \(state.live.map(\.key) ?? "nil") [\(state.selectedID)]"); fflush(stdout)
+            }
+            NSApp.terminate(nil); return
+        }
         // `VC_MEDIA=<folder>` points the Media panel at a folder and puts its first file behind the verse.
         // `VC_OUTPUT=out2` previews that output in Program and makes it a confidence monitor.
         if let o = ProcessInfo.processInfo.environment["VC_OUTPUT"], o != "main" { var c = state.outputConfig(o); c.layout = .confidence; c.enabled = true; c.target = "ndi"; state.outputs[o] = c }

@@ -29,6 +29,7 @@ enum SuiteRunner {
         state.settings.meaningSuggestions = true
         state.settings.autoQuotes = true
         state.settings.speech.engine = mode
+        if let loc = ProcessInfo.processInfo.environment["VC_SUITE_LOCALE"] { state.settings.speech.localeID = loc }   // e.g. en-IN
         state.speech.settings = state.settings.speech
 
         print("suite: \(cases.count) cases, mode \(mode.rawValue), speed \(speed)x")
@@ -60,9 +61,10 @@ enum SuiteRunner {
             let heard = state.speech.committed.isEmpty ? state.speech.volatile : state.speech.committed
             let pk = (state.speech.pkCommitted + " " + state.speech.pkTail).trimmingCharacters(in: .whitespaces)
             let got = c.expected.hasPrefix("tr:") ? state.selectedID : (state.live.map(\.key) ?? "nothing")
-            let hit = firstCorrect != nil
-            if hit { hits += 1; latencies.append(firstCorrect!.timeIntervalSince(speechEnds)) }
-            if !shownBefore.isEmpty { wrongFirst += 1 }
+            // "none": a sentence that must not put anything on screen.
+            let hit = c.expected == "none" ? shownBefore.isEmpty && state.live == nil : firstCorrect != nil
+            if hit { hits += 1; if let f = firstCorrect { latencies.append(f.timeIntervalSince(speechEnds)) } }
+            if !shownBefore.isEmpty, c.expected != "none" { wrongFirst += 1 }
             let lat = firstCorrect.map { String(format: "%+5.2fs", $0.timeIntervalSince(speechEnds)) } ?? "   -  "
             print("\(hit ? "✓" : "✗") \(lat)  \(c.expected.padding(toLength: 18, withPad: " ", startingAt: 0)) got: \(got)" +
                   (shownBefore.isEmpty ? "" : "  wrong first: \(shownBefore.joined(separator: " → "))") +

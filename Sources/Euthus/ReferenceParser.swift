@@ -46,7 +46,9 @@ enum ReferenceParser {
     ]
     private static let verseWords: Set<String> = ["colon", "verse", "verses", "vs", "v", "ver"]   // "ver": a half-typed partial
     private static let rangeWords: Set<String> = ["to", "through", "thru", "until"]
-    private static let fillers: Set<String> = ["okay", "ok", "please", "now", "and", "so", "alright", "uh", "um", "the", "go", "to", "a", "lets", "let's"]
+    // "let's" arrives as "let" + "s" (the apostrophe splits it).
+    private static let fillers: Set<String> = ["okay", "ok", "please", "now", "and", "so", "alright", "uh", "um", "the", "go", "to", "a", "lets", "let's",
+                                               "let", "s", "us", "then", "on", "move", "turn", "next"]
 
     /// Splits text into lowercase tokens (numbers like "8.28" become "8 colon 28", dashes become "to").
     /// "|" marks a sentence boundary so a command can be judged against its own sentence, not the whole text.
@@ -185,8 +187,17 @@ enum ReferenceParser {
                 i += alias.tokens.count
                 continue
             }
+            // "in"/"to" before it, possibly via "an"/"the"; "any SV" is how "in E S V" comes out.
+            if commands, i > 0, ["in", "to", "into", "any"].contains(t[i - 1])
+                || (i > 1 && ["a", "an", "the"].contains(t[i - 1]) && ["in", "to", "into"].contains(t[i - 2])),
+               endsSentence(t, after: i + 1),
+               let id = soundAlikeTranslation(t[i], ids: aliases.filter { $0.tokens.count == 1 }.map(\.id)) {
+                found.append(Found(kind: .command(.switchTranslation(id)), start: i, end: i + 1))
+                i += 1
+                continue
+            }
             if commands, let (cmd, len) = matchCommand(t, at: i, aliases: aliases, custom: custom),
-               isStandalone(t, start: i, length: len) {
+               isStandalone(t, start: i, length: len, after: found.last.flatMap { if case .reference = $0.kind { $0.end } else { nil } } ?? (from > 0 ? from : nil)) {
                 found.append(Found(kind: .command(cmd), start: i, end: i + len))
                 i += len
                 continue
@@ -330,6 +341,16 @@ enum ReferenceParser {
                 return (name.book, n)
             }
         }
+        // Badly misheard names ("Travers chapter 29 verse 13", "Hammokut 2 verse 4"): the closest-sounding book, but only
+        // when a chapter AND a verse clearly follow, and only when one book is clearly closest.
+        if i + 2 < t.count, let book = Canon.soundAlikeBook(t[i]) {
+            func isNum(_ s: String) -> Bool { Int(s) != nil || ones[s] != nil || tens[s] != nil }
+            var j = i + 1
+            if t[j] == "chapter" { j += 1 }
+            if j < t.count, isNum(t[j]), j + 1 < t.count, ["verse", "verses", "colon"].contains(t[j + 1]) || isNum(t[j + 1]) && t[i + 1] == "chapter" {
+                return (book, 1)
+            }
+        }
         return nil
     }
 
@@ -355,14 +376,54 @@ enum ReferenceParser {
             if starts(phrase, at: i) { return (.action(c.action), phrase.count) }
         }
         for (phrase, action) in builtIn where starts(phrase, at: i) { return (.action(action), phrase.count) }
+        // How recognisers write "next verse": "next to us", "next was", "next us", "next vs", "nexus". A short word ending in
+        // an s sound right after next/previous; only taken when it is the whole sentence (isStandalone), so
+        // "next week…" or "the next verse says…" never fire.
+        if t[i] == "nexus" { return (.action(.nextVerse), 1) }
+        if let action = ["next": VoiceAction.nextVerse, "previous": .previousVerse, "last": .previousVerse][t[i]] {
+            for k in 1...2 where i + k < t.count {
+                let tail = t[(i + 1)...(i + k)]
+                guard !tail.contains(boundary) else { break }
+                let s = tail.joined()
+                if s.count <= 7, s.allSatisfy(\.isLetter), ["s", "z", "se", "ce", "st"].contains(where: { s.hasSuffix($0) }) { return (.action(action), k + 1) }
+            }
+        }
+        if t[i] == "next" { return (.action(.nextVerse), 1) }        // "Next." / "Next, please." on its own
         return nil
     }
 
+    /// Letters whose names sound alike to a recogniser ("N L T" heard as "LLD"): the "ee" rhymes, the "e-" starts, …
+    private static let letterSound: [Character: Int] = {
+        var m: [Character: Int] = [:]
+        for (n, group) in ["bcdegptvz", "flmnsx", "ahjk", "iy", "quw", "o", "r"].enumerated() { for c in group { m[c] = n } }
+        return m
+    }()
+
+    /// A translation acronym the recogniser spelled wrong ("lld" → NLT, "nsb" → NASB): same letter sounds, at most one
+    /// letter dropped; nil unless exactly one loaded translation fits.
+    static func soundAlikeTranslation(_ heard: String, ids: [String]) -> String? {
+        let h = Array(heard)
+        guard (2...5).contains(h.count), h.allSatisfy({ letterSound[$0] != nil }) else { return nil }
+        func same(_ a: [Character], _ b: [Character]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { letterSound[$0] == letterSound[$1] } }
+        // Score = letters heard exactly right; the best unique fit wins ("asb": NASB with N dropped beats AMP).
+        var scored: [(id: String, score: Int)] = []
+        for id in Set(ids) {
+            let w = Array(id.lowercased())
+            guard w.allSatisfy({ letterSound[$0] != nil }) else { continue }
+            let variants = [w] + (w.count == h.count + 1 ? w.indices.map { Array(w[..<$0] + w[($0 + 1)...]) } : [])
+            if let best = variants.filter({ same(h, $0) }).map({ zip(h, $0).filter { $0 == $1 }.count }).max() { scored.append((id, best)) }
+        }
+        guard let top = scored.map(\.score).max(), scored.filter({ $0.score == top }).count == 1 else { return nil }
+        return scored.first { $0.score == top }!.id
+    }
+
     /// A command only counts when it is (nearly) the whole sentence, so "the next verse says…" doesn't trigger it.
-    private static func isStandalone(_ t: [String], start: Int, length: Int) -> Bool {
+    /// Words of a reference found just before it in the same sentence don't count against it ("John 3:16, next verse").
+    private static func isStandalone(_ t: [String], start: Int, length: Int, after refEnd: Int? = nil) -> Bool {
         var lo = start, hi = start + length
         while lo > 0, t[lo - 1] != boundary { lo -= 1 }
         while hi < t.count, t[hi] != boundary { hi += 1 }
+        if let refEnd, refEnd <= start, refEnd > lo, !t[lo..<refEnd].contains(boundary) { lo = refEnd }
         for idx in lo..<hi where idx < start || idx >= start + length {
             if !fillers.contains(t[idx]) { return false }
         }
@@ -372,7 +433,7 @@ enum ReferenceParser {
     /// Spoken names for each translation (including common recogniser mistakes), longest first.
     static func translationAliases(_ translations: [Translation]) -> [(tokens: [String], id: String)] {
         let names: [String: [String]] = [
-            "KJV": ["king james version", "king james", "kjb"],
+            "KJV": ["king james version", "king james", "kjb", "k james", "kay james"],
             "NKJV": ["new king james version", "new king james", "nkjb", "nkjd", "nkjy", "nkj"],
             "NIV": ["new international version", "new international", "an iv", "in iv", "a niv"],
             "NIRV": ["new international readers version", "niv readers", "nerv"],
@@ -384,12 +445,15 @@ enum ReferenceParser {
             // "Telugu" alone is an everyday word in a bilingual sermon, so it only counts as a request:
             // "put this in Telugu", "Telugu version", "Telugu lo".
             "TELUGU": ["in telugu", "to telugu", "into telugu", "telugu version", "telugu bible", "telugu translation",
-                       "telugu lo", "telugu low", "in telegu", "telegu version", "in tellugu", "in the telugu"],
+                       "telugu lo", "telugu low", "in telegu", "telegu version", "in tellugu", "in the telugu",
+                       "this intelligent", "that intelligent", "it intelligent"],
             "TEL ERV": ["easy telugu", "simple telugu", "telugu easy to read", "telugu erv", "telugu e r v"],
         ]
         var out: [(tokens: [String], id: String)] = []
         for tr in translations {
             if !tr.id.contains(" "), tr.id != "TELUGU" { out.append(([tr.id.lowercased()], tr.id)) }
+            // Spelled out by the recogniser: "N L T" → ["n", "l", "t"].
+            if (2...5).contains(tr.id.count), tr.id.allSatisfy(\.isLetter), tr.id != "TELUGU" { out.append((tr.id.lowercased().map(String.init), tr.id)) }
             for n in names[tr.id] ?? [] { out.append((n.split(separator: " ").map(String.init), tr.id)) }
         }
         // "…in English" goes back to the main translation.

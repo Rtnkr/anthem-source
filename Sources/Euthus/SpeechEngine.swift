@@ -150,7 +150,7 @@ struct SpeechSettings: Codable, Equatable {
     var gainDB = 0.0
     var noiseCancellation = false
     var localeID = SpeechSettings.defaultLocale()
-    var engine = EngineMode.apple
+    var engine = EngineMode.parakeet
 
     init() {}
 
@@ -161,7 +161,7 @@ struct SpeechSettings: Codable, Equatable {
         gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
         noiseCancellation = try c.decodeIfPresent(Bool.self, forKey: .noiseCancellation) ?? false
         localeID = try c.decodeIfPresent(String.self, forKey: .localeID) ?? SpeechSettings.defaultLocale()
-        engine = try c.decodeIfPresent(EngineMode.self, forKey: .engine) ?? .both
+        engine = try c.decodeIfPresent(EngineMode.self, forKey: .engine) ?? .parakeet
     }
     private enum Keys: String, CodingKey { case deviceUID, gainDB, noiseCancellation, localeID, engine }
 
@@ -337,6 +337,9 @@ final class SpeechEngine: ObservableObject {
     func prepareModel() async {
         do { _ = try await makeTranscriber(); if status == "Downloading speech model…" { status = "Idle" } }
         catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model not downloaded — check the internet connection" } }
+        // Parakeet (~450 MB the first time) too, so the first Listen of a service starts at once.
+        guard settings.engine != .apple else { return }
+        do { try await pk.load() } catch { log("parakeet preload failed: \(error)") }
     }
 
     private func makeTranscriber() async throws -> SpeechTranscriber {
@@ -366,12 +369,19 @@ final class SpeechEngine: ObservableObject {
             } else { words.append(e.name) }
         }
         words += ["Psalm", "chapter", "verse", "verses"]
+        // Voice commands: without these the recogniser hears "next verse" as everyday English ("next to us", "next was").
+        words += ["next verse", "previous verse", "last verse", "next chapter", "previous chapter", "clear screen", "black screen",
+                  "next slide", "previous slide", "put this in", "read it in", "switch to", "show it in"]
         let full: [String: String] = [
             "KJV": "King James Version", "NKJV": "New King James Version", "NIV": "New International Version",
             "NIRV": "New International Reader's Version", "ESV": "English Standard Version", "NASB": "New American Standard Bible",
             "NLT": "New Living Translation", "AMP": "Amplified Bible", "MSG": "The Message", "TELUGU": "Telugu", "TEL ERV": "Telugu",
         ]
-        for id in translationIDs { words.append(id); if let f = full[id] { words.append(f) } }
+        for id in translationIDs {
+            words.append(id); if let f = full[id] { words.append(f) }
+            // Acronyms are spoken letter by letter: "N L T".
+            if id.count <= 5, id.allSatisfy(\.isLetter) { words.append(id.map(String.init).joined(separator: " ")) }
+        }
         return Array(Set(words)).sorted()
     }
 
