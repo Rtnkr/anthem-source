@@ -385,7 +385,7 @@ enum ReferenceParser {
                 let tail = t[(i + 1)...(i + k)]
                 guard !tail.contains(boundary) else { break }
                 let s = tail.joined()
-                if s.count <= 7, s.allSatisfy(\.isLetter), ["s", "z", "se", "ce"].contains(where: { s.hasSuffix($0) }) { return (.action(action), k + 1) }
+                if s.count <= 7, s.allSatisfy(\.isLetter), ["s", "z", "se", "ce", "st"].contains(where: { s.hasSuffix($0) }) { return (.action(action), k + 1) }
             }
         }
         if t[i] == "next" { return (.action(.nextVerse), 1) }        // "Next." / "Next, please." on its own
@@ -433,7 +433,7 @@ enum ReferenceParser {
     /// Spoken names for each translation (including common recogniser mistakes), longest first.
     static func translationAliases(_ translations: [Translation]) -> [(tokens: [String], id: String)] {
         let names: [String: [String]] = [
-            "KJV": ["king james version", "king james", "kjb"],
+            "KJV": ["king james version", "king james", "kjb", "k james", "kay james"],
             "NKJV": ["new king james version", "new king james", "nkjb", "nkjd", "nkjy", "nkj"],
             "NIV": ["new international version", "new international", "an iv", "in iv", "a niv"],
             "NIRV": ["new international readers version", "niv readers", "nerv"],

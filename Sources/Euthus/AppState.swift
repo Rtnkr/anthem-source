@@ -136,10 +136,11 @@ final class AppState: ObservableObject {
         // (the phone link and Companion buttons depend on it).
         // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
         if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
-        // Once, on upgrade: Apple alone proved faster and more accurate on references than the old "Both" default.
-        if !UserDefaults.standard.bool(forKey: "engineMovedToApple") {
-            settings.speech.engine = .apple
-            UserDefaults.standard.set(true, forKey: "engineMovedToApple")
+        // Once, on upgrade to 0.8: Parakeet beat Apple on every voice in the many-voice test (88/90 vs 87/90 on six accents,
+        // 13/15 vs 6/15 on a distorted voice) and shows verses about a second sooner. Apple stays as the fallback.
+        if !UserDefaults.standard.bool(forKey: "engineMovedToParakeet") {
+            settings.speech.engine = .parakeet
+            UserDefaults.standard.set(true, forKey: "engineMovedToParakeet")
         }
         if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) {
             outputs = Self.defaultOutputs.merging(o) { $1 }      // outputs added in a later version start switched off

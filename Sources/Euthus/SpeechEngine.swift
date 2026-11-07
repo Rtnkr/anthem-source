@@ -150,7 +150,7 @@ struct SpeechSettings: Codable, Equatable {
     var gainDB = 0.0
     var noiseCancellation = false
     var localeID = SpeechSettings.defaultLocale()
-    var engine = EngineMode.apple
+    var engine = EngineMode.parakeet
 
     init() {}
 
@@ -161,7 +161,7 @@ struct SpeechSettings: Codable, Equatable {
         gainDB = try c.decodeIfPresent(Double.self, forKey: .gainDB) ?? 0
         noiseCancellation = try c.decodeIfPresent(Bool.self, forKey: .noiseCancellation) ?? false
         localeID = try c.decodeIfPresent(String.self, forKey: .localeID) ?? SpeechSettings.defaultLocale()
-        engine = try c.decodeIfPresent(EngineMode.self, forKey: .engine) ?? .both
+        engine = try c.decodeIfPresent(EngineMode.self, forKey: .engine) ?? .parakeet
     }
     private enum Keys: String, CodingKey { case deviceUID, gainDB, noiseCancellation, localeID, engine }
 
@@ -337,6 +337,9 @@ final class SpeechEngine: ObservableObject {
     func prepareModel() async {
         do { _ = try await makeTranscriber(); if status == "Downloading speech model…" { status = "Idle" } }
         catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model not downloaded — check the internet connection" } }
+        // Parakeet (~450 MB the first time) too, so the first Listen of a service starts at once.
+        guard settings.engine != .apple else { return }
+        do { try await pk.load() } catch { log("parakeet preload failed: \(error)") }
     }
 
     private func makeTranscriber() async throws -> SpeechTranscriber {

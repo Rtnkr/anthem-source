@@ -52,6 +52,7 @@ final class ParakeetEngine: ObservableObject {
 
     /// Loads the model, downloading it (about 450 MB) the first time.
     func load() async throws {
+        while loading { try await Task.sleep(for: .milliseconds(200)) }    // the launch-time preload is still running
         if asr != nil { ready = true; return }
         loading = true
         status = "Loading Parakeet — the first time this downloads about 450 MB…"

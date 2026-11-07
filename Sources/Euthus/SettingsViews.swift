@@ -130,8 +130,8 @@ struct AudioSettings: View {
 
     private var engineDetail: String {
         switch state.settings.speech.engine {
-        case .apple: return "Recommended. Apple's built-in recognizer: instant, runs on this Mac, and knows the book and translation names."
-        case .parakeet: return "Experimental. NVIDIA Parakeet on this Mac: a few seconds behind, and it does not know the book names. First use downloads ~450 MB. \(state.speech.pk.status)"
+        case .apple: return "Apple's built-in recognizer. Works without the Parakeet download; slower to settle and weaker on strong accents."
+        case .parakeet: return "Recommended. NVIDIA Parakeet, running on this Mac: the most accurate across accents and the fastest to show a verse. First use downloads ~450 MB. \(state.speech.pk.status)"
         case .both: return "Experimental. Apple shows verses instantly; Parakeet re-checks and may override it — in a noisy room that can show the wrong verse. \(state.speech.pk.status)"
         }
     }
