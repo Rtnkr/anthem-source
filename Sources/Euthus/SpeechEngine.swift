@@ -366,12 +366,19 @@ final class SpeechEngine: ObservableObject {
             } else { words.append(e.name) }
         }
         words += ["Psalm", "chapter", "verse", "verses"]
+        // Voice commands: without these the recogniser hears "next verse" as everyday English ("next to us", "next was").
+        words += ["next verse", "previous verse", "last verse", "next chapter", "previous chapter", "clear screen", "black screen",
+                  "next slide", "previous slide", "put this in", "read it in", "switch to", "show it in"]
         let full: [String: String] = [
             "KJV": "King James Version", "NKJV": "New King James Version", "NIV": "New International Version",
             "NIRV": "New International Reader's Version", "ESV": "English Standard Version", "NASB": "New American Standard Bible",
             "NLT": "New Living Translation", "AMP": "Amplified Bible", "MSG": "The Message", "TELUGU": "Telugu", "TEL ERV": "Telugu",
         ]
-        for id in translationIDs { words.append(id); if let f = full[id] { words.append(f) } }
+        for id in translationIDs {
+            words.append(id); if let f = full[id] { words.append(f) }
+            // Acronyms are spoken letter by letter: "N L T".
+            if id.count <= 5, id.allSatisfy(\.isLetter) { words.append(id.map(String.init).joined(separator: " ")) }
+        }
         return Array(Set(words)).sorted()
     }
 

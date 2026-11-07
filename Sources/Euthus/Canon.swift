@@ -120,6 +120,37 @@ extension Canon {
     }
 }
 
+extension Canon {
+    /// A rough sound key: vowels alike, similar consonants alike (b/p, v/f, d/t, g/k/c/q, s/z/x, m/n), h/w/y dropped, doubles merged.
+    static func soundKey(_ s: String) -> String {
+        let map: [Character: Character] = ["b": "p", "v": "f", "d": "t", "g": "k", "c": "k", "q": "k", "z": "s", "x": "s", "m": "n",
+                                           "e": "a", "i": "a", "o": "a", "u": "a"]
+        var out = ""
+        for ch in s.lowercased() where ch.isLetter && !"hwy".contains(ch) {
+            let c = map[ch] ?? ch
+            if out.last != c { out.append(c) }
+        }
+        return out
+    }
+
+    private static let soundKeys: [(key: String, book: Int)] = data.enumerated().compactMap { i, e in
+        e.name.count >= 5 && !e.name.contains(" ") ? (soundKey(e.name), i + 1) : nil
+    }
+    private static let notBooks: Set<String> = ["whole", "entire", "previous", "following", "second", "third", "first", "verse", "verses",
+                                                "chapter", "chapters", "same", "other", "another", "these", "those", "there", "where"]
+
+    /// The one book whose name sounds closest to a misheard word, if it is close (about a quarter of the sounds differ at most) and
+    /// clearly closer than any other.
+    static func soundAlikeBook(_ word: String) -> Int? {
+        guard word.count >= 5, word.allSatisfy(\.isLetter), !notBooks.contains(word) else { return nil }
+        let k = soundKey(word)
+        let ranked = soundKeys.map { (book: $0.book, d: Double(EditDistance.between(k, $0.key)) / Double(max(k.count, $0.key.count))) }
+            .sorted { $0.d < $1.d }
+        guard let best = ranked.first, best.d <= 0.26, ranked.count < 2 || ranked[1].d - best.d >= 0.1 else { return nil }
+        return best.book
+    }
+}
+
 enum EditDistance {
     static func between(_ a: String, _ b: String) -> Int {
         let a = Array(a), b = Array(b)

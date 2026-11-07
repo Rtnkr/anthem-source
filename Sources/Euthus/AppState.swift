@@ -222,8 +222,9 @@ final class AppState: ObservableObject {
         guard !indexBuilding, let base = ordered.first(where: SemanticIndex.isAvailable) ?? ordered.first else { return }
         indexBuilding = true
         indexProgress = 0
-        // Background priority keeps a first-time build on the efficiency cores, away from speech and typing.
-        Task.detached(priority: .background) {
+        // Loading a ready index is quick; only a first-time embedding build drops to background priority (efficiency
+        // cores), away from speech and typing. Background for everything starved the load for minutes.
+        Task.detached(priority: SemanticIndex.isAvailable(for: base) ? .userInitiated : .background) {
             let built = SemanticIndex.build(from: base) { p in Task { @MainActor in self.indexProgress = p } }
             await MainActor.run { self.index = built; self.indexBuilding = false }
         }
@@ -233,7 +234,7 @@ final class AppState: ObservableObject {
     func buildQuotes() {
         let all = translations
         quotes = nil
-        Task.detached(priority: .background) {
+        Task.detached(priority: .utility) {
             let built = QuoteMatcher.build(from: all)
             await MainActor.run { self.quotes = built }
         }
@@ -308,7 +309,7 @@ final class AppState: ObservableObject {
         // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
         for f in found {
             if case .command(let c) = f.kind, case .switchTranslation = c {
-                if claim("cmd:\(c)", time: speech.audioClock - 0.3, source: .apple, within: 3) { run(c) }
+                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: 0.5) { run(c) }
                 consumed = max(consumed, f.end)
             }
         }
@@ -329,7 +330,9 @@ final class AppState: ObservableObject {
                 consumed = (f.end >= tokens.count - 1 && !final) ? f.start : f.end
             case .command(let c):
                 if case .switchTranslation = c { continue }
-                if claim("cmd:\(c)", time: speech.audioClock - 0.3, source: .apple, within: 3) { run(c) }
+                // A command waits for its sentence to end: "Next…" may still become "Next week we will meet…".
+                if !final, !tokens[f.end...].contains(ReferenceParser.boundary) { consumed = min(consumed, f.start); continue }
+                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: 0.5) { run(c) }
                 consumed = max(consumed, f.end)
             }
         }
@@ -387,6 +390,10 @@ final class AppState: ObservableObject {
     /// Everything either recogniser has acted on, timed on the shared audio clock, so one utterance acts once.
     private var ledger: [LedgerEntry] = []
     private var pkLastAction = 0.0           // audio-clock time of the last thing Parakeet acted on
+
+    /// When a command was said: words after it in the text, at roughly 0.35 s each, before the audio clock. Gives each
+    /// of "Next verse. Next verse." its own moment, so a repeat is not mistaken for the same command heard twice.
+    private func commandTime(_ f: Found, _ tokens: [String]) -> Double { speech.audioClock - 0.3 - Double(tokens.count - f.end) * 0.35 }
 
     private func claim(_ key: String, time: Double, source: Source, ref: VerseRef? = nil, within: Double = 4) -> Bool {
         let now = speech.audioClock
@@ -495,9 +502,8 @@ final class AppState: ObservableObject {
                     owner.addDetection(Detection(kind: hit.kind == .quote ? .quote : .paraphrase, ref: hit.ref, title: hit.ref.label,
                                                  subtitle: hit.kind == .quote ? "Quote" : "Paraphrase", score: hit.score))
                 }
-                if owner.settings.autoQuotes, owner.settings.verseMode == .auto, owner.settledOnScreen, let top = good.first, top.kind == .quote, top.score >= 0.8 {
-                    owner.goTo(top.ref); owner.show(top.ref)
-                }
+                // Never shown automatically: a sermon sentence can resemble a verse without quoting it ("I don't want…"
+                // put Romans 7:19 up). Word-for-word quotes go through QuoteMatcher, which needs a long exact match.
             }
         }
     }
