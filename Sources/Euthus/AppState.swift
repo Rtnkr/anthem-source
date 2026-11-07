@@ -25,6 +25,7 @@ final class AppState: ObservableObject {
     @Published var selectedID = "NKJV" { didSet { if selectedID != oldValue { linkedTranslationMissing = nil } } }
     @Published var folder = URL(fileURLWithPath: UserDefaults.standard.string(forKey: "folder") ?? AppState.defaultFolder)
     @Published var loading = false
+    @Published var unreadableBibles: [String] = []     // files in the Bible folder that are not a Bible Euthus can read
 
     // Settings + outputs
     @Published var settings = AppSettings() { didSet { settingsChanged(old: oldValue) } }
@@ -40,7 +41,11 @@ final class AppState: ObservableObject {
     @Published var backgroundOverride: URL? {   // a Media file replacing the theme background on audience outputs
         didSet { if let old = oldValue, old != backgroundOverride, VideoBackgrounds.isVideo(old) { VideoBackgrounds.shared.release(old.path) } }
     }
-    @Published var timerStart: Date?            // the sermon timer on the confidence screen
+    // The sermon timer on the confidence screen; kept across a relaunch so a crash or restart mid-sermon doesn't reset it.
+    // A start older than 6 hours is a timer left running last week, not this sermon.
+    @Published var timerStart: Date? = (UserDefaults.standard.object(forKey: "timerStart") as? Date).flatMap { Date().timeIntervalSince($0) < 6 * 3600 ? $0 : nil } {
+        didSet { if DebugSnapshot.path == nil { UserDefaults.standard.set(timerStart, forKey: "timerStart") } }
+    }
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
     @Published var detections: [Detection] = []
@@ -168,6 +173,7 @@ final class AppState: ObservableObject {
             }
         }
         installKeyMonitor()
+        if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
         reload()
         applyOutputs()
     }
@@ -195,9 +201,10 @@ final class AppState: ObservableObject {
         loading = true
         let folder = self.folder
         Task.detached {
-            let loaded = BibleLoader.loadAll(in: folder)
+            let (loaded, failed) = BibleLoader.loadAll(in: folder)
             await MainActor.run {
                 self.translations = loaded
+                self.unreadableBibles = failed
                 self.speech.vocabulary = SpeechEngine.vocabulary(translationIDs: loaded.map(\.id))
                 if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first { self.selectedID = first.id }
                 self.loading = false
@@ -209,10 +216,14 @@ final class AppState: ObservableObject {
     }
 
     func buildIndex() {
-        guard !indexBuilding, let base = translations.first(where: { $0.id == "ESV" }) ?? translations.first else { return }
+        // Any translation's index serves all of them (hits are references): prefer ESV, but one that is
+        // already built or shipped beats building a new one.
+        let ordered = translations.filter { $0.id == "ESV" } + translations.filter { $0.id != "ESV" }
+        guard !indexBuilding, let base = ordered.first(where: SemanticIndex.isAvailable) ?? ordered.first else { return }
         indexBuilding = true
         indexProgress = 0
-        Task.detached(priority: .utility) {
+        // Background priority keeps a first-time build on the efficiency cores, away from speech and typing.
+        Task.detached(priority: .background) {
             let built = SemanticIndex.build(from: base) { p in Task { @MainActor in self.indexProgress = p } }
             await MainActor.run { self.index = built; self.indexBuilding = false }
         }
@@ -222,7 +233,7 @@ final class AppState: ObservableObject {
     func buildQuotes() {
         let all = translations
         quotes = nil
-        Task.detached(priority: .utility) {
+        Task.detached(priority: .background) {
             let built = QuoteMatcher.build(from: all)
             await MainActor.run { self.quotes = built }
         }

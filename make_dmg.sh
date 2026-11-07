@@ -22,8 +22,10 @@ Euthus includes the King James Version. To add more translations, put Bible file
 any folder in Settings → Scripture. Only use translations you are licensed to use.
 
 FIRST USE
-Allow the microphone on the Mac that listens to the sermon. The first time it listens it
-downloads a speech model (~450 MB), so do that once before the service.
+Open Euthus once with an internet connection before the service: it fetches Apple's
+speech model in the background. Then allow the microphone on the Mac that listens to
+the sermon, and in Settings → Audio pick the microphone and run "Test microphone" —
+a quiet input is the most common reason verses are slow to appear (raise Gain).
 To link two Macs, open Euthus on both on the same network and allow "find devices
 on your local network".
 TXT

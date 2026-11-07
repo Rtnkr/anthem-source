@@ -7,10 +7,19 @@ enum Canon {
     /// Nil when no book starts that way; the first book in canon order wins ("jo" is Joshua until "joh").
     static func completeBook(in text: String) -> (book: Int, rest: String)? {
         let q = text.lowercased().trimmingCharacters(in: .whitespaces)
-        guard let m = q.firstMatch(of: #/^([1-3]?\s*[a-z]+)\s*(.*)$/#) else { return nil }
-        let prefix = String(m.1).replacing(#/\s+/#, with: " "), rest = String(m.2)
-        guard prefix.count >= 2 else { return nil }
-        for (i, b) in data.enumerated() where ([b.name] + b.aliases).contains(where: { $0.lowercased().hasPrefix(prefix) }) { return (i + 1, rest) }
+            .replacing(#/^([1-3])([a-z])/#) { "\($0.1) \($0.2)" }                 // "1sa" → "1 sa"
+            .replacing(#/([a-z])(\d)/#) { "\($0.1) \($0.2)" }                    // "joh3" → "joh 3"
+        var words = q.split(separator: " ").map(String.init)
+        // Longest run of leading words that starts a book name: "song of sol 2" → Song of Solomon, "john 3 16" → John.
+        var rest: [String] = []
+        while !words.isEmpty {
+            let prefix = words.joined(separator: " ")
+            if prefix.filter(\.isLetter).count >= 2, prefix.last?.isLetter == true,
+               let i = data.firstIndex(where: { b in ([b.name] + b.aliases).contains { $0.lowercased().hasPrefix(prefix) } }) {
+                return (i + 1, rest.joined(separator: " "))
+            }
+            rest.insert(words.removeLast(), at: 0)
+        }
         return nil
     }
 

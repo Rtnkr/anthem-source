@@ -28,7 +28,7 @@ struct ThemeDesignerView: View {
     var body: some View {
         VStack(spacing: 0) {
             HStack {
-                Text("Theme Designer").font(.system(size: 18, weight: .semibold))
+                Text("Theme Designer").font(.title3.weight(.semibold))
                 Spacer()
                 Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
                     .buttonStyle(.borderedProminent).keyboardShortcut("s")
@@ -85,7 +85,7 @@ struct ThemeDesignerView: View {
                 Button { exportTheme() } label: { Label("Export", systemImage: "square.and.arrow.up").lineLimit(1).fixedSize() }.buttonStyle(PillButtonStyle())
             }
             let themes = state.themes.all.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
-            Text("ALL THEMES (\(state.themes.all.count))").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.dim)
+            Text("ALL THEMES (\(state.themes.all.count))").font(.callout.weight(.semibold)).foregroundStyle(UI.dim)
             HStack { Image(systemName: "magnifyingglass").foregroundStyle(UI.dim); TextField("Search themes", text: $search).textFieldStyle(.plain) }
                 .padding(10).background(UI.panel, in: RoundedRectangle(cornerRadius: 9)).overlay(RoundedRectangle(cornerRadius: 9).stroke(UI.stroke))
             ScrollView {
@@ -95,7 +95,7 @@ struct ThemeDesignerView: View {
                             ScaledCanvas(content: .verse(VerseRef(book: 1, chapter: 1, start: 1)), translation: state.translation, theme: t, animated: false)
                                 .background(checker)
                             HStack {
-                                Text(t.name).font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                                Text(t.name).font(.body.weight(.semibold)).lineLimit(1)
                                 ForEach(Array(AppState.outputIDs.enumerated()), id: \.offset) { n, id in
                                     if state.outputConfig(id).themeID == t.id, id == "main" || state.outputConfig(id).enabled { badge("Output \(n + 1)") }
                                 }
@@ -121,7 +121,7 @@ struct ThemeDesignerView: View {
     }
 
     private func badge(_ s: String) -> some View {
-        Text(s).font(.system(size: 10, weight: .semibold)).padding(.horizontal, 7).padding(.vertical, 3).background(UI.accent.opacity(0.25), in: Capsule())
+        Text(s).font(.caption.weight(.semibold)).padding(.horizontal, 7).padding(.vertical, 3).background(UI.accent.opacity(0.25), in: Capsule())
     }
 
     private var checker: some View {
@@ -220,7 +220,7 @@ struct ThemeDesignerView: View {
     private var inspector: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 22) {
-                HStack { TextField("Theme name", text: bind(\.name)).textFieldStyle(.plain).font(.system(size: 17, weight: .semibold)); Image(systemName: "pencil").foregroundStyle(UI.dim) }
+                HStack { TextField("Theme name", text: bind(\.name)).textFieldStyle(.plain).font(.title3.weight(.semibold)); Image(systemName: "pencil").foregroundStyle(UI.dim) }
                 section("Layout") {
                     label("Alignment")
                     HStack(spacing: 14) {
@@ -303,16 +303,16 @@ struct ThemeDesignerView: View {
 
     private func section<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(title).font(.system(size: 15, weight: .semibold))
+            Text(title).font(.headline)
             content()
         }
     }
 
-    private func label(_ s: String) -> some View { Text(s).font(.system(size: 12)).foregroundStyle(UI.dim) }
+    private func label(_ s: String) -> some View { Text(s).font(.callout).foregroundStyle(UI.dim) }
 
     private func num(_ prefix: String, _ b: Binding<Double>) -> some View {
         HStack(spacing: 6) {
-            Text(prefix).font(.system(size: 12)).foregroundStyle(UI.dim)
+            Text(prefix).font(.callout).foregroundStyle(UI.dim)
             TextField("", value: b, format: .number.precision(.fractionLength(0))).textFieldStyle(.plain)
         }
         .padding(.horizontal, 10).frame(height: 34).background(UI.panel, in: RoundedRectangle(cornerRadius: 8)).overlay(RoundedRectangle(cornerRadius: 8).stroke(UI.stroke))

@@ -55,15 +55,24 @@ struct ScriptureSettings: View {
                     .labelsHidden().frame(width: 140)
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("Bible translations").font(.system(size: 14, weight: .semibold))
-                Text("Loaded from \(state.folder.path)").font(.system(size: 12)).foregroundStyle(UI.dim)
+                Text("Bible translations").font(.headline)
+                Text("Loaded from \(state.folder.path)").font(.callout).foregroundStyle(UI.dim)
                 ForEach(state.translations) { t in
                     HStack {
-                        Text(t.id).font(.system(size: 14, weight: .semibold)).frame(width: 70, alignment: .leading)
-                        Text(t.name).font(.system(size: 13)).foregroundStyle(UI.dim).lineLimit(1)
+                        Text(t.id).font(.headline).frame(width: 70, alignment: .leading)
+                        Text(t.name).font(.body).foregroundStyle(UI.dim).lineLimit(1)
                         Spacer()
-                        Text("\(t.flat.count) verses").font(.system(size: 11)).foregroundStyle(UI.dim)
+                        Text("\(t.flat.count) verses").font(.subheadline).foregroundStyle(UI.dim)
                         Image(systemName: "checkmark.circle").foregroundStyle(.green)
+                    }
+                    .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
+                }
+                ForEach(state.unreadableBibles, id: \.self) { name in
+                    HStack {
+                        Text(name).font(.headline).lineLimit(1)
+                        Text("Not a Bible file Euthus can read (Zefania/OpenSong XML or MyBible SQLite)").font(.callout).foregroundStyle(UI.dim).lineLimit(2)
+                        Spacer()
+                        Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     }
                     .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }
@@ -101,7 +110,7 @@ struct AudioSettings: View {
             SettingRow(title: "Input volume", detail: "Adjust microphone sensitivity") {
                 HStack {
                     Slider(value: $state.settings.speech.gainDB, in: -20...20, step: 1).frame(width: 220)
-                    Text("\(Int(state.settings.speech.gainDB)) dB").font(.system(size: 14, weight: .medium)).frame(width: 56, alignment: .trailing)
+                    Text("\(Int(state.settings.speech.gainDB)) dB").font(.body.weight(.medium)).frame(width: 56, alignment: .trailing)
                 }
             }
             SettingRow(title: "Input level", detail: state.speech.problem ?? "Speak normally — a healthy level reaches the middle of the meter.") {
@@ -132,18 +141,18 @@ struct AudioSettings: View {
 
     private var commands: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("COMMANDS").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.dim)
+            Text("COMMANDS").font(.callout.weight(.semibold)).foregroundStyle(UI.dim)
             group("Switch translation", ["give me NIV", "switch to ESV", "use King James"])
             group("Navigate", ["next verse", "previous verse", "next chapter", "previous chapter", "next slide", "previous slide"])
             group("Screen", ["clear screen", "black screen"])
             Text("Commands only trigger when they are the whole phrase, so “the next verse says…” won't fire.")
-                .font(.system(size: 12)).foregroundStyle(UI.dim)
-            Text("CUSTOM COMMANDS").font(.system(size: 12, weight: .semibold)).foregroundStyle(UI.dim).padding(.top, 8)
+                .font(.callout).foregroundStyle(UI.dim)
+            Text("CUSTOM COMMANDS").font(.callout.weight(.semibold)).foregroundStyle(UI.dim).padding(.top, 8)
             ForEach(state.settings.custom) { c in
                 HStack {
-                    Text("“\(c.phrase)”").font(.system(size: 13, design: .monospaced))
+                    Text("“\(c.phrase)”").font(.body.monospaced())
                     Image(systemName: "arrow.right").foregroundStyle(UI.dim)
-                    Text(c.action.rawValue).font(.system(size: 13))
+                    Text(c.action.rawValue).font(.body)
                     Spacer()
                     Button { state.settings.custom.removeAll { $0.id == c.id } } label: { Image(systemName: "trash") }.buttonStyle(.plain)
                 }
@@ -161,9 +170,9 @@ struct AudioSettings: View {
 
     private func group(_ title: String, _ phrases: [String]) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(title).font(.headline)
             HStack { ForEach(phrases, id: \.self) { p in
-                Text(p).font(.system(size: 12, design: .monospaced)).padding(.horizontal, 12).padding(.vertical, 8)
+                Text(p).font(.callout.monospaced()).padding(.horizontal, 12).padding(.vertical, 8)
                     .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
             } }
         }
@@ -188,7 +197,7 @@ struct LanguageSettings: View {
                 .labelsHidden().frame(width: 300)
             }
             Text("Book names are recognised in English, so keep an English variant (for example English – India) when the sermon quotes Scripture by reference.")
-                .font(.system(size: 12)).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
+                .font(.callout).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task {
             let supported = await SpeechTranscriber.supportedLocales
@@ -206,24 +215,24 @@ struct LinkSettings: View {
                 Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch)
             }
             VStack(alignment: .leading, spacing: 10) {
-                Text("This Mac: \(state.link.name)").font(.system(size: 14, weight: .semibold))
+                Text("This Mac: \(state.link.name)").font(.headline)
                 if !state.settings.link {
-                    Text("Linking is off.").font(.system(size: 13)).foregroundStyle(UI.dim)
+                    Text("Linking is off.").font(.body).foregroundStyle(UI.dim)
                 } else if state.link.peers.isEmpty {
                     Text("Looking for other Euthus Macs… Open Euthus on the other Mac and make sure both are on the same Wi-Fi or network. If macOS asks to find devices on your local network, choose Allow.")
-                        .font(.system(size: 13)).foregroundStyle(UI.dim)
+                        .font(.body).foregroundStyle(UI.dim)
                 }
                 ForEach(state.link.peers) { p in
                     HStack {
                         Image(systemName: "laptopcomputer").foregroundStyle(.green)
-                        Text(p.name).font(.system(size: 14, weight: .semibold))
+                        Text(p.name).font(.headline)
                         Spacer()
-                        Text(p.listening ? "Listening to the sermon" : "Connected").font(.system(size: 12)).foregroundStyle(UI.dim)
+                        Text(p.listening ? "Listening to the sermon" : "Connected").font(.callout).foregroundStyle(UI.dim)
                     }
                     .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }
                 Text("Tip: let one Mac listen (it needs the microphone). The other just follows — it can still take over with the arrow keys or a click at any time.")
-                    .font(.system(size: 12)).foregroundStyle(UI.dim).padding(.top, 6)
+                    .font(.callout).foregroundStyle(UI.dim).padding(.top, 6)
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -240,26 +249,26 @@ struct RemoteSettings: View {
             }
             SettingRow(title: "Ports", detail: state.remote.summary) {
                 HStack {
-                    Text("OSC").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    Text("OSC").font(.callout).foregroundStyle(UI.dim)
                     TextField("", value: $state.settings.oscPort, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 70)
-                    Text("Web").font(.system(size: 12)).foregroundStyle(UI.dim)
+                    Text("Web").font(.callout).foregroundStyle(UI.dim)
                     TextField("", value: $state.settings.httpPort, format: .number.grouping(.never)).textFieldStyle(.roundedBorder).frame(width: 70)
                 }
             }
             VStack(alignment: .leading, spacing: 12) {
-                Text("Phone remote").font(.system(size: 14, weight: .semibold))
+                Text("Phone remote").font(.headline)
                 Text("On a phone or tablet on the same Wi-Fi, open this link for Next, Previous, Show, Clear, LIVE, Black and a box to type a reference. The key in it is what lets the phone in:")
-                    .font(.system(size: 13)).foregroundStyle(UI.dim)
+                    .font(.body).foregroundStyle(UI.dim)
                 Text("http://\(RemoteControl.hostName):\(String(state.settings.httpPort))/?key=\(state.settings.remoteKey)")
-                    .font(.system(size: 12, design: .monospaced)).textSelection(.enabled)
+                    .font(.callout.monospaced()).textSelection(.enabled)
                 Button("Make a new key (old phone links stop working)") { state.settings.remoteKey = AppSettings.newKey() }
-                    .buttonStyle(.link).font(.system(size: 12))
-                Text("Stream Deck / Companion (OSC)").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
+                    .buttonStyle(.link).font(.callout)
+                Text("Stream Deck / Companion (OSC)").font(.headline).padding(.top, 6)
                 Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/euthus/next · /euthus/prev · /euthus/show · /euthus/hide · /euthus/black · /euthus/live\n/euthus/goto \"John 3:16\" · /euthus/theme \"Azure\" · /euthus/mode \"auto\" · /euthus/translation \"NIV\"\n/euthus/nextslide · /euthus/prevslide · /euthus/alert \"text\" · /euthus/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
-                Text("Web API").font(.system(size: 14, weight: .semibold)).padding(.top, 6)
+                    .font(.callout.monospaced()).foregroundStyle(UI.dim).textSelection(.enabled)
+                Text("Web API").font(.headline).padding(.top, 6)
                 Text("Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
-                    .font(.system(size: 12, design: .monospaced)).foregroundStyle(UI.dim).textSelection(.enabled)
+                    .font(.callout.monospaced()).foregroundStyle(UI.dim).textSelection(.enabled)
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -325,11 +334,11 @@ struct OutputSettingsSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(AppState.outputTitle(id)).font(.system(size: 18, weight: .semibold))
-                    Text("Configure \(AppState.outputTitle(id))").font(.system(size: 13)).foregroundStyle(UI.dim)
+                    Text(AppState.outputTitle(id)).font(.title3.weight(.semibold))
+                    Text("Configure \(AppState.outputTitle(id))").font(.body).foregroundStyle(UI.dim)
                 }
                 Spacer()
-                Text("Enable this output").font(.system(size: 13, weight: .medium))
+                Text("Enable this output").font(.body.weight(.medium))
                 Toggle("", isOn: binding(id, \.enabled)).labelsHidden().toggleStyle(.switch)
             }
             HStack(alignment: .top, spacing: 16) {
@@ -361,11 +370,11 @@ struct OutputSettingsSheet: View {
             Toggle("Media backgrounds can replace this output's background", isOn: Binding(
                 get: { state.outputConfig(id).mediaBackgrounds ?? true },
                 set: { v in var c = state.outputConfig(id); c.mediaBackgrounds = v; state.outputs[id] = c }))
-                .toggleStyle(.switch).font(.system(size: 13))
+                .toggleStyle(.switch).font(.body)
             }
             if state.outputConfig(id).target == "ndi" {
                 HStack {
-                    Text("NDI source name").font(.system(size: 13, weight: .medium))
+                    Text("NDI source name").font(.body.weight(.medium))
                     TextField("", text: binding(id, \.ndiName)).textFieldStyle(.roundedBorder).frame(width: 260)
                 }
             }
@@ -376,19 +385,19 @@ struct OutputSettingsSheet: View {
 
     private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.system(size: 14, weight: .semibold))
+            Text(title).font(.headline)
             content().frame(maxWidth: .infinity)
         }
     }
 
     private var ndiBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("NDI").font(.system(size: 16, weight: .semibold))
-            Text("Status: \(state.ndi.status)").font(.system(size: 13))
+            Text("NDI").font(.title3.weight(.semibold))
+            Text("Status: \(state.ndi.status)").font(.body)
             Text("Choose “NDI Output” as the monitor to send an output to OBS, vMix, ProPresenter and other NDI receivers. Themes with a transparent background send alpha, so a lower-third can be keyed over video. Euthus uses the NDI runtime installed on your Mac (free NDI Tools from ndi.video) and does not bundle it.")
-                .font(.system(size: 12)).foregroundStyle(UI.dim)
+                .font(.callout).foregroundStyle(UI.dim)
             HStack {
-                Text("Runtime path (optional)").font(.system(size: 12))
+                Text("Runtime path (optional)").font(.callout)
                 TextField("/usr/local/lib/libndi.dylib", text: $ndiPath).textFieldStyle(.roundedBorder).onSubmit { state.setNDIPath(ndiPath) }
                 Button("Apply") { state.setNDIPath(ndiPath) }.buttonStyle(PillButtonStyle())
             }
@@ -408,11 +417,11 @@ struct AlertsSheet: View {
     var body: some View {
         ModalFrame(title: "Alerts", close: close) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Show a message across the top of every output — nursery calls, announcements, parking.").font(.system(size: 13)).foregroundStyle(UI.dim)
+                Text("Show a message across the top of every output — nursery calls, announcements, parking.").font(.body).foregroundStyle(UI.dim)
                 TextEditor(text: $text).frame(height: 80).scrollContentBackground(.hidden).padding(6)
                     .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
                 HStack {
-                    Text("Hide after").font(.system(size: 13))
+                    Text("Hide after").font(.body)
                     Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "stays until hidden" : "\(Int(seconds)) seconds") }
                     Spacer()
                     Button("Hide alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
@@ -420,7 +429,7 @@ struct AlertsSheet: View {
                 }
                 Divider().overlay(UI.stroke)
                 HStack {
-                    Text("Saved messages").font(.system(size: 14, weight: .semibold))
+                    Text("Saved messages").font(.headline)
                     Spacer()
                     Button("Save current") { if !text.isEmpty { state.settings.alertPresets.append(text) } }.buttonStyle(PillButtonStyle()).disabled(text.isEmpty)
                 }
@@ -428,7 +437,7 @@ struct AlertsSheet: View {
                     VStack(spacing: 6) {
                         ForEach(Array(state.settings.alertPresets.enumerated()), id: \.offset) { i, p in
                             HStack {
-                                Text(p).font(.system(size: 13)).lineLimit(2)
+                                Text(p).font(.body).lineLimit(2)
                                 Spacer()
                                 Button("Use") { text = p }.buttonStyle(PillButtonStyle())
                                 Button { state.settings.alertPresets.remove(at: i) } label: { Image(systemName: "trash") }.buttonStyle(.plain)
@@ -468,8 +477,8 @@ struct HelpSheet: View {
 
     private func block(_ title: String, _ text: String) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.system(size: 15, weight: .semibold))
-            Text(text).font(.system(size: 13)).foregroundStyle(UI.dim)
+            Text(title).font(.headline)
+            Text(text).font(.body).foregroundStyle(UI.dim)
         }
     }
 }
@@ -496,7 +505,7 @@ struct LexiconSheet: View {
         ModalFrame(title: "Lexicon — original-language word study", close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
-                    Text(lookup.isEmpty ? (verse?.label ?? "No verse selected") : "Lookup").font(.system(size: 15, weight: .semibold))
+                    Text(lookup.isEmpty ? (verse?.label ?? "No verse selected") : "Lookup").font(.headline)
                     Spacer()
                     TextField("Look up a word (grace, peace, forgive…)", text: $lookup).textFieldStyle(.roundedBorder).frame(width: 300)
                 }
@@ -509,8 +518,8 @@ struct LexiconSheet: View {
                             HStack(alignment: .top, spacing: 14) {
                                 Text(e.original).font(.system(size: 26, weight: .medium, design: .serif)).frame(width: 110, alignment: .leading)
                                 VStack(alignment: .leading, spacing: 3) {
-                                    Text("\(e.translit)  ·  \(e.language.rawValue) \(e.strongs)").font(.system(size: 13, weight: .semibold))
-                                    Text(e.meaning).font(.system(size: 13)).foregroundStyle(UI.dim)
+                                    Text("\(e.translit)  ·  \(e.language.rawValue) \(e.strongs)").font(.body.weight(.semibold))
+                                    Text(e.meaning).font(.body).foregroundStyle(UI.dim)
                                 }
                                 Spacer()
                                 Button("Show on screen") { state.showWord(e) }.buttonStyle(PillButtonStyle())

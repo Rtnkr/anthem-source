@@ -50,9 +50,9 @@ final class LibraryStore: ObservableObject {
     }
 
     private func url(_ name: String) -> URL { AppPaths.supportDir.appendingPathComponent(name) }
-    private func load<T: Decodable>(_ name: String) -> T? { try? JSONDecoder().decode(T.self, from: Data(contentsOf: url(name))) }
+    private func load<T: Decodable>(_ name: String) -> T? { AppPaths.loadJSON(T.self, from: url(name)) }
     private func save<T: Encodable>(_ value: T, _ name: String) {
         guard loaded, let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url(name))
+        try? data.write(to: url(name), options: .atomic)
     }
 }

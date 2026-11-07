@@ -238,15 +238,19 @@ enum BibleLoader {
 
     /// The operator's folder first, then the public-domain Bibles shipped inside the app (so a fresh install
     /// works before any Bibles are added); a translation in the folder wins over the bundled copy.
-    static func loadAll(in folder: URL) -> [Translation] {
+    /// Also returns the names of Bible files in the folder that could not be read, so Settings can say so.
+    static func loadAll(in folder: URL) -> (translations: [Translation], failed: [String]) {
         func files(_ dir: URL) -> [URL] {
             ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
                 .filter { ["xml", "sqlite3", "sqlite"].contains($0.pathExtension.lowercased()) }
         }
-        var out = files(folder).compactMap(load)
+        var out: [Translation] = [], failed: [String] = []
+        for url in files(folder) {
+            if let tr = load(url) { out.append(tr) } else { failed.append(url.lastPathComponent); Log.write("couldn't read Bible file \(url.lastPathComponent)") }
+        }
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("Bibles") {
             for tr in files(bundled).compactMap(load) where !out.contains(where: { $0.id == tr.id }) { out.append(tr) }
         }
-        return out.sorted { $0.id < $1.id }
+        return (out.sorted { $0.id < $1.id }, failed.sorted())
     }
 }
