@@ -1,16 +1,90 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
+// MARK: - Preview / Program for slides and songs
+
+/// Preview and Program side by side, as on the Scriptures tab. Preview is the slide that goes on next:
+/// the one clicked, or else the one after what's live. Live (or ⌘↩) puts it on.
+struct SlideMonitors: View {
+    @EnvironmentObject var state: AppState
+    let slides: [Slide]
+    @Binding var pick: Int?
+
+    private var presenting: Bool { !slides.isEmpty && state.activeSlides.map(\.body) == slides.map(\.body) && state.activeSlides.map(\.chords) == slides.map(\.chords) }
+    /// The slide Preview shows.
+    var next: Int? {
+        if let p = pick, slides.indices.contains(p) { return p }
+        if presenting { let n = state.activeSlideIndex + 1; return slides.indices.contains(n) ? n : nil }
+        return slides.isEmpty ? nil : 0
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Panel("Preview", trailing: { Text("Next").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
+                ZStack {
+                    UI.bg
+                    ScaledCanvas(content: next.map { .slide(slides[$0]) }, translation: state.outputTranslation("main"),
+                                 theme: state.outputTheme("main"), animated: false)
+                        .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
+                }
+                Divider().overlay(UI.stroke)
+                HStack {
+                    Button { move(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
+                    Button { move(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+                    Text(next.map { label($0) } ?? "Nothing next").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
+                    Spacer()
+                    Button("Live") { take() }
+                        .buttonStyle(.borderedProminent)
+                        .disabled(next == nil)
+                        .help("Put Preview on screen (Return)")
+                }
+                .padding(.horizontal, 14).frame(height: 52)
+            }
+            ProgramMonitor(openLexicon: {})
+        }
+        .onAppear { state.takePreviewSlide = take }
+        .onChange(of: slides) { state.takePreviewSlide = take }    // the closure holds this song's slides
+        .onDisappear { state.takePreviewSlide = nil }
+        .onChange(of: state.activeSlideIndex) { pick = nil }   // after each change on air, Preview follows what comes next
+        .onChange(of: state.live?.key) { pick = nil }
+    }
+
+    private func label(_ i: Int) -> String {
+        "Slide \(i + 1) of \(slides.count)" + (slides[i].section.map { " · \($0)" } ?? "")
+    }
+
+    private func move(_ d: Int) {
+        guard let n = next else { return }
+        pick = min(max(n + d, 0), slides.count - 1)
+    }
+
+    func take() {
+        guard let n = next else { return }
+        state.present(slides: slides, at: n)
+        pick = nil
+    }
+}
+
 // MARK: - Slides
 
 struct SlidesView: View {
     @EnvironmentObject var state: AppState
     @State private var deckID: UUID?
     @State private var slideID: UUID?
+    @State private var pick: Int?
 
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
 
     var body: some View {
+        VSplitView {
+            SlideMonitors(slides: deckIndex.map { state.library.decks[$0].slides } ?? [], pick: $pick)
+                .frame(minHeight: 260).padding(.bottom, 8)
+            deckArea.frame(minHeight: 240).padding(.top, 8)
+        }
+        .onChange(of: deckID) { pick = nil }
+    }
+
+    private var deckArea: some View {
         HStack(spacing: 8) {
             Panel("Decks", trailing: {
                 Button { newDeck() } label: { Image(systemName: "plus") }.buttonStyle(IconButtonStyle())
@@ -74,7 +148,7 @@ struct SlidesView: View {
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(isLive ? UI.live : slide.id == slideID ? UI.accent : .clear, lineWidth: 3))
                                     .onTapGesture(count: 2) { present(deck, n) }
-                                    .onTapGesture { slideID = slide.id }
+                                    .onTapGesture { slideID = slide.id; pick = n }
                                 HStack {
                                     Text("\(n + 1). \(slide.title)").font(.subheadline).lineLimit(1)
                                     Spacer()
@@ -127,6 +201,7 @@ struct SongsView: View {
     @State private var songID: UUID?
     @State private var showUG = false
     @State private var filter = ""
+    @State private var pick: Int?
 
     private var index: Int? { state.library.songs.firstIndex { $0.id == songID } }
     private var listed: [Song] {
@@ -135,6 +210,21 @@ struct SongsView: View {
     }
 
     var body: some View {
+        VSplitView {
+            SlideMonitors(slides: index.map { ChordPro.slides(state.library.songs[$0].lyrics, title: state.library.songs[$0].title) } ?? [], pick: $pick)
+                .frame(minHeight: 260).padding(.bottom, 8)
+            songArea.frame(minHeight: 300).padding(.top, 8)
+        }
+        .onChange(of: songID) { pick = nil }
+        .sheet(isPresented: $showUG) {
+            UltimateGuitarSheet { song in
+                state.library.songs.insert(song, at: 0)
+                songID = song.id; filter = ""
+            }
+        }
+    }
+
+    private var songArea: some View {
         HStack(spacing: 8) {
             Panel("Songs", trailing: {
                 HStack {
@@ -173,12 +263,6 @@ struct SongsView: View {
             }
         }
         .onAppear { songID = songID ?? state.library.songs.first?.id }
-        .sheet(isPresented: $showUG) {
-            UltimateGuitarSheet { song in
-                state.library.songs.insert(song, at: 0)
-                songID = song.id; filter = ""
-            }
-        }
     }
 
     private func editor(_ i: Int) -> some View {
@@ -236,8 +320,12 @@ struct SongsView: View {
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                             .background(isLive ? UI.live.opacity(0.2) : UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(isLive ? UI.live : .clear))
+                            .overlay(alignment: .topTrailing) {
+                                if pick == n { Text("NEXT").font(.caption2.weight(.heavy)).foregroundStyle(UI.accent).padding(6) }
+                            }
                             .contentShape(Rectangle())
-                            .onTapGesture { state.present(slides: slides, at: n) }
+                            .onTapGesture(count: 2) { state.present(slides: slides, at: n); pick = nil }
+                            .onTapGesture { pick = n }
                     }
                     if slides.isEmpty { Text("No lyrics yet.").foregroundStyle(UI.dim) }
                 }

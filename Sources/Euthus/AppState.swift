@@ -647,7 +647,12 @@ final class AppState: ObservableObject {
         if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }
     }
 
-    func showPreview() { if let p = preview { show(p) } }
+    /// Set while the Songs or Slides tab is open: Return and the toolbar's Live take that tab's Preview instead of the verse.
+    @Published var takePreviewSlide: (() -> Void)?
+    func showPreview() {
+        if let take = takePreviewSlide { take(); return }
+        if let p = preview { show(p) }
+    }
 
     func show(_ item: QueueItem) {
         switch item.content {
@@ -665,6 +670,7 @@ final class AppState: ObservableObject {
     }
 
     func step(_ delta: Int) {
+        if case .slide? = live, !activeSlides.isEmpty { stepSlide(delta); return }   // a song or deck is on: its next slide
         guard let tr = translation else { return }
         var base: VerseRef?
         if case .verse(let r)? = live { base = r } else { base = preview }

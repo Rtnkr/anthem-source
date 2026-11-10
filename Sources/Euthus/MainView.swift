@@ -84,8 +84,8 @@ struct MainView: View {
     private var toolbarItems: some CustomizableToolbarContent {
         ToolbarItem(id: "live", placement: .primaryAction) {
             Button("Live") { state.showPreview() }
-                .buttonStyle(.borderedProminent).disabled(state.preview == nil)
-                .help("Put the Preview verse on screen (⌘↩)")
+                .buttonStyle(.borderedProminent).disabled(state.preview == nil && state.takePreviewSlide == nil)
+                .help("Put Preview on screen (Return)")
         }
         ToolbarItem(id: "onair", placement: .primaryAction) {
             Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }

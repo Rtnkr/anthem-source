@@ -14,6 +14,11 @@ enum ChordPro {
     private static let plainSectionRE = try! NSRegularExpression(pattern: #"^(\#(sectionNames))(\s+\d+)?:?$"#, options: .caseInsensitive)
     private static let inlineChordRE = try! NSRegularExpression(pattern: #"\[[A-G][b#]?[^\]]*\]"#)
     private static let anyBracketRE = try! NSRegularExpression(pattern: #"\[[^\]]*\]"#)
+    /// "Artist: Chris Tomlin", "Key: Db | Capo: 1st fret": song details at the top of a sheet, never lyrics.
+    private static let infoLineRE = try! NSRegularExpression(pattern:
+        #"^(artist|album|song|title|key|capo|tempo|time|bpm|ccli|copyright|author|writers?|words|music|tuning|difficulty)\s*(#\s*)?:"#, options: .caseInsensitive)
+
+    static func isInfoLine(_ line: String) -> Bool { matches(infoLineRE, line.trimmingCharacters(in: .whitespaces)) }
 
     private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
         re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
@@ -162,6 +167,17 @@ enum ChordPro {
     static func meta(_ text: String) -> Meta {
         var m = Meta()
         for line in text.split(separator: "\n") {
+            if isInfoLine(String(line)), let colon = line.firstIndex(of: ":") {
+                let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let value = line[line.index(after: colon)...].split(separator: "|").first?.trimmingCharacters(in: .whitespaces) ?? ""
+                switch name {
+                case "song", "title": if m.title == nil { m.title = value }
+                case "artist", "author": if m.artist == nil { m.artist = value }
+                case "key": if m.key == nil { m.key = value }
+                default: break
+                }
+                continue
+            }
             guard let (name, value) = directive(String(line)) else { continue }
             switch name {
             case "title", "t": m.title = value
@@ -240,7 +256,7 @@ enum ChordPro {
             let t = raw.trimmingCharacters(in: .whitespaces)
             if t.isEmpty { flush(); continue }
             if let label = sectionLabel(t) { flush(); section = label; continue }
-            if directive(t) != nil { continue }               // {title:}, {key:}, {eoc} and the like are not lyrics
+            if directive(t) != nil || isInfoLine(t) { continue }   // {title:}, {key:}, "Artist: …", {eoc} and the like are not lyrics
             block.append(trimEnd(raw))
         }
         flush()
@@ -300,6 +316,9 @@ enum ChordPro {
         check("directives", meta(dir).title ?? "", "How Great")
         check("soc section", slides(dir, title: "x").first?.section ?? "", "Chorus")
         check("chords-over-lyrics detected", isChordPro(ug), false)
+        let header = "Artist: Chris Tomlin\nAlbum: Always\n\nSong: Holy Forever\nKey: Db | Capo: 1st fret\n\nIntro\n[F] [Am] [G]\n\nVerse 1\n[F]A thousand generations"
+        check("info lines are not slides", slides(header, title: "x").map(\.body), ["A thousand generations"])
+        check("info lines read as details", [meta(header).title ?? "", meta(header).artist ?? "", meta(header).key ?? ""], ["Holy Forever", "Chris Tomlin", "Db"])
         return ok
     }
 }
