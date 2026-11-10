@@ -173,6 +173,15 @@ enum ReferenceParser {
                 if j < t.count, t[j] == "chapter" { j += 1 }
                 if j < t.count, number(t, &j) != nil { i = j; continue }
             }
+            // "reading chapter 3 verse 4 of my notes": not this Bible's chapter, so not its "verse 4" either — step over it all.
+            if context != nil, t[i] == "chapter", !chapterStartsPhrase(t, i) {
+                var j = i + 1
+                if number(t, &j) != nil {
+                    while j < t.count, verseWords.contains(t[j]) { j += 1 }
+                    _ = number(t, &j)
+                    i = j; continue
+                }
+            }
             // Follow-ups relative to the chapter on screen: "verse 9", "from 8 onwards", "chapter 42".
             if let ctx = context, let (ref, end, chapterOnly) = parseFollowUp(t, at: i, ctx: ctx, translation: translation) {
                 found.append(Found(kind: .reference(ref), start: i, end: end, chapterOnly: chapterOnly))
@@ -243,11 +252,16 @@ enum ReferenceParser {
         guard let chapter = number(t, &j) else { return nil }
         if let tr = translation, !tr.hasChapter(book, chapter) { return nil }
 
+        // "Luke chapter 3. Verse 5.": a pause between chapter and verse is still one reference, not "Luke 3" then "verse 5".
+        if j + 2 < t.count, t[j] == boundary, ["verse", "verses"].contains(t[j + 1]) {
+            var probe = j + 2
+            if number(t, &probe) != nil { j += 1 }
+        }
         var sawVerseWord = false
         while j < t.count, verseWords.contains(t[j]) { j += 1; sawVerseWord = true }
         // Recognisers sometimes write "verse" as another word: "chapter 5 or 8", "chapter 20 was 6".
         // "was" is how both recognisers most often write "verse" ("Proverbs 29 was 15"), so it counts even without "chapter".
-        if !sawVerseWord, j + 1 < t.count, t[j] == "was" || (t[start] == "chapter" && ["or", "is", "as", "us"].contains(t[j])) {
+        if !sawVerseWord, j + 1 < t.count, t[j] == "was" || (t[start] == "chapter" && ["or", "is", "as", "us", "words", "word"].contains(t[j])) {
             var probe = j + 1
             if number(t, &probe) != nil { j += 1; sawVerseWord = true }
         }
@@ -264,6 +278,12 @@ enum ReferenceParser {
 
     private static let onwardWords: Set<String> = ["onwards", "onward", "forward"]
 
+    /// "chapter" at the start of its phrase ("…turn to chapter 5"), not after an unknown word ("Chromicles chapter 5",
+    /// "reading chapter 3 of my notes") — that word was a misheard book or another kind of chapter.
+    private static func chapterStartsPhrase(_ t: [String], _ i: Int) -> Bool {
+        i == 0 || t[i - 1] == boundary || fillers.contains(t[i - 1]) || ["in", "of", "at", "from", "read"].contains(t[i - 1])
+    }
+
     private static func parseFollowUp(_ t: [String], at i: Int, ctx: VerseContext, translation: Translation?) -> (VerseRef, Int, Bool)? {
         let tok = t[i]
         func ok(_ v: Int) -> Bool { translation?.hasVerse(ctx.book, ctx.chapter, v) ?? true }
@@ -279,7 +299,9 @@ enum ReferenceParser {
         func skipOnward(_ j: inout Int) { if j < t.count, onwardWords.contains(t[j]) { j += 1 } }
 
         // "chapter 42 [verse 3]" — another chapter of the same book.
-        if tok == "chapter", let r = parseRef(t, book: ctx.book, after: i, translation: translation) { return r }
+        // Only when "chapter" starts its phrase: after an unknown word ("Chromicles chapter 5") that word was a misheard
+        // book, and the chapter must not land in the book on screen.
+        if tok == "chapter", chapterStartsPhrase(t, i), let r = parseRef(t, book: ctx.book, after: i, translation: translation) { return r }
 
         // "verse 9", "verses 8 to 10", "verse 8 onwards"
         if ["verse", "verses", "vs", "ver"].contains(tok) {
@@ -325,9 +347,26 @@ enum ReferenceParser {
         !phrase.isEmpty && i + phrase.count <= t.count && Array(t[i..<(i + phrase.count)]) == phrase
     }
 
+    private static let numberedStems: Set<String> = ["samuel", "kings", "chronicles", "corinthians", "thessalonians", "timothy", "peter"]
+
     private static func matchBook(_ t: [String], at i: Int) -> (Int, Int)? {
         for alias in Canon.aliasList where i + alias.tokens.count <= t.count {
             if Array(t[i..<(i + alias.tokens.count)]) == alias.tokens { return (alias.book, alias.tokens.count) }
+        }
+        // "First" lost to a pause or misheard ("First. Chronicles 5", "for Chronicles chapter 5", "Corinthians 13"):
+        // the numbered book still counts when a chapter follows, the first of the pair unless a number was said.
+        do {
+            var k = i, ordinal = "1"
+            if ["for", "fast", "furst", "fist", "1", "2", "3"].contains(t[k]) {
+                if Int(t[k]) != nil { ordinal = t[k] }
+                k += 1
+                if k < t.count, t[k] == boundary { k += 1 }
+            }
+            var probe = k + 1
+            if k + 1 < t.count, numberedStems.contains(t[k]), t[k + 1] == "chapter" || number(t, &probe) != nil,
+               let b = Canon.data.firstIndex(where: { $0.name == "\(ordinal) \(t[k].capitalized)" }) {
+                return (b + 1, k - i + 1)
+            }
         }
         // Misheard long names ("Philippines", "Collosians"): close enough, and only when a chapter/number follows.
         for name in Canon.fuzzyNames where i + name.tokens.count < t.count {

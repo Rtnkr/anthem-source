@@ -18,6 +18,7 @@ enum DebugSnapshot {
         state.settings.verseMode = .auto
         state.settings.meaningSuggestions = false
         state.settings.speech.engine = mode
+        if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc }   // e.g. te-IN
         state.speech.settings = state.settings.speech
         state.selectedID = "NKJV"
         var seen = 0
@@ -63,6 +64,7 @@ enum DebugSnapshot {
         // (the way the recogniser delivers speech), printing every change to what is live. Starts from Psalms 1:1 when VC_REPLAY_FROM is set.
         if let text = ProcessInfo.processInfo.environment["VC_REPLAY"] {
             state.settings.verseMode = .auto
+            if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc; state.speech.settings = state.settings.speech }   // e.g. te-IN
             for line in text.split(separator: "|").map(String.init) {
                 state.resetForTest()
                 state.selectedID = state.settings.primaryTranslation
@@ -98,6 +100,11 @@ enum DebugSnapshot {
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
         await SuiteRunner.run(state: state)
+        // `VC_INDICTEST=1` checks the Telugu speech mapping on recogniser output seen on a real Mac.
+        if ProcessInfo.processInfo.environment["VC_INDICTEST"] != nil {
+            print(IndicSpeech.selfTest() ? "indic: all pass" : "indic: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
         // `VC_PARSE="Psalm 131|John 316"` prints what each line is read as.
         if let lines = ProcessInfo.processInfo.environment["VC_PARSE"] {
             for line in lines.split(separator: "|") {

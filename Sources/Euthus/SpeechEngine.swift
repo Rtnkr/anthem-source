@@ -150,6 +150,8 @@ struct SpeechSettings: Codable, Equatable {
     var gainDB = 0.0
     var noiseCancellation = false
     var localeID = SpeechSettings.defaultLocale()
+    /// The speaker's language is one Euthus reads through its own word lists (Telugu), not as English.
+    var speaksIndian: Bool { IndicSpeech.lexicon(for: localeID) != nil }
     var engine = EngineMode.parakeet
 
     init() {}
@@ -339,7 +341,8 @@ final class SpeechEngine: ObservableObject {
         catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model not downloaded — check the internet connection" } }
         // Parakeet (~450 MB the first time) too, so the first Listen of a service starts at once.
         guard settings.engine != .apple else { return }
-        do { try await pk.load() } catch { log("parakeet preload failed: \(error)") }
+        do { try await pk.load(); log(String(format: "parakeet ready (warm-up decode %.0f ms)", pk.warmupMs)) }
+        catch { log("parakeet preload failed: \(error)") }
     }
 
     private func makeTranscriber() async throws -> SpeechTranscriber {
@@ -411,6 +414,7 @@ final class SpeechEngine: ObservableObject {
 
     private func startParakeet() {
         pk.onWindow = { [weak self] words, end in self?.handleParakeet(words, end) }
+        pk.remoteURL = settings.speaksIndian ? URL(string: "http://127.0.0.1:8765/transcribe") : nil
         pipe.setSink { [pk] samples in pk.feed(samples) }
         pk.start()
     }
@@ -432,7 +436,7 @@ final class SpeechEngine: ObservableObject {
             pkCommittedUntil = max(pkCommittedUntil, last.time)
         }
         pkTail = words.filter { $0.time > pkCommittedUntil + 0.1 }.map(\.text).joined(separator: " ")
-        if Date().timeIntervalSince(lastPKLog) > 3, !pkTail.isEmpty { lastPKLog = Date(); log("parakeet: " + pkTail) }
+        if Date().timeIntervalSince(lastPKLog) > 3, !pkTail.isEmpty { lastPKLog = Date(); log(String(format: "parakeet (decode %.0f ms): ", pk.decodeMs) + pkTail) }
         onParakeetWindow?(words, windowEnd)
     }
 
@@ -444,7 +448,9 @@ final class SpeechEngine: ObservableObject {
         problem = nil
         guard await ensureMicAccess() else { return }
 
-        var useApple = settings.engine != .parakeet
+        // In an Indian language Apple's recogniser always runs (it hears Telugu; Parakeet hears only English), with
+        // Parakeet beside it unless switched off, for the references preachers give in English.
+        var useApple = settings.engine != .parakeet || settings.speaksIndian
         var usePK = settings.engine != .apple
         if usePK {
             status = "Loading Parakeet…"
@@ -510,8 +516,8 @@ final class SpeechEngine: ObservableObject {
 
     /// Feeds a file through the live path (tap-style buffers → converters → recognisers) at `speed`× real time.
     func transcribeThroughPipe(file url: URL, mode: EngineMode = .apple, speed: Double = 8) async throws {
-        let useApple = mode != .parakeet, usePK = mode != .apple
-        activeMode = mode
+        let useApple = mode != .parakeet || settings.speaksIndian, usePK = mode != .apple
+        activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
         var format: AVAudioFormat?
         var cont: AsyncStream<AnalyzerInput>.Continuation?
         var analyzer: SpeechAnalyzer?

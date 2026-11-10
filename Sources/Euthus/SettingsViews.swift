@@ -196,7 +196,9 @@ struct LanguageSettings: View {
                 }
                 .labelsHidden().frame(width: 300)
             }
-            Text("Book names are recognised in English, so keep an English variant (for example English – India) when the sermon quotes Scripture by reference.")
+            Text(state.settings.speech.speaksIndian
+                 ? "Euthus listens for Telugu references (\"యోహాను మూడవ అధ్యాయము పదహారవ వచనము\") with Apple's recogniser, and for references given in English with Parakeet at the same time."
+                 : "Book names are recognised in English (and Telugu, when Telugu is chosen here). For a sermon in English, keep an English variant such as English – India.")
                 .font(.callout).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task {

@@ -31,9 +31,10 @@ enum SuiteRunner {
         state.settings.speech.engine = mode
         if let loc = ProcessInfo.processInfo.environment["VC_SUITE_LOCALE"] { state.settings.speech.localeID = loc }   // e.g. en-IN
         state.speech.settings = state.settings.speech
+        await state.speech.prepareModel()      // the app does this at launch; without it case 1 measures model loading
 
         print("suite: \(cases.count) cases, mode \(mode.rawValue), speed \(speed)x")
-        var hits = 0, wrongFirst = 0, latencies: [Double] = []
+        var hits = 0, wrongFirst = 0, wrongAfter = 0, latencies: [Double] = []
         for c in cases {
             state.resetForTest()
             state.selectedID = "NKJV"
@@ -42,6 +43,7 @@ enum SuiteRunner {
             let speechEnds = start.addingTimeInterval(c.speech / speed)
             var firstCorrect: Date?
             var shownBefore: [String] = []
+            var shownAfter: [String] = []      // what replaced the right verse: a flicker the audience saw
             let watcher = Task { @MainActor in
                 while !Task.isCancelled {
                     let now: String? = c.expected.hasPrefix("tr:")
@@ -49,7 +51,8 @@ enum SuiteRunner {
                         : state.live.map(\.key)
                     if let now {
                         if now == want { if firstCorrect == nil { firstCorrect = Date() } }
-                        else if firstCorrect == nil, shownBefore.last != now { shownBefore.append(now) }
+                        else if firstCorrect == nil { if shownBefore.last != now { shownBefore.append(now) } }
+                        else if shownAfter.last != now { shownAfter.append(now) }
                     }
                     try? await Task.sleep(for: .milliseconds(15))
                 }
@@ -65,17 +68,19 @@ enum SuiteRunner {
             let hit = c.expected == "none" ? shownBefore.isEmpty && state.live == nil : firstCorrect != nil
             if hit { hits += 1; if let f = firstCorrect { latencies.append(f.timeIntervalSince(speechEnds)) } }
             if !shownBefore.isEmpty, c.expected != "none" { wrongFirst += 1 }
+            if !shownAfter.isEmpty { wrongAfter += 1 }
             let lat = firstCorrect.map { String(format: "%+5.2fs", $0.timeIntervalSince(speechEnds)) } ?? "   -  "
             print("\(hit ? "✓" : "✗") \(lat)  \(c.expected.padding(toLength: 18, withPad: " ", startingAt: 0)) got: \(got)" +
                   (shownBefore.isEmpty ? "" : "  wrong first: \(shownBefore.joined(separator: " → "))") +
+                  (shownAfter.isEmpty ? "" : "  then replaced by: \(shownAfter.joined(separator: " → "))") +
                   "\n      heard: \"\(heard)\"" + (mode == .apple ? "" : "  parakeet: \"\(pk)\""))
             fflush(stdout)
         }
         latencies.sort()
         let med = latencies.isEmpty ? 0 : latencies[latencies.count / 2]
         let p90 = latencies.isEmpty ? 0 : latencies[min(latencies.count - 1, Int(Double(latencies.count) * 0.9))]
-        print(String(format: "SUMMARY mode=%@: %d/%d correct, %d showed something wrong first, latency after speech ended: median %.2fs p90 %.2fs",
-                     mode.rawValue, hits, cases.count, wrongFirst, med, p90))
+        print(String(format: "SUMMARY mode=%@: %d/%d correct, %d showed something wrong first, %d replaced the right verse, latency after speech ended: median %.2fs p90 %.2fs",
+                     mode.rawValue, hits, cases.count, wrongFirst, wrongAfter, med, p90))
         NSApp.terminate(nil)
     }
 }

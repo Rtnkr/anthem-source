@@ -31,7 +31,9 @@ struct EuthusApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state = AppState()
     /// Checks the appcast (SUFeedURL in Info.plist) on launch and offers the download; updates are verified with SUPublicEDKey.
-    private let updater = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+    // Test runs (VC_SNAP) never check for updates: Sparkle's prompt window stalled them before the window appeared.
+    private let updater = SPUStandardUpdaterController(startingUpdater: ProcessInfo.processInfo.environment["VC_SNAP"] == nil,
+                                                       updaterDelegate: nil, userDriverDelegate: nil)
 
     init() { Migration.fromVerseCast() }      // before AppState is created, so it reads the carried-over settings
 

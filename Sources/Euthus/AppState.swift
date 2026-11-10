@@ -302,7 +302,9 @@ final class AppState: ObservableObject {
     }
 
     func process(_ text: String, final: Bool, allowChapterOnly: Bool = true) {
-        let tokens = ReferenceParser.tokenize(text)
+        // Apple's recogniser in an Indian language (Telugu): its romanized words become the English tokens the parser reads.
+        let tokens = IndicSpeech.lexicon(for: speech.settings.localeID).map { IndicSpeech.map(ReferenceParser.tokenize(text), $0, growing: !final) }
+            ?? ReferenceParser.tokenize(text)
         if consumed > tokens.count { consumed = 0 }
         let found = ReferenceParser.scan(tokens, from: consumed, translation: translation,
                                          aliases: ReferenceParser.translationAliases(translations),
@@ -310,7 +312,7 @@ final class AppState: ObservableObject {
         // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
         for f in found {
             if case .command(let c) = f.kind, case .switchTranslation = c {
-                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: 0.5) { run(c) }
+                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: appleCommandWindow) { run(c) }
                 consumed = max(consumed, f.end)
             }
         }
@@ -326,14 +328,14 @@ final class AppState: ObservableObject {
                    || (ref.end % 10 == 0 && (ref.end + 1...ref.end + 9).contains(where: { tr.hasVerse(ref.book, ref.chapter, $0) })) {
                     consumed = min(consumed, f.start); continue
                 }
-                handleSpoken(ref, tokenStart: f.start)
+                handleSpoken(ref, tokenStart: f.start, chapterOnly: f.chapterOnly)
                 // A reference at the very end of the text may still grow ("3:1" → "3:16"), so re-read it next time.
                 consumed = (f.end >= tokens.count - 1 && !final) ? f.start : f.end
             case .command(let c):
                 if case .switchTranslation = c { continue }
                 // A command waits for its sentence to end: "Next…" may still become "Next week we will meet…".
                 if !final, !tokens[f.end...].contains(ReferenceParser.boundary) { consumed = min(consumed, f.start); continue }
-                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: 0.5) { run(c) }
+                if speech.settings.engine == .apple || claim("cmd:\(c)", time: commandTime(f, tokens), source: .apple, within: appleCommandWindow) { run(c) }
                 consumed = max(consumed, f.end)
             }
         }
@@ -346,7 +348,7 @@ final class AppState: ObservableObject {
 
     /// Testing only: forget everything heard and shown, so one suite case can't influence the next.
     func resetForTest() {
-        live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0
+        live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0; pkPrev = []; pkLastTail = ""
         shownAt = .distantPast
         speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
     }
@@ -387,31 +389,48 @@ final class AppState: ObservableObject {
     // MARK: Two recognisers, one set of events
 
     private enum Source { case apple, parakeet }
-    private struct LedgerEntry { let key: String; let time: Double; let source: Source; let ref: VerseRef? }
+    private struct LedgerEntry { let key: String; let time: Double; let source: Source; let ref: VerseRef?; var chapterOnly = false }
     /// Everything either recogniser has acted on, timed on the shared audio clock, so one utterance acts once.
     private var ledger: [LedgerEntry] = []
     private var pkLastAction = 0.0           // audio-clock time of the last thing Parakeet acted on
+    private struct PkRef { let ref: VerseRef; let chapterOnly: Bool; let end: Double }
+    private var pkPrev: [PkRef] = []          // the previous decode's references, for the agreement check
+    private var pkLastTail = ""
+    private static let pkDump = ProcessInfo.processInfo.environment["VC_PKDUMP"] != nil
+    private var pkDumpLast = ""
 
     /// When a command was said: words after it in the text, at roughly 0.35 s each, before the audio clock. Gives each
     /// of "Next verse. Next verse." its own moment, so a repeat is not mistaken for the same command heard twice.
+    /// How close Apple's command must be to Parakeet's to be the same one. Its time is estimated from the words after it,
+    /// which in an Indian language (mapped, fewer tokens) is rough, so there it matches Parakeet's own 3 s.
+    private var appleCommandWindow: Double { speech.settings.speaksIndian ? 3 : 0.5 }
+
     private func commandTime(_ f: Found, _ tokens: [String]) -> Double { speech.audioClock - 0.3 - Double(tokens.count - f.end) * 0.35 }
 
-    private func claim(_ key: String, time: Double, source: Source, ref: VerseRef? = nil, within: Double = 4) -> Bool {
+    private func claim(_ key: String, time: Double, source: Source, ref: VerseRef? = nil, chapterOnly: Bool = false, within: Double = 4) -> Bool {
         let now = speech.audioClock
         ledger.removeAll { now - $0.time > 90 }
         if ledger.contains(where: { $0.key == key && abs($0.time - time) < within }) { return false }
-        ledger.append(LedgerEntry(key: key, time: time, source: source, ref: ref))
+        ledger.append(LedgerEntry(key: key, time: time, source: source, ref: ref, chapterOnly: chapterOnly))
         return true
     }
 
     /// Parakeet re-reads the last ~10 s every ~0.3 s. An event counts once its words have stopped changing.
     func ingestParakeet(_ words: [ParakeetEngine.Word], windowEnd: Double) {
         guard speech.settings.engine != .apple else { return }
-        let (tokens, times) = ReferenceParser.tokenizeTimed(words)
+        var (tokens, times) = ReferenceParser.tokenizeTimed(words)
+        // Parakeet writes Telugu speech phonetically ("Mudava Adhyayamu Padaharava Vachanamu"), often faster than Apple.
+        if let lex = IndicSpeech.lexicon(for: speech.settings.localeID) { (tokens, times) = IndicSpeech.mapTimed(tokens, times, lex) }
         guard !tokens.isEmpty else { return }
         let found = ReferenceParser.scan(tokens, translation: translation, aliases: ReferenceParser.translationAliases(translations),
                                          custom: settings.custom, commands: settings.voiceCommands, context: verseContext)
         func endTime(_ f: Found) -> Double { times[max(0, min(f.end, times.count) - 1)] }
+        if Self.pkDump, tokens.joined(separator: " ") != pkDumpLast {      // VC_PKDUMP=1: every new reading and what it parses to
+            pkDumpLast = tokens.joined(separator: " ")
+            print(String(format: "pk %.1f| %@ ⇒ %@", windowEnd, pkDumpLast, found.map { f -> String in
+                if case .reference(let r) = f.kind { return r.label + (f.chapterOnly ? "(ch)" : "") + String(format: "@%.1f", endTime(f)) } else { return "cmd" }
+            }.joined(separator: ", "))); fflush(stdout)
+        }
         // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
         for f in found {
             if case .command(let c) = f.kind, case .switchTranslation = c, endTime(f) <= windowEnd - 0.5,
@@ -419,25 +438,35 @@ final class AppState: ObservableObject {
         }
         var acted = false
         for f in found {
-            switch f.kind {
-            case .command(let c):
-                if case .switchTranslation = c { pkLastAction = max(pkLastAction, endTime(f)); continue }
-                if endTime(f) <= windowEnd - 0.5, claim("cmd:\(c)", time: endTime(f), source: .parakeet, within: 3) {
-                    run(c); acted = true; pkLastAction = max(pkLastAction, endTime(f))
-                }
-            case .reference(let ref):
-                // A bare chapter waits longer: the verse number may still be coming.
-                guard endTime(f) <= windowEnd - (f.chapterOnly ? 2.0 : 0.6) else { continue }
-                if applyParakeetRef(ref, at: endTime(f), chapterOnly: f.chapterOnly) { acted = true }
-                pkLastAction = max(pkLastAction, endTime(f))
+            guard case .command(let c) = f.kind else { continue }
+            if case .switchTranslation = c { pkLastAction = max(pkLastAction, endTime(f)); continue }
+            if endTime(f) <= windowEnd - 0.5, claim("cmd:\(c)", time: endTime(f), source: .parakeet, within: 3) {
+                run(c); acted = true; pkLastAction = max(pkLastAction, endTime(f))
             }
+        }
+        // Each decode is a fresh guess; acting on every guess put "James 5:4", "1 Chronicles 5:4", "1 Corinthians 5:4"
+        // up one after another. A reading counts once the next decode agrees with it, or at least doesn't contradict it
+        // (no other reference at that moment): Parakeet often wavers ("13", "30", "13") and then stops on silence.
+        let now = found.compactMap { f -> PkRef? in if case .reference(let r) = f.kind { PkRef(ref: r, chapterOnly: f.chapterOnly, end: endTime(f)) } else { nil } }
+        let agreed = now.filter { n in pkPrev.contains { $0.ref == n.ref } }
+        let unchallenged = pkPrev.filter { p in !now.contains { $0.ref == p.ref } && !now.contains { abs($0.end - p.end) < 1.5 } }
+        pkPrev = now
+        for r in (agreed + unchallenged).sorted(by: { $0.end < $1.end }) {
+            // A bare chapter waits longer: after a pause the verse number may still be coming. And it never counts
+            // beside a verse of the same chapter in the same reading.
+            guard r.end <= windowEnd - (r.chapterOnly ? 2.5 : 0.6) else { continue }
+            if r.chapterOnly, now.contains(where: { !$0.chapterOnly && $0.ref.book == r.ref.book && $0.ref.chapter == r.ref.chapter }) { continue }
+            if applyParakeetRef(r.ref, at: r.end, chapterOnly: r.chapterOnly) { acted = true }
+            pkLastAction = max(pkLastAction, r.end)
         }
         // Parakeet-only mode has no Apple stream, so the other detectors run on its text — but only on words
         // spoken since the last action, or stale words from the rolling window would pull the display backwards.
         if speech.settings.engine == .parakeet, !acted {
             let fresh = words.filter { $0.time > pkLastAction }
-            if fresh.count >= 5 {
+            // Most decodes re-read the same words; searching them again only costs time on a slower Mac.
+            if fresh.count >= 5, fresh.suffix(24).map(\.text).joined(separator: " ") != pkLastTail {
                 let tail = fresh.suffix(24).map(\.text).joined(separator: " ")
+                pkLastTail = tail
                 readAlong(tail)
                 suggestByMeaning(from: tail)
             }
@@ -448,11 +477,11 @@ final class AppState: ObservableObject {
     private func applyParakeetRef(_ ref: VerseRef, at time: Double, chapterOnly: Bool = false) -> Bool {
         // Apple already acted on this very reference around now: nothing to add.
         if ledger.contains(where: { $0.key == "ref:\(ref.label)" && abs($0.time - time) < 4 }) { return false }
-        // A bare chapter never overrides a verse Apple has already found in it ("James 5" must not undo "James 5:9").
-        if chapterOnly, ledger.contains(where: { $0.source == .apple && $0.ref?.book == ref.book && $0.ref?.chapter == ref.chapter && abs($0.time - time) < 6 }) { return false }
+        // A bare chapter never overrides a verse either recogniser already found in it ("James 5" must not undo "James 5:9").
+        if chapterOnly, ledger.contains(where: { !$0.chapterOnly && $0.ref?.book == ref.book && $0.ref?.chapter == ref.chapter && abs($0.time - time) < 8 }) { return false }
         // Apple heard something different at the same moment: Parakeet's reading is the correction.
         let earlier = ledger.last { $0.source == .apple && $0.ref != nil && $0.ref != ref && abs($0.time - time) < 2.5 }
-        _ = claim("ref:\(ref.label)", time: time, source: .parakeet, ref: ref)
+        _ = claim("ref:\(ref.label)", time: time, source: .parakeet, ref: ref, chapterOnly: chapterOnly)
         if let old = earlier?.ref, let i = detections.firstIndex(where: { $0.ref == old && $0.kind == .spoken }) { detections.remove(at: i) }
         lastRef = (ref, Date())
         addDetection(Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: earlier != nil ? "Corrected" : "Spoken"))
@@ -461,13 +490,14 @@ final class AppState: ObservableObject {
         return true
     }
 
-    private func handleSpoken(_ ref: VerseRef, tokenStart: Int) {
+    private func handleSpoken(_ ref: VerseRef, tokenStart: Int, chapterOnly: Bool = false) {
         if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
         // Parakeet is the more accurate reader: once it has acted on this moment, Apple's version is ignored.
         let moment = speech.audioClock - 0.3
-        if ledger.contains(where: { $0.source == .parakeet && $0.ref != nil && abs($0.time - moment) < 2.5 }) { return }
+        // Apple's Telugu partials trail the speech further than its English ones, so the moment is wider there.
+        if ledger.contains(where: { $0.source == .parakeet && $0.ref != nil && abs($0.time - moment) < (speech.settings.speaksIndian ? 4 : 2.5) }) { return }
         let refining = lastRefToken == tokenStart
-        _ = claim("ref:\(ref.label)", time: speech.audioClock - 0.3, source: .apple, ref: ref)
+        _ = claim("ref:\(ref.label)", time: speech.audioClock - 0.3, source: .apple, ref: ref, chapterOnly: chapterOnly)
         lastRef = (ref, Date())
         lastRefToken = tokenStart
         let card = Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: "Spoken")

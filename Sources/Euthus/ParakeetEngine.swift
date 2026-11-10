@@ -45,6 +45,9 @@ final class ParakeetEngine: ObservableObject {
     private var asr: AsrManager?
     private var layers = 0
     private var loop: Task<Void, Never>?
+    /// How long a decode takes (smoothed) and how long the launch warm-up took, for the log: a slow Mac shows here.
+    private(set) var decodeMs = 0.0
+    private(set) var warmupMs = 0.0
     private let windowSeconds = 10.0
     private let stepSeconds = 0.3
 
@@ -61,6 +64,13 @@ final class ParakeetEngine: ObservableObject {
         let manager = AsrManager(config: .default)
         try await manager.loadModels(models)
         layers = await manager.decoderLayerCount
+        // The first decode after launch is many times slower than the rest (Core ML prepares the model), so pay for it
+        // here, at preload, rather than on the first verse of the service.
+        let began = ContinuousClock.now
+        var warm = TdtDecoderState.make(decoderLayers: layers)
+        _ = try? await manager.transcribe((0..<32000).map { Float(sin(Double($0) * 0.05)) * 0.05 }, decoderState: &warm)
+        let took = ContinuousClock.now - began
+        warmupMs = Double(took.components.seconds) * 1000 + Double(took.components.attoseconds) / 1e15
         asr = manager
         ready = true
         status = "Parakeet ready"
@@ -82,6 +92,21 @@ final class ParakeetEngine: ObservableObject {
         return (sum / Float(n)).squareRoot()
     }
 
+    /// tools/asr-lab/te_server.py: Whisper fine-tuned for Telugu, writing Telugu script. Set for Telugu only.
+    var remoteURL: URL?
+    private struct Remote: Decodable { struct W: Decodable { let w: String; let t: Double }; let words: [W]; let ms: Int }
+
+    private func remoteWords(_ samples: [Float], total: Int, url: URL) async -> [Word]? {
+        var req = URLRequest(url: url, timeoutInterval: 20)
+        req.httpMethod = "POST"
+        req.httpBody = samples.withUnsafeBufferPointer { Data(buffer: $0) }
+        guard let (data, resp) = try? await URLSession.shared.data(for: req), (resp as? HTTPURLResponse)?.statusCode == 200,
+              let r = try? JSONDecoder().decode(Remote.self, from: data) else { return nil }
+        decodeMs = decodeMs == 0 ? Double(r.ms) : decodeMs * 0.8 + Double(r.ms) * 0.2
+        let start = Double(total - samples.count) / 16000
+        return r.words.map { ($0.w, start + $0.t) }
+    }
+
     private func run() async {
         var lastDecoded = 0
         while !Task.isCancelled {
@@ -92,9 +117,18 @@ final class ParakeetEngine: ObservableObject {
             lastDecoded = tot
             // Nothing but silence for the last few seconds: skip the work (words that just ended still get decoded).
             if tailLevel(samples, seconds: 2.5) < 0.0015 { continue }
+            // Telugu: Parakeet only hears English, so the window goes to the local Whisper-Telugu helper instead; if it
+            // isn't answering, fall through to Parakeet as before.
+            if let url = remoteURL, let words = await remoteWords(samples, total: tot, url: url) {
+                onWindow?(words, Double(tot) / 16000); continue
+            }
             var state = TdtDecoderState.make(decoderLayers: layers)
             do {
+                let began = ContinuousClock.now
                 let result = try await asr.transcribe(samples, decoderState: &state)
+                let took = ContinuousClock.now - began
+                let ms = Double(took.components.seconds) * 1000 + Double(took.components.attoseconds) / 1e15
+                decodeMs = decodeMs == 0 ? ms : decodeMs * 0.8 + ms * 0.2      // smoothed, shown in the log
                 let windowStart = Double(tot - samples.count) / 16000
                 var words: [Word] = []
                 for t in result.tokenTimings ?? [] {

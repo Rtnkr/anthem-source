@@ -1,0 +1,261 @@
+import Foundation
+
+/// Speech in an Indian language arrives romanized and spelt differently each time: Apple's te-IN recogniser writes
+/// "yohaan suvaartha moodava adhyaayamu padahaarava vachanamu" for యోహాను సువార్త మూడవ అధ్యాయము పదహారవ వచనము.
+/// `map` turns those words into the English tokens the reference parser already reads ("john chapter 3 verse 16"),
+/// so every rule there (follow-ups, ranges, chapter-only, commands) works for them unchanged.
+enum IndicSpeech {
+    struct Lexicon {
+        var books: [(key: String, tokens: [String])] = []     // first word of the book's name → English name tokens
+        var numbers: [(stem: String, value: Int, kind: Kind)] = []
+        var chapter: [String] = [], verse: [String] = []       // key prefixes
+        var from: [String] = [], until: [String] = []
+        var next: [String] = [], previous: [String] = []
+        var fillers: Set<String> = []                          // dropped ("suvartha": gospel)
+        var teenEndings: [(stem: String, value: Int)] = []
+        var ordinalOnly: [(key: String, value: Int)] = []     // whole-word ordinals whose stem would be ambiguous     // second half of a split teen ("haru" in pada-haru, 16)
+    }
+    enum Kind { case unit, ten, hundred }
+
+    /// The lexicon for a recogniser locale, or nil for languages read as English.
+    static func lexicon(for localeID: String) -> Lexicon? {
+        localeID.hasPrefix("te") ? telugu : nil
+    }
+
+    // MARK: Sound keys
+
+    /// Spelling-insensitive form of a word: Telugu script and romanized spellings of it meet in one key.
+    static func key(_ word: String) -> String {
+        var out = norm(word)
+        // Words end in a vowel the recogniser often drops ("yohanu" / "yohaan").
+        while out.count > 3, let l = out.last, "aeiou".contains(l) { out.removeLast() }
+        return out
+    }
+
+    /// `key` without dropping the final vowels (for prefixes like "adhyaay…").
+    static func norm(_ word: String) -> String {
+        var w = word.lowercased()
+        if w.unicodeScalars.contains(where: { (0x0900...0x0DFF).contains($0.value) }) {
+            w = w.applyingTransform(StringTransform("Any-Latin"), reverse: false) ?? w
+        }
+        w = (w.applyingTransform(.stripDiacritics, reverse: false) ?? w).filter { $0.isLetter || $0.isNumber }
+        // Sounds romanized either way: ఊ "oo"/"u", ద/త "d"/"t", వ heard as "b" ("bachanam"), ఫ "ph"/"f".
+        for (a, b) in [("oo", "u"), ("ee", "i"), ("ph", "f"), ("w", "v"), ("z", "j"), ("q", "k"), ("d", "t"), ("b", "v")] {
+            w = w.replacingOccurrences(of: a, with: b)
+        }
+        let chars = Array(w)
+        var out = ""
+        for (i, c) in chars.enumerated() {
+            let prevVowel = out.last.map { "aeiou".contains($0) } ?? false
+            let nextVowel = i + 1 < chars.count && "aeiou".contains(chars[i + 1])
+            if c == "h", out.last != nil, !prevVowel { continue }      // th/dh/ch/bh: aspiration, written or dropped at will
+            if c == "h" || c == "y", prevVowel, nextVowel { continue }  // "yohaan"/"yoan", "mattayi"/"mattai"
+            if c == out.last { continue }                               // kk, tt, aa
+            out.append(c)
+        }
+        return out
+    }
+
+    /// Consonants only: long names keep their shape when vowels are misheard ("karantieevulaku" ≈ "korinthiyulaku").
+    private static func skeleton(_ k: String) -> String { k.filter { !"aeiouy".contains($0) } }
+
+    /// A number word's core: ordinal "-va" and trailing vowels gone ("moodava", "mudu" → "mud").
+    private static func stems(_ k: String) -> [String] {
+        func bare(_ s: String) -> String {
+            var s = s
+            while s.count > 2, let l = s.last, "aeiouy".contains(l) { s.removeLast() }
+            return s
+        }
+        var out = [bare(k)]
+        if k.count > 3, k.hasSuffix("v") { out.append(bare(String(k.dropLast()))) }
+        return out
+    }
+
+    private static func close(_ a: String, _ b: String) -> Bool {
+        if a == b { return true }
+        let n = min(a.count, b.count)
+        guard n >= 6, a.first == b.first else { return false }      // 5 letters is too few: "manaku" (to us) ≈ "malaki"
+        return EditDistance.between(a, b) <= (n >= 8 ? 2 : 1)
+    }
+
+    /// A book name heard as `k`: close spelling, or for long names the same consonants give or take one.
+    private static func bookMatch(_ k: String, _ lex: Lexicon) -> [String]? {
+        guard k.count >= 3 else { return nil }
+        if let b = lex.books.first(where: { close(k, $0.key) }) { return b.tokens }
+        let sk = skeleton(k)
+        guard sk.count >= 5 else { return nil }
+        return lex.books.first { b in
+            let bs = skeleton(b.key)
+            // A vowel-initial word is never a consonant-initial book ("ఉన్నాయట వాటిలో", unnaayata vaatilo, is not Judges).
+            let vowelStart = { (s: String) in s.first.map { "aeiou".contains($0) } ?? false }
+            return bs.count >= 5 && vowelStart(k) == vowelStart(b.key) && EditDistance.between(sk, bs) <= 1
+        }?.tokens
+    }
+
+    // MARK: Mapping
+
+    /// `growing`: the text is a live partial, whose last word may still be spelling out a longer number
+    /// ("pada…" is 10 on its way to "padamoodava", 13), so a number word at the very end waits for the next word.
+    static func map(_ t: [String], _ lex: Lexicon, growing: Bool = false) -> [String] {
+        var t = t
+        if growing, let last = t.last, last != ReferenceParser.boundary,
+           Int(last) != nil || lex.numbers.contains(where: { n in stems(key(last)).contains { close($0, n.stem) } }) { t.removeLast() }
+        return mapIndexed(t, lex).map(\.0)
+    }
+
+    /// Like `map`, for tokens that carry audio times (Parakeet): each new token keeps the time of the word it came from.
+    static func mapTimed(_ t: [String], _ times: [Double], _ lex: Lexicon) -> ([String], [Double]) {
+        let m = mapIndexed(t, lex)
+        return (m.map(\.0), m.map { times[$0.1] })
+    }
+
+    /// The mapped tokens, each with the index of the (last) heard token it came from.
+    private static func mapIndexed(_ t: [String], _ lex: Lexicon) -> [(String, Int)] {
+        func number(_ i: Int) -> (Int, Int)? {
+            func lookup(_ j: Int) -> (value: Int, kind: Kind)? {
+                guard j < t.count, t[j] != ReferenceParser.boundary else { return nil }
+                if ["అయితే", "ayite", "ayithe", "aithe"].contains(t[j].lowercased()) { return nil }   // "however", not the spelling "aithu" of 5
+                if let v = Int(t[j]) { return (v, v >= 100 ? .hundred : v >= 20 && v % 10 == 0 ? .ten : .unit) }
+                let k = key(t[j]), ss = stems(k)
+                if let n = lex.numbers.first(where: { n in ss.contains { close($0, n.stem) } }) { return (n.value, n.kind) }
+                // Ordinal-only spellings ("idava", 5th): their bare form is another word ("idi", this).
+                if k.hasSuffix("v"), let o = lex.ordinalOnly.first(where: { $0.key == k }) { return (o.value, .unit) }
+                return nil
+            }
+            var j = i, total = 0
+            if let h = lookup(j), h.kind == .hundred { total = h.value; j += 1 }
+            if let d = lookup(j), d.kind == .ten { total += d.value; j += 1 }
+            if let u = lookup(j), u.kind == .unit { total += u.value; j += 1 }
+            // A teen heard in two words ("pada moodava" for padamoodava, 13; "pada harava" for padahaarava, 16).
+            if total % 100 == 10, j < t.count, t[j] != ReferenceParser.boundary {
+                let ss = stems(key(t[j]))
+                if let u = lookup(j), u.kind == .unit, u.value < 10 { total += u.value; j += 1 }
+                else if let e = lex.teenEndings.first(where: { e in ss.contains { $0 == e.stem } }) { total += e.value; j += 1 }
+            }
+            return j > i ? (total, j - i) : nil
+        }
+        func isKey(_ i: Int, _ prefixes: [String]) -> Bool {
+            guard i < t.count else { return false }
+            let k = norm(t[i])
+            return prefixes.contains { k.hasPrefix($0) }
+        }
+        var out: [(String, Int)] = []
+        func emit(_ words: [String], _ last: Int) { for w in words { out.append((w, last)) } }
+        var i = 0
+        while i < t.count {
+            let tok = t[i]
+            if tok == ReferenceParser.boundary { emit([tok], i); i += 1; continue }
+            // "padahaarava vachanamu" (sixteenth verse) → "verse 16"; "moodava adhyaayamu" → "chapter 3".
+            if let (n, len) = number(i) {
+                if isKey(i + len, lex.chapter) { emit(["chapter", "\(n)"], i + len); i += len + 1 }
+                else if isKey(i + len, lex.verse) { emit(["verse", "\(n)"], i + len); i += len + 1 }
+                else { emit(["\(n)"], i + len - 1); i += len }
+                continue
+            }
+            let k = key(tok)
+            if lex.fillers.contains(k) { i += 1; continue }
+            if isKey(i, lex.chapter) { emit(["chapter"], i); i += 1; continue }
+            if isKey(i, lex.verse) { emit(["verse"], i); i += 1; continue }
+            if isKey(i, lex.from) { emit(["to"], i); i += 1; continue }      // "16 nundi 18 varaku": 16 to 18
+            if isKey(i, lex.until) { i += 1; continue }
+            if isKey(i, lex.next) { emit(["next"], i); i += 1; continue }
+            if isKey(i, lex.previous) { emit(["previous"], i); i += 1; continue }
+            // A name the recogniser split in two ("maththa i", "karanti eevulaku"), tried first so no half is left over.
+            if i + 1 < t.count, t[i + 1] != ReferenceParser.boundary, Int(t[i + 1]) == nil, number(i + 1) == nil,
+               !lex.fillers.contains(key(t[i + 1])), let b = bookMatch(key(tok + t[i + 1]), lex) { emit(b, i + 1); i += 2; continue }
+            if let b = bookMatch(k, lex) { emit(b, i); i += 1; continue }
+            emit([tok], i)
+            i += 1
+        }
+        return out
+    }
+
+    // MARK: Telugu
+
+    static let telugu: Lexicon = {
+        var lex = Lexicon()
+        // The books as the Telugu Bible (BSI OV) names them, romanized; numbered books by their stem (ordinal said apart).
+        let names = ["adikandamu", "nirgamakandamu", "leviyakandamu", "sankhyakandamu", "dvitiyopadesakandamu", "yehosuva",
+                     "nyayadhipatulu", "rutu", "samuyelu", "samuyelu", "rajulu", "rajulu", "dinavrttantamulu", "dinavrttantamulu",
+                     "ejra", "nehemya", "esteru", "yobu", "kirtanalu", "sametalu", "prasangi", "paramagitamu", "yesaya", "yirmiya",
+                     "vilapavakyamulu", "yehejkelu", "daniyelu", "hoseya", "yovelu", "amosu", "obadya", "yona", "mika", "nahumu",
+                     "habakkuku", "jephanya", "haggayi", "jekarya", "malaki", "mattayi", "marku", "luka", "yohanu", "apostalula",
+                     "roma", "korinthiyulaku", "korinthiyulaku", "galatiyulaku", "ephesiyulaku", "philippiyulaku", "kolossayulaku",
+                     "thessalonikayulaku", "thessalonikayulaku", "timotiki", "timotiki", "tituku", "philemonuku", "hebriyulaku",
+                     "yakobu", "peturu", "peturu", "yohanu", "yohanu", "yohanu", "yuda", "prakatana"]
+        func english(_ book: Int) -> [String] {
+            let e = Canon.data[book - 1].name.lowercased()
+            return (e.first?.isNumber == true ? String(e.dropFirst(2)) : e).split(separator: " ").map(String.init)
+        }
+        var seen = Set<String>()
+        for (i, n) in names.enumerated() where seen.insert(key(n)).inserted {   // 1/2 Kings etc.: one entry, the stem
+            lex.books.append((key(n), english(i + 1)))
+        }
+        // Spoken variants not in the Bible's own titles.
+        for (n, book) in [("yasheya", 23), ("kirthana", 19), ("samethalu", 20), ("romiyulaku", 45), ("hebreyulaku", 58), ("korinthi", 46),
+                          ("efesi", 49), ("philippi", 50), ("thessalonika", 52),
+                          ("tesha", 23)] {      // Whisper-Telugu's usual spelling of Isaiah (యెషయా) when said fast: "తేషా"
+            lex.books.append((key(n), english(book)))
+        }
+        let numbers: [(Int, Kind, [String])] = [
+            (1, .unit, ["okati", "okka", "okkati", "modati", "modatidi"]), (2, .unit, ["rendu", "rende"]), (3, .unit, ["mudu", "muru"]),
+            (4, .unit, ["nalugu", "nalgu"]), (5, .unit, ["aidu", "ayidu", "aithu"]), (6, .unit, ["aru"]), (7, .unit, ["edu"]),
+            (8, .unit, ["enimidi", "enmidi"]), (9, .unit, ["tommidi"]), (10, .unit, ["padi"]), (11, .unit, ["padakondu"]),
+            (12, .unit, ["pannendu", "pandrendu"]), (13, .unit, ["padamudu"]), (14, .unit, ["padnalugu", "padanalugu"]),
+            (15, .unit, ["padihenu", "padihaenu"]), (16, .unit, ["padaharu", "padiyaru"]), (17, .unit, ["padihedu"]),
+            (18, .unit, ["padhenimidi", "padenimidi"]), (19, .unit, ["pantommidi"]),
+            (20, .ten, ["iravai", "iruvai", "irai"]), (30, .ten, ["muppai"]), (40, .ten, ["nalabhai", "nalubhai"]), (50, .ten, ["yabhai", "ebhai"]),
+            (60, .ten, ["aravai"]), (70, .ten, ["debbai"]), (80, .ten, ["enabhai"]), (90, .ten, ["tombhai"]),
+            (100, .hundred, ["vanda", "nuru", "nuta", "nutha"]),
+        ]
+        for (v, kind, words) in numbers { for w in words { lex.numbers.append((stems(key(w))[0], v, kind)) } }
+        lex.ordinalOnly = [("idava", 5)].map { (key($0.0), $0.1) }
+        lex.teenEndings = [("kondu", 1), ("haru", 6), ("henu", 5), ("hedu", 7)].map { (stems(key($0.0))[0], $0.1) }
+        lex.chapter = ["adhya"].map(norm)
+        lex.verse = ["vachan"].map(norm)
+        lex.from = ["nund"].map(norm)
+        lex.until = ["varak"].map(norm)
+        lex.next = ["tarvat", "taruvat", "taravat"].map(norm)
+        lex.previous = ["mundat", "venak"].map(norm)
+        lex.fillers = Set(["suvarta", "suvartha", "suvaru", "patrika", "pustakam", "grantham"].map(key))
+        return lex
+    }()
+
+    /// Self-check of the mapping on recogniser output seen on a real Mac; runs under VC_INDICTEST.
+    static func selfTest() -> Bool {
+        let cases = [
+            ("yohaan suvaartha moodava adhyaayamu padahaarava vachanamu", "john chapter 3 verse 16"),
+            ("yohaanu moodu adhyaayam padaharu vachanam", "john chapter 3 verse 16"),
+            ("kirtanalu iravai moodava adhyaayamu okatava vachanamu chaduvudaam", "psalms chapter 23 verse 1 chaduvudaam"),
+            ("modati korinthiyulaku padamoodava adhyaayam naalugava vachanam", "1 corinthians chapter 13 verse 4"),
+            ("రోమా ఎనిమిదవ అధ్యాయము ఇరవై ఎనిమిదవ వచనము", "romans chapter 8 verse 28"),
+            ("tarvaata vachanam", "next verse"),
+            ("kirtanalu noota pantommidava adhyaayam", "psalms chapter 119"),
+            ("padahaarava vachanamu nundi padhenimidava vachanamu varaku", "verse 16 to verse 18"),
+            ("yoan suvaartha moodava adhhyayamu padaharava vachan", "john chapter 3 verse 16"),
+            ("modhati karanti eevulaku padamoodava adhyayamu naalugava vachanamu", "1 corinthians chapter 13 verse 4"),
+            ("maththa i suvaaru aithava adhyaayamum moodava vachanamum", "matthew chapter 5 verse 3"),
+            ("dilipiyulaku naalugava adhyaayamu padamoodava vachanamu", "philippians chapter 4 verse 13"),
+            ("Yohanu Subarta Mudava Adhyayamu Padaharava Vachanamu.", "john chapter 3 verse 16 |"),
+            ("1 corinthians pada moodava adhyayamu nalugava vachanamu", "1 corinthians chapter 13 verse 4"),
+            ("john murava adhyayamu pada harava vachanamu", "john chapter 3 verse 16"),
+            ("psalms irai moodava adhyayamu", "psalms chapter 23"),
+            ("kirtanalu nuta panthommidava adhyaayamu nuta idava vachanamu", "psalms chapter 119 verse 105"),
+            // Whisper-Telugu output from a real sermon (Telugu script, numbers as words).
+            ("నలభై రెండవ అధ్యాయం తేషా గ్రంథం", "chapter 42 isaiah"),
+            ("కీర్తన నలభై రెండు", "psalms 42"),
+            ("నేను యాభై మూడు చదువుతున్నాను", "నేను 53 చదువుతున్నాను"),
+            ("ఉన్నాయట", "ఉన్నాయట"), ("వాటిలో", "వాటిలో"), ("ఉన్నాయట వాటిలో", "ఉన్నాయట వాటిలో"), ("వాక్యభాగాలు", "వాక్యభాగాలు"),
+            ("అయితే నాలుగు వాక్యభాగాలు ఉన్నాయట వాటిలో మొదటిది ఇప్పుడు మనం చూడబోయేది", "అయితే 4 వాక్యభాగాలు ఉన్నాయట వాటిలో 1 ఇప్పుడు మనం చూడబోయేది"),
+            ("idi manaku telusu", "idi manaku telusu"),
+            ("devudu mannalanu yento preminchaadu Ayana manatho unnaadu", "devudu mannalanu yento preminchaadu ayana manatho unnaadu"),
+        ]
+        var ok = true
+        for (heard, want) in cases {
+            let got = map(ReferenceParser.tokenize(heard), telugu).joined(separator: " ")
+            if got != want { ok = false }
+            print("\(got == want ? "✓" : "✗") \(heard) → \(got)\(got == want ? "" : "   (want \(want))")")
+        }
+        return ok
+    }
+}
