@@ -160,6 +160,14 @@ struct Theme: Codable, Identifiable, Equatable {
             $0.panel = Box(x: 40, y: 830, w: 1840, h: 210); $0.panelColor = RGBA(0.95, 0.42, 0.17, 1); $0.panelRadius = 8
             $0.textColor = .white; $0.shadow = false; $0.transition = .cut; $0.showVerseNumbers = false   // no blended edges for the keyer
         },
+        preset("blackkey", "Lower Third · Black Key") {
+            // For an ATEM luma key over HDMI: pure black behind the lower third; the switcher keys the black out.
+            $0.background = .solid; $0.color1 = RGBA(0, 0, 0); $0.fontName = "SF Pro"; $0.weight = .bold; $0.uppercase = true
+            $0.box = Box(x: 60, y: 840, w: 1800, h: 190); $0.vAlign = .middle; $0.hAlign = .leading
+            $0.fontSize = 46; $0.autoSize = true; $0.refGap = 14; $0.refSize = 26; $0.refPosition = .above
+            $0.panel = Box(x: 40, y: 830, w: 1840, h: 210); $0.panelColor = RGBA(0.95, 0.42, 0.17, 1); $0.panelRadius = 8
+            $0.textColor = .white; $0.shadow = false; $0.transition = .cut; $0.showVerseNumbers = false
+        },
         preset("classic", "Classic Black") { _ in },
         preset("midnight", "Midnight") {
             $0.background = .gradient; $0.color1 = RGBA(0.04, 0.06, 0.18); $0.color2 = RGBA(0.16, 0.10, 0.34)

@@ -68,9 +68,15 @@ struct ConfidenceView: View {
     private var title: String {
         switch state.live {
         case .verse(let r)?: return (translation?.label(r) ?? r.label) + (translation.map { "  ·  \($0.id)" } ?? "")
-        case .slide(let sl)?: return sl.title
+        case .slide(let sl)?: return sl.title + (sl.section.map { "  ·  \($0)" } ?? "")
         case nil: return "—"
         }
+    }
+
+    /// Chord rows over lyric rows, when the live slide is a song with chords.
+    private var chordChart: [(chords: String, lyric: String)]? {
+        guard case .slide(let sl)? = state.live, let cp = sl.chords, cp.contains("[") else { return nil }
+        return cp.components(separatedBy: "\n").map(ChordPro.chordRows).filter { !$0.lyric.trimmingCharacters(in: .whitespaces).isEmpty }
     }
 
     // MARK: Current: fills whatever height is left
@@ -85,7 +91,24 @@ struct ConfidenceView: View {
 
     private func current(_ s: CGFloat, width: CGFloat) -> some View {
         GeometryReader { box in
-            if let text = currentText {
+            if let chart = chordChart {
+                // Menlo is fixed-width (0.6 em a letter): the longest row must fit across, and every row down.
+                let longest = chart.flatMap { [$0.chords.count, $0.lyric.count] }.max() ?? 1
+                let rows = chart.reduce(0.0) { $0 + ($1.chords.isEmpty ? 1.2 : 2.4) } + Double(chart.count) * 0.25
+                let size = min(box.size.width / (0.61 * Double(max(longest, 1))), box.size.height * 0.94 / rows, 120 * s)
+                VStack(alignment: .leading, spacing: size * 0.25) {
+                    ForEach(Array(chart.enumerated()), id: \.offset) { _, row in
+                        VStack(alignment: .leading, spacing: 0) {
+                            if !row.chords.isEmpty {
+                                Text(row.chords).font(.custom("Menlo-Bold", size: size)).foregroundStyle(Color(red: 1, green: 0.8, blue: 0.3))
+                            }
+                            Text(row.lyric).font(.custom("Menlo", size: size))
+                        }
+                        .lineLimit(1).fixedSize()
+                    }
+                }
+                .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
+            } else if let text = currentText {
                 let size = TextFitter.fit(text: text, theme: Self.fit, width: box.size.width, height: box.size.height * 0.94, maxSize: 190 * s)
                 Text(text).font(.system(size: size, weight: .medium)).lineSpacing(size * 0.12).minimumScaleFactor(0.7)
                     .frame(width: box.size.width, height: box.size.height, alignment: .topLeading)
@@ -97,16 +120,30 @@ struct ConfidenceView: View {
 
     // MARK: Next: a quarter of the screen, as big as it fits
 
+    /// The next verse, or the next slide of what's being presented.
+    private var upNext: (label: String, text: String)? {
+        switch state.live {
+        case .verse(let r)?:
+            guard let tr = translation, let n = tr.step(r, by: 1) else { return nil }
+            return (tr.label(n), tr.text(for: n))
+        case .slide?:
+            let i = state.activeSlideIndex + 1
+            guard state.activeSlides.indices.contains(i) else { return nil }
+            let n = state.activeSlides[i]
+            return (n.section ?? n.title, n.body.isEmpty ? n.title : n.body)
+        case nil: return nil
+        }
+    }
+
     @ViewBuilder private func next(_ s: CGFloat, width: CGFloat) -> some View {
-        if case .verse(let r)? = state.live, let tr = translation, let n = tr.step(r, by: 1) {
-            let text = tr.text(for: n)
+        if let (label, text) = upNext {
             let boxH = 250 * s
             VStack(alignment: .leading, spacing: 10 * s) {
                 HStack(spacing: 14 * s) {
                     Text("NEXT").font(.system(size: 26 * s, weight: .heavy)).foregroundStyle(.black)
                         .padding(.horizontal, 12 * s).padding(.vertical, 3 * s)
                         .background(Color.white.opacity(0.6), in: RoundedRectangle(cornerRadius: 6 * s))
-                    Text(tr.label(n)).font(.system(size: 30 * s, weight: .bold)).foregroundStyle(.white.opacity(0.6))
+                    Text(label).font(.system(size: 30 * s, weight: .bold)).foregroundStyle(.white.opacity(0.6))
                 }
                 let size = TextFitter.fit(text: text, theme: Self.fit, width: width, height: (boxH - 56 * s) * 0.94, maxSize: 72 * s)
                 Text(text).font(.system(size: size, weight: .regular)).lineSpacing(size * 0.12).minimumScaleFactor(0.7).foregroundStyle(.white.opacity(0.6))

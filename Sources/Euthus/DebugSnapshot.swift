@@ -100,6 +100,54 @@ enum DebugSnapshot {
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
         await SuiteRunner.run(state: state)
+        // `VC_CHORDTEST=1` checks the ChordPro reader, converter and transpose.
+        if ProcessInfo.processInfo.environment["VC_CHORDTEST"] != nil {
+            print(ChordPro.selfTest() ? "chordpro: all pass" : "chordpro: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
+        // `VC_UGTEST="way maker"` searches Ultimate Guitar, imports the top result and prints its slides.
+        if let q = ProcessInfo.processInfo.environment["VC_UGTEST"] {
+            do {
+                let results = try await UltimateGuitar.search(q)
+                print("ug: \(results.count) results; top:", results.prefix(3).map { "\($0.song) – \($0.artist) (\($0.votes))" })
+                if let top = results.first {
+                    let sheet = try await UltimateGuitar.sheet(top.url)
+                    let slides = ChordPro.slides(ChordPro.normalize(sheet.content), title: sheet.song)
+                    print("ug: \(sheet.song) key \(sheet.key): \(slides.count) slides; sections:", Array(Set(slides.compactMap(\.section))).sorted())
+                    print("ug: first slide audience ↓\n\(slides.first?.body ?? "-")\nug: stage ↓\n\(slides.first?.chords ?? "-")")
+                }
+            } catch { print("ug: error", error.localizedDescription) }
+            fflush(stdout); NSApp.terminate(nil); return
+        }
+        // `VC_SONGSNAP=<folder>` presents a sample song and renders the audience, stage and lower-third outputs to PNGs there.
+        if let dir = ProcessInfo.processInfo.environment["VC_SONGSNAP"] {
+            let text = ChordPro.normalize("""
+            [Verse 1]
+            G              D
+            Amazing grace, how sweet the sound
+                   Em        C
+            That saved a wretch like me
+            G           D
+            I once was lost
+                  C       G
+            But now am found
+            """)
+            state.present(slides: ChordPro.slides(text, title: "Amazing Grace"), at: 0)
+            let views: [(String, AnyView)] = [
+                ("audience", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets[0], animated: false))),
+                ("lowerthird", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets.first { $0.id == "greenkey" }!, animated: false))),
+                ("stage", AnyView(ConfidenceView(output: "main").environmentObject(state).frame(width: 1920, height: 1080))),
+            ]
+            for (name, view) in views {
+                let r = ImageRenderer(content: view); r.scale = 0.5
+                if let img = r.nsImage, let tiff = img.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff),
+                   let png = rep.representation(using: .png, properties: [:]) {
+                    try? png.write(to: URL(fileURLWithPath: dir).appendingPathComponent("\(name).png"))
+                    print("songsnap: \(name).png")
+                }
+            }
+            fflush(stdout); NSApp.terminate(nil); return
+        }
         // `VC_INDICTEST=1` checks the Telugu speech mapping on recogniser output seen on a real Mac.
         if ProcessInfo.processInfo.environment["VC_INDICTEST"] != nil {
             print(IndicSpeech.selfTest() ? "indic: all pass" : "indic: FAILURES"); fflush(stdout)

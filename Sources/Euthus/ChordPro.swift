@@ -1,0 +1,305 @@
+import Foundation
+
+/// ChordPro songs: the format the church pastes into Proclaim. Lines carry inline chords (`[G]Amazing [D]grace`),
+/// a section label line ("Verse 1", "[Chorus]", "Chorus:", `{soc}`) starts a section, and a blank line ends a slide.
+/// Chords-over-lyrics sheets (Ultimate Guitar, websites) are converted with the same rules as the user's
+/// chords-pro-convertor (index.html doConvert), so a song comes out exactly as it does there.
+enum ChordPro {
+    private static let chromatic = ["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"]
+    private static let enharmonic = ["Db": "C#", "Eb": "D#", "Gb": "F#", "Ab": "G#", "Bb": "A#"]
+    private static let chordRE = try! NSRegularExpression(pattern:
+        #"^[A-G][b#]?(m|maj|min|sus|dim|aug|add|7|9|11|13|6|2|4|5|maj7|m7|dim7|aug7|sus2|sus4|m9|maj9)?[0-9]*(\/[A-G][b#]?)?(\*)?$"#)
+    private static let sectionNames = "Verse|Chorus|Bridge|Intro|Outro|Pre-Chorus|Prechorus|Tag|Instrumental|Interlude|Refrain|Ending|Vamp"
+    private static let bracketSectionRE = try! NSRegularExpression(pattern: #"^\[(\#(sectionNames))[^\]]*\]$"#, options: .caseInsensitive)
+    private static let plainSectionRE = try! NSRegularExpression(pattern: #"^(\#(sectionNames))(\s+\d+)?:?$"#, options: .caseInsensitive)
+    private static let inlineChordRE = try! NSRegularExpression(pattern: #"\[[A-G][b#]?[^\]]*\]"#)
+    private static let anyBracketRE = try! NSRegularExpression(pattern: #"\[[^\]]*\]"#)
+
+    private static func matches(_ re: NSRegularExpression, _ s: String) -> Bool {
+        re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
+    }
+
+    static func isChord(_ token: String) -> Bool { matches(chordRE, token) }
+
+    static func isChordOnlyLine(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return !t.isEmpty && t.split(whereSeparator: \.isWhitespace).allSatisfy { isChord(String($0)) }
+    }
+
+    static func isSectionLine(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        return matches(bracketSectionRE, t) || matches(plainSectionRE, t)
+    }
+
+    private static func isInlineChordLine(_ line: String) -> Bool { matches(inlineChordRE, line) }
+
+    private static func isRhythmLine(_ line: String) -> Bool {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard !t.isEmpty else { return false }
+        if t.allSatisfy({ $0 == "|" || $0 == "/" || $0 == " " }) { return true }
+        // "| G / / / | C / / / |": only chords, bars and slashes, with at least one slash.
+        let tokens = t.replacingOccurrences(of: "|", with: " ").split(separator: " ").map(String.init)
+        return t.contains("/") && tokens.allSatisfy { $0 == "/" || isChord($0) }
+    }
+
+    /// Text holds ChordPro already (inline chords or {directives}) rather than chords sitting above lyrics.
+    static func isChordPro(_ text: String) -> Bool {
+        text.split(separator: "\n").contains { line in
+            let t = line.trimmingCharacters(in: .whitespaces)
+            return isInlineChordLine(t) && !isSectionLine(t) || (t.hasPrefix("{") && t.hasSuffix("}"))
+        }
+    }
+
+    // MARK: Chords-over-lyrics → ChordPro (port of doConvert)
+
+    static func mergeChordLyric(_ chordLine: String, _ lyricLine: String) -> String {
+        let chars = Array(chordLine)
+        var chords: [(String, Int)] = []
+        var i = 0
+        while i < chars.count {
+            if chars[i].isWhitespace { i += 1; continue }
+            let start = i
+            while i < chars.count, !chars[i].isWhitespace { i += 1 }
+            chords.append((String(chars[start..<i]), start))
+        }
+        guard let last = chords.last else { return trimEnd(lyricLine) }
+        var lyric = Array(lyricLine)
+        if lyric.count < last.1 { lyric += Array(repeating: " ", count: last.1 - lyric.count) }
+        var out = "", pos = 0
+        for (chord, col) in chords {
+            if col > pos { out += String(lyric[pos..<col]) }
+            pos = col
+            out += "[\(chord)]"
+        }
+        out += String(lyric[pos...])
+        return trimEnd(out)
+    }
+
+    /// Converts a chords-over-lyrics sheet. Lines go two to a slide, as in the converter the church already uses.
+    static func convert(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        func isLyric(_ l: String) -> Bool {
+            let t = l.trimmingCharacters(in: .whitespaces)
+            return !t.isEmpty && !isChordOnlyLine(t) && !isSectionLine(t) && !isRhythmLine(t) && !isInlineChordLine(t)
+        }
+        var items: [(text: String, section: Bool)] = []
+        var i = 0
+        while i < lines.count {
+            let line = lines[i], t = line.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { i += 1; continue }
+            if isSectionLine(t) {
+                var label = t
+                if label.hasPrefix("[") { label.removeFirst() }
+                if label.hasSuffix("]") { label.removeLast() }
+                items.append((label, true)); i += 1; continue
+            }
+            if isRhythmLine(t) {
+                let tokens = t.replacingOccurrences(of: "|", with: " ").replacingOccurrences(of: "/", with: " ")
+                    .split(separator: " ").map(String.init).filter(isChord)
+                let deduped = tokens.enumerated().filter { $0.offset == 0 || tokens[$0.offset - 1] != $0.element }.map(\.element)
+                if !deduped.isEmpty { items.append((deduped.map { "[\($0)]" }.joined(separator: " "), false)) }
+                i += 1; continue
+            }
+            if isInlineChordLine(t) { items.append((line, false)); i += 1; continue }
+            if isChordOnlyLine(t) {
+                let next = i + 1 < lines.count ? lines[i + 1] : ""
+                if isLyric(next) { items.append((mergeChordLyric(line, next), false)); i += 2 }
+                else { items.append((t.split(whereSeparator: \.isWhitespace).map { "[\($0)]" }.joined(separator: " "), false)); i += 1 }
+                continue
+            }
+            items.append((line, false)); i += 1
+        }
+        var out: [String] = []
+        var count = 0
+        for (j, item) in items.enumerated() {
+            if item.section {
+                if !out.isEmpty { out.append("") }
+                out.append(item.text); count = 0
+            } else {
+                out.append(item.text); count += 1
+                if count == 2 {
+                    if j + 1 < items.count, !items[j + 1].section { out.append("") }
+                    count = 0
+                }
+            }
+        }
+        return trimEnd(out.joined(separator: "\n"))
+    }
+
+    /// Pasted text in the form songs are stored in: ChordPro stays as it is, a chords-over-lyrics sheet is converted.
+    static func normalize(_ text: String) -> String { isChordPro(text) ? text : convert(text) }
+
+    // MARK: Transpose
+
+    static func transposeChord(_ chord: String, _ steps: Int) -> String {
+        // The bass note after a slash moves too (G/B → A/C#).
+        if let slash = chord.firstIndex(of: "/") {
+            return transposeChord(String(chord[..<slash]), steps) + "/" + transposeChord(String(chord[chord.index(after: slash)...]), steps)
+        }
+        guard let first = chord.first, "ABCDEFG".contains(first) else { return chord }
+        var root = String(first)
+        var rest = chord.dropFirst()
+        if let acc = rest.first, acc == "#" || acc == "b" { root.append(acc); rest = rest.dropFirst() }
+        guard let idx = chromatic.firstIndex(of: enharmonic[root] ?? root) else { return chord }
+        return chromatic[((idx + steps) % 12 + 12) % 12] + rest
+    }
+
+    static func transpose(_ text: String, _ steps: Int) -> String {
+        guard steps % 12 != 0 else { return text }
+        var out = text
+        for m in inlineChordRE.matches(in: text, range: NSRange(text.startIndex..., in: text)).reversed() {
+            guard let r = Range(m.range, in: text) else { continue }
+            let chord = String(text[r].dropFirst().dropLast())
+            out.replaceSubrange(Range(m.range, in: out)!, with: "[\(transposeChord(chord, steps))]")
+        }
+        return out
+    }
+
+    // MARK: Reading a song
+
+    struct Meta { var title: String?; var artist: String?; var key: String? }
+
+    static func meta(_ text: String) -> Meta {
+        var m = Meta()
+        for line in text.split(separator: "\n") {
+            guard let (name, value) = directive(String(line)) else { continue }
+            switch name {
+            case "title", "t": m.title = value
+            case "artist", "subtitle", "st": if m.artist == nil { m.artist = value }
+            case "key": m.key = value
+            default: break
+            }
+        }
+        return m
+    }
+
+    private static func directive(_ line: String) -> (String, String)? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        guard t.hasPrefix("{"), t.hasSuffix("}") else { return nil }
+        let inner = t.dropFirst().dropLast()
+        let parts = inner.split(separator: ":", maxSplits: 1)
+        guard let first = parts.first else { return nil }
+        let name = first.trimmingCharacters(in: .whitespaces).lowercased()
+        return (name, parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : "")
+    }
+
+    /// The lyric with the chords taken out.
+    static func lyric(_ line: String) -> String {
+        let stripped = anyBracketRE.stringByReplacingMatches(in: line, range: NSRange(line.startIndex..., in: line), withTemplate: "")
+        return stripped.split(separator: " ", omittingEmptySubsequences: true).joined(separator: " ")
+    }
+
+    /// Chord row and lyric row for the stage screen, with each chord over the letter it sits on.
+    static func chordRows(_ line: String) -> (chords: String, lyric: String) {
+        var chords = "", lyric = ""
+        var i = line.startIndex
+        while i < line.endIndex {
+            if line[i] == "[", let close = line[i...].firstIndex(of: "]") {
+                let chord = String(line[line.index(after: i)..<close])
+                if chords.count > lyric.count { lyric += String(repeating: " ", count: chords.count - lyric.count) }   // two chords on one letter: push the words along
+                chords += String(repeating: " ", count: lyric.count - chords.count) + chord + " "
+                i = line.index(after: close)
+            } else {
+                lyric.append(line[i]); i = line.index(after: i)
+            }
+        }
+        return (trimEnd(chords), trimEnd(lyric))
+    }
+
+    /// A section label line: "Verse 1", "[Chorus]", "Chorus:" (the old Euthus format), or a {soc}/{c: Bridge} directive.
+    private static func sectionLabel(_ line: String) -> String? {
+        let t = line.trimmingCharacters(in: .whitespaces)
+        if isSectionLine(t) { return t.trimmingCharacters(in: CharacterSet(charactersIn: "[]:")).trimmingCharacters(in: .whitespaces) }
+        if let (name, value) = directive(t) {
+            switch name {
+            case "soc", "start_of_chorus": return value.isEmpty ? "Chorus" : value
+            case "sov", "start_of_verse": return value.isEmpty ? "Verse" : value
+            case "sob", "start_of_bridge": return value.isEmpty ? "Bridge" : value
+            case "c", "comment", "ci", "comment_italic": return value.isEmpty || value.count > 30 ? nil : value
+            default: return nil
+            }
+        }
+        if t.hasSuffix(":"), t.count <= 30, !isInlineChordLine(t) { return String(t.dropLast()) }
+        return nil
+    }
+
+    /// The song as slides: one per blank-line block, chords kept for the stage screen and taken out for everyone else.
+    static func slides(_ text: String, title: String) -> [Slide] {
+        var slides: [Slide] = []
+        var section: String?
+        var block: [String] = []
+        func flush() {
+            let lyrics = block.map(lyric).filter { !$0.isEmpty }
+            if !lyrics.isEmpty {
+                slides.append(Slide(kind: .lyric, title: title, body: lyrics.joined(separator: "\n"),
+                                    chords: block.joined(separator: "\n"), section: section))
+            }
+            block = []
+        }
+        for raw in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
+            let t = raw.trimmingCharacters(in: .whitespaces)
+            if t.isEmpty { flush(); continue }
+            if let label = sectionLabel(t) { flush(); section = label; continue }
+            if directive(t) != nil { continue }               // {title:}, {key:}, {eoc} and the like are not lyrics
+            block.append(trimEnd(raw))
+        }
+        flush()
+        return slides
+    }
+
+    private static func trimEnd(_ s: String) -> String {
+        var s = s
+        while let last = s.last, last.isWhitespace { s.removeLast() }
+        return s
+    }
+
+    // MARK: Self-test (VC_CHORDTEST=1)
+
+    static func selfTest() -> Bool {
+        var ok = true
+        func check(_ name: String, _ got: Any, _ want: Any) {
+            let pass = "\(got)" == "\(want)"
+            if !pass { ok = false }
+            print(pass ? "  ok  " : "  FAIL", name, pass ? "" : "→ got \(got) want \(want)")
+        }
+        let ug = """
+        [Verse 1]
+        G              D
+        Amazing grace, how sweet the sound
+               Em        C
+        That saved a wretch like me
+        G           D
+        I once was lost
+              C       G
+        But now am found
+
+        [Chorus]
+        | G / / / | C / / / |
+        C          G
+        My chains are gone
+        """
+        let cp = convert(ug)
+        check("section label", cp.components(separatedBy: "\n").first ?? "", "Verse 1")
+        check("merge chords", cp.components(separatedBy: "\n")[1], "[G]Amazing grace, [D]how sweet the sound")
+        check("two lines a slide", cp.contains("me\n\n[G]I once"), true)
+        check("rhythm line", cp.contains("[G] [C]"), true)
+        check("already ChordPro untouched", normalize(cp), cp)
+        let s = slides(cp, title: "Amazing Grace")
+        check("slide count", s.count, 3)                       // the rhythm-only line has no lyric, so it adds no slide
+        check("audience has no chords", s[0].body, "Amazing grace, how sweet the sound\nThat saved a wretch like me")
+        check("stage keeps chords", s[0].chords?.contains("[Em]") ?? false, true)
+        check("section on slide", s[2].section ?? "", "Chorus")
+        check("chord rows", chordRows("[G]Amazing grace, how [D]sweet").chords, "G" + String(repeating: " ", count: 18) + "D")
+        check("chords on one letter", chordRows("[G][D]Amen"), (chords: "G D", lyric: "  Amen"))
+        check("transpose", transpose("[G]a [D/F#]b [Bb]c", 2), "[A]a [E/G#]b [C]c")
+        check("transpose down", transposeChord("C", -1), "B")
+        let old = "Verse 1:\nFirst line\nSecond line\n\nChorus:\nChorus line"
+        check("old format", slides(old, title: "Old").map { "\($0.section ?? "")=\($0.body)" },
+              ["Verse 1=First line\nSecond line", "Chorus=Chorus line"])
+        let dir = "{title: How Great}\n{key: A}\n{soc}\n[A]How great is [E]our God\n{eoc}"
+        check("directives", meta(dir).title ?? "", "How Great")
+        check("soc section", slides(dir, title: "x").first?.section ?? "", "Chorus")
+        check("chords-over-lyrics detected", isChordPro(ug), false)
+        return ok
+    }
+}

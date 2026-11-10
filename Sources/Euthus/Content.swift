@@ -7,6 +7,9 @@ struct Slide: Identifiable, Codable, Equatable {
     var title: String
     var body: String = ""
     var ref: VerseRef?
+    /// Song slides: the ChordPro lines (chords kept) for the stage screen, and the section they belong to.
+    var chords: String? = nil
+    var section: String? = nil
 }
 
 /// What an output is showing right now.

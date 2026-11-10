@@ -4,6 +4,8 @@ struct Song: Identifiable, Codable, Equatable {
     var id = UUID()
     var title = "New song"
     var author = ""
+    var key: String?
+    var ccli: String?
     /// Sections separated by a blank line. A first line ending in ":" (e.g. "Chorus:") labels the section.
     var lyrics = ""
 
