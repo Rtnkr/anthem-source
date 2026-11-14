@@ -390,7 +390,8 @@ struct SongsView: View {
                 Menu {
                     Button { newSong() } label: { Label("New Song", systemImage: "square.and.pencil") }
                     Button { importSong() } label: { Label("Import ChordPro File…", systemImage: "square.and.arrow.down") }
-                    Button { showUG = true } label: { Label("Find on Ultimate Guitar…", systemImage: "globe") }
+                    Button { showUG = true } label: { Label(state.isPro ? "Find on Ultimate Guitar…" : "Find on Ultimate Guitar… (Pro)", systemImage: "globe") }
+                        .disabled(!state.isPro)
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("Add a song")

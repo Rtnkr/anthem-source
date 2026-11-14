@@ -77,7 +77,7 @@ private struct SermonDetail: View {
 
                 HStack {
                     Button { state.generateNotes(for: session.id) } label: { Label(live.notes == nil ? "Generate notes" : "Regenerate notes", systemImage: "sparkles") }
-                        .disabled(state.notesBusy)
+                        .disabled(state.notesBusy || !state.isPro).help(state.isPro ? "" : "Sermon notes are part of Euthus Pro")
                     if state.notesBusy { ProgressView().controlSize(.small) }
                     Text(state.notesStatus).font(.caption).foregroundStyle(.secondary)
                 }

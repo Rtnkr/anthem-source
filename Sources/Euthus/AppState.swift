@@ -168,6 +168,28 @@ final class AppState: ObservableObject {
     var stageContent: LiveContent? { outputsLive ? live : heldLive }
 
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
+
+    // MARK: Pro
+
+    @Published var licence: Licence? = Licence.saved.flatMap { Licence.verify($0) } {
+        didSet { applyOutputs(); if DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() } }
+    }
+    var isPro: Bool { licence != nil }
+
+    /// Saves and applies a pasted key; false if it isn't a valid Euthus Pro key.
+    func enterLicence(_ key: String) -> Bool {
+        guard let l = Licence.verify(key) else { return false }
+        Licence.saved = key.trimmingCharacters(in: .whitespacesAndNewlines); licence = l
+        return true
+    }
+
+    /// What an output actually does: Free drives one screen (Main Output, not NDI); the other outputs keep their
+    /// settings and come back with Pro.
+    func effectiveOutput(_ id: String) -> OutputConfig {
+        var c = outputConfig(id)
+        if !isPro, id != "main" || c.target == "ndi" { c.enabled = false }
+        return c
+    }
     func outputTheme(_ id: String) -> Theme {
         var t = themes.theme(outputConfig(id).themeID)
         // Lower-third style themes are transparent so the stream can key them; a picture must not fill them.
@@ -227,7 +249,7 @@ final class AppState: ObservableObject {
         }
         cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI(); self?.publishLink() } })
         link.onReceive = { [weak self] s in self?.applyLinked(s) }
-        if settings.link, DebugSnapshot.path == nil { link.start() }      // test runs never join the real Macs
+        if settings.link, isPro, DebugSnapshot.path == nil { link.start() }      // test runs never join the real Macs
         remote.perform = { [weak self] action, value in
             guard let self else { return "not ready" }
             return self.remoteAction(action, value)
@@ -260,7 +282,7 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
-        if settings.link != old.link, DebugSnapshot.path == nil { settings.link ? link.start() : link.stop() }
+        if settings.link != old.link, DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
     }
 
@@ -1026,10 +1048,10 @@ final class AppState: ObservableObject {
 
     func applyOutputs() {
         for id in Self.outputIDs {
-            let cfg = outputConfig(id)
+            let cfg = effectiveOutput(id)
             ndi.configure(channel: id, enabled: cfg.enabled && cfg.target == "ndi", name: cfg.ndiName, format: cfg.format)
         }
-        if uiReady { windows.sync(outputs: Self.outputIDs.map { ($0, outputTitle($0), outputConfig($0)) }, state: self) }
+        if uiReady { windows.sync(outputs: Self.outputIDs.map { ($0, outputTitle($0), effectiveOutput($0)) }, state: self) }
         pushNDI()
     }
 
@@ -1089,7 +1111,7 @@ final class AppState: ObservableObject {
 
     func generateNotes(for id: UUID) {
         if id == currentID { persistCurrent() }
-        guard let s = sessions.first(where: { $0.id == id }), !notesBusy else { return }
+        guard isPro, let s = sessions.first(where: { $0.id == id }), !notesBusy else { return }
         notesBusy = true
         notesStatus = "Starting…"
         let transcript = s.transcript

@@ -188,7 +188,8 @@ struct LanguageSettings: View {
             SettingRow(title: "Transcription language", detail: "Choose the accent or language the speaker uses. A model downloads the first time you listen.") {
                 Picker("", selection: $state.settings.speech.localeID) {
                     ForEach(locales, id: \.identifier) { l in
-                        Text(Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier).tag(l.identifier)
+                        Text((Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier) + (indianLocked(l) ? " (Pro)" : ""))
+                            .tag(l.identifier).selectionDisabled(indianLocked(l))
                     }
                     if !locales.contains(where: { $0.identifier == state.settings.speech.localeID }) {
                         Text(state.settings.speech.localeID).tag(state.settings.speech.localeID)
@@ -208,14 +209,20 @@ struct LanguageSettings: View {
     }
 }
 
+extension LanguageSettings {
+    /// Indian-language listening is part of Pro.
+    func indianLocked(_ l: Locale) -> Bool { !state.isPro && IndicSpeech.lexicon(for: l.identifier) != nil }
+}
+
 struct LinkSettings: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
         VStack(spacing: 0) {
             SettingRow(title: "Link with other Macs", detail: "Euthus Macs on the same network show the same verse. Either Mac can drive; each keeps its own outputs and themes — e.g. one feeds the livestream, the other the projector and confidence screen.") {
-                Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch)
+                Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch).disabled(!state.isPro)
             }
+            if !state.isPro { ProNote(text: "Linking Macs is part of Euthus Pro.") }
             VStack(alignment: .leading, spacing: 10) {
                 Text("This Mac: \(state.link.name)").font(.headline)
                 if !state.settings.link {
@@ -326,6 +333,7 @@ struct OutputSettingsSheet: View {
         ModalFrame(title: "Output settings", close: close) {
             ScrollView {
                 VStack(spacing: 0) {
+                    if !state.isPro { ProNote(text: "Euthus Free drives one screen: Main Output. The other outputs, the stage screen, the ATEM lower third and NDI need Pro; their settings are kept.") }
                     ForEach(AppState.outputIDs, id: \.self) { id in outputBlock(id) }
                     ndiBlock
                 }
@@ -539,6 +547,55 @@ struct LexiconSheet: View {
                         }
                     }
                 }
+            }
+            .padding(24)
+        }
+    }
+}
+
+/// A one-line "this needs Pro" note with a way in.
+struct ProNote: View {
+    @EnvironmentObject var state: AppState
+    let text: String
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "lock.fill").foregroundStyle(UI.dim)
+            Text(text).font(.callout).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Enter licence…") { state.sheet = .licence }
+        }
+        .padding(.horizontal, 24).padding(.vertical, 12)
+    }
+}
+
+/// Paste a Pro key; it's checked on this Mac, no internet needed.
+struct LicenceSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var key = ""
+    @State private var failed = false
+
+    var body: some View {
+        ModalFrame(title: "Euthus Pro", close: close) {
+            VStack(alignment: .leading, spacing: 14) {
+                if let l = state.licence {
+                    Label("Pro is active", systemImage: "checkmark.seal.fill").font(.title3.weight(.semibold)).foregroundStyle(.green)
+                    Text("Licensed to \(l.name) (\(l.email))").font(.body)
+                    Text(l.expires.map { "Renews by \($0.formatted(date: .long, time: .omitted))." } ?? "Lifetime licence.").foregroundStyle(UI.dim)
+                    Button("Remove licence from this Mac", role: .destructive) { Licence.saved = nil; state.licence = nil }
+                } else {
+                    Text("Pro adds up to four outputs (stage screen, ATEM lower third), NDI, linking two Macs, Indian-language listening, Ultimate Guitar import and sermon notes.")
+                        .fixedSize(horizontal: false, vertical: true)
+                    TextEditor(text: $key).font(.callout.monospaced()).frame(height: 90)
+                        .overlay(RoundedRectangle(cornerRadius: 6).stroke(failed ? Color.red : UI.stroke))
+                    if failed { Text("That key isn't valid, or it has expired.").font(.callout).foregroundStyle(.red) }
+                    HStack {
+                        Spacer()
+                        Button("Unlock Pro") { failed = !state.enterLicence(key) }.buttonStyle(.borderedProminent)
+                            .disabled(key.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    }
+                }
+                Spacer()
             }
             .padding(24)
         }

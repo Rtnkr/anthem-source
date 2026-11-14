@@ -100,6 +100,13 @@ enum DebugSnapshot {
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
         await SuiteRunner.run(state: state)
+        if ProcessInfo.processInfo.environment["VC_LICENCETEST"] != nil {
+            print(Licence.selfTest() ? "licence: all pass" : "licence: FAILURES")
+            // `VC_LICENCEKEY=<key>` also checks a key made by tools/licence/make_licence.swift against the shipped public key.
+            if let k = ProcessInfo.processInfo.environment["VC_LICENCEKEY"] { print("licence: real key ->", Licence.verify(k).map { "\($0.name), expires \($0.expires?.description ?? "never")" } ?? "REJECTED") }
+            fflush(stdout)
+            NSApp.terminate(nil); return
+        }
         if ProcessInfo.processInfo.environment["VC_PLANTEST"] != nil {
             print(ServicePlan.selfTest() ? "plan: all pass" : "plan: FAILURES"); fflush(stdout)
             NSApp.terminate(nil); return

@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable { case scriptures = "Scriptures", slides = "Slides", songs = "Songs"; var id: String { rawValue } }
-enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon; var id: String { rawValue } }
+enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon, licence; var id: String { rawValue } }
 
 struct MainView: View {
     @EnvironmentObject var state: AppState
@@ -50,6 +50,7 @@ struct MainView: View {
             case .alerts: AlertsSheet(close: { state.sheet = nil }).frame(width: 640, height: 520)
             case .help: HelpSheet(close: { state.sheet = nil }).frame(width: 760, height: 640)
             case .lexicon: LexiconSheet(close: { state.sheet = nil }).frame(width: 680, height: 560)
+            case .licence: LicenceSheet(close: { state.sheet = nil }).frame(width: 560, height: 420)
             } }
         }
     }
@@ -160,7 +161,7 @@ struct OutputPreview: View {
                          alert: state.alert, blackout: state.blackout)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(alignment: .topTrailing) {
-                    if !state.outputConfig(output).enabled { Text("OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
+                    if !state.effectiveOutput(output).enabled { Text(state.outputConfig(output).enabled ? "PRO" : "OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
                 }
         }
     }

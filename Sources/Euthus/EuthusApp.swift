@@ -46,7 +46,10 @@ struct EuthusApp: App {
         }
         .defaultSize(width: 1500, height: 900)
         .commands {
-            CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater.updater) }
+            CommandGroup(after: .appInfo) {
+                CheckForUpdatesButton(updater: updater.updater)
+                Button(state.isPro ? "Euthus Pro" : "Enter Pro Licence…") { state.sheet = .licence }
+            }
             CommandMenu("Output") {
                 Button("Show Selected") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil && state.takePreviewSlide == nil)
                 Button(state.outputsLive ? "Switch to Preview" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
