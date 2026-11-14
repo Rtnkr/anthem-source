@@ -51,7 +51,7 @@ struct EuthusApp: App {
                 Button("Show Selected") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil && state.takePreviewSlide == nil)
                 Button(state.outputsLive ? "Switch to Preview" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
                 Button(state.blackout ? "Unblank Screen" : "Blank Screen") { state.blackout.toggle() }.keyboardShortcut("b")
-                Button("Clear Text") { state.clear() }.keyboardShortcut("k").disabled(state.cleared || state.live == nil)
+                Button("Clear Text (⌘C)") { state.clear() }.keyboardShortcut("k").disabled(state.cleared || state.live == nil)
                 Divider()
                 Button(state.timerStart == nil ? "Start Timer" : "Restart Timer") { state.timerStart = Date() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Stop Timer") { state.timerStart = nil }.disabled(state.timerStart == nil).keyboardShortcut("r", modifiers: [.command, .shift, .option])

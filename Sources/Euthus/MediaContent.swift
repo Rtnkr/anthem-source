@@ -13,7 +13,9 @@ final class MediaPlayer: ObservableObject {
     @Published private(set) var file: String?
     @Published private(set) var playing = false
     @Published private(set) var ended = false
-    @Published var muted = false { didSet { player.isMuted = muted } }
+    @Published var muted = false { didSet { player.isMuted = muted || offAir } }
+    /// Preview mode: a video still plays on the monitors here but makes no sound in the room.
+    var offAir = false { didSet { player.isMuted = muted || offAir } }
     @Published var loop = false
     @Published private(set) var time: Double = 0
     @Published private(set) var duration: Double = 0

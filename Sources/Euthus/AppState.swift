@@ -35,7 +35,17 @@ final class AppState: ObservableObject {
     @Published var live: LiveContent? { didSet { if live != oldValue { cleared = false; MediaPlayer.shared.follow(live) } } }   // new content un-clears the screen
     /// "Clear text": audience outputs show their background only; the confidence screen keeps the verse for the preacher.
     @Published var cleared = false
-    @Published var outputsLive = true          // the ON AIR toggle
+    /// ON AIR. Off = Preview: everything still reaches Program and the monitors here, while the real screens hold the
+    /// picture they had when it was switched off.
+    @Published var outputsLive = true {
+        didSet {
+            guard outputsLive != oldValue else { return }
+            if !outputsLive { heldLive = live; heldCleared = cleared }
+            MediaPlayer.shared.offAir = !outputsLive
+        }
+    }
+    private(set) var heldLive: LiveContent?
+    private var heldCleared = false
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
     @Published var tab: Tab = .scriptures      // the library view under the monitors (top-bar picker)
@@ -145,7 +155,12 @@ final class AppState: ObservableObject {
     // MARK: Accessors
 
     var translation: Translation? { translations.first { $0.id == selectedID } ?? translations.first }
-    var displayed: LiveContent? { outputsLive && !cleared ? live : nil }
+    /// What the real screens show.
+    var displayed: LiveContent? { outputsLive ? (cleared ? nil : live) : (heldCleared ? nil : heldLive) }
+    /// What the monitors in this window show: always the current Program, On Air or not.
+    var monitored: LiveContent? { cleared ? nil : live }
+    /// The stage screen keeps words on Clear, so it follows `live` (or the held picture while in Preview).
+    var stageContent: LiveContent? { outputsLive ? live : heldLive }
 
     func outputConfig(_ id: String) -> OutputConfig { outputs[id] ?? OutputConfig() }
     func outputTheme(_ id: String) -> Theme {
@@ -822,6 +837,12 @@ final class AppState: ObservableObject {
             guard let self else { return event }
             // Only the operator window: Studio, Theme Designer and Settings are ordinary windows now, and Esc there must not clear the projector.
             guard let window = event.window ?? NSApp.keyWindow, window.title == "Euthus", !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            // ⌘C clears the words (background stays) unless a text field or editor has focus, where it copies as usual.
+            if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command, event.charactersIgnoringModifiers == "c",
+               !(window.firstResponder is NSText) {
+                MainActor.assumeIsolated { self.clear() }
+                return nil
+            }
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
             // Arrow keys move a text cursor only when there is text to move through.
             var typing = false, inField = false

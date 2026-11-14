@@ -34,6 +34,7 @@ struct AppSettings: Codable, Equatable {
     var remoteKey = AppSettings.newKey()
     static func newKey() -> String { String((0..<16).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! }) }
     var mediaFolder: String?           // images and videos offered as live backgrounds (Media panel)
+    var stage = StageStyle()           // how the confidence (stage) screen looks
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -59,9 +60,10 @@ struct AppSettings: Codable, Equatable {
         httpPort = try c.decodeIfPresent(Int.self, forKey: .httpPort) ?? d.httpPort
         remoteKey = try c.decodeIfPresent(String.self, forKey: .remoteKey) ?? d.remoteKey
         mediaFolder = try c.decodeIfPresent(String.self, forKey: .mediaFolder)
+        stage = try c.decodeIfPresent(StageStyle.self, forKey: .stage) ?? StageStyle()
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage
     }
 }
 
@@ -69,6 +71,37 @@ struct AppSettings: Codable, Equatable {
 enum OutputLayout: String, Codable, CaseIterable, Identifiable {
     case audience = "Audience", confidence = "Confidence monitor"
     var id: String { rawValue }
+}
+
+/// The confidence (stage) screen's look, set in Theme Designer › Stage screen.
+struct StageStyle: Codable, Equatable {
+    var background = RGBA.black
+    var text = RGBA.white
+    var chords = RGBA(1, 0.9, 0.2)
+    var title = RGBA(1, 1, 1, 0.55)
+    var textScale = 1.0
+    var chordScale = 0.8
+    var showTitle = true
+    var showTimer = true
+    var showNext = true
+    var showClock = true
+
+    init() {}
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: Keys.self)
+        let d = StageStyle()
+        background = try c.decodeIfPresent(RGBA.self, forKey: .background) ?? d.background
+        text = try c.decodeIfPresent(RGBA.self, forKey: .text) ?? d.text
+        chords = try c.decodeIfPresent(RGBA.self, forKey: .chords) ?? d.chords
+        title = try c.decodeIfPresent(RGBA.self, forKey: .title) ?? d.title
+        textScale = try c.decodeIfPresent(Double.self, forKey: .textScale) ?? d.textScale
+        chordScale = try c.decodeIfPresent(Double.self, forKey: .chordScale) ?? d.chordScale
+        showTitle = try c.decodeIfPresent(Bool.self, forKey: .showTitle) ?? true
+        showTimer = try c.decodeIfPresent(Bool.self, forKey: .showTimer) ?? true
+        showNext = try c.decodeIfPresent(Bool.self, forKey: .showNext) ?? true
+        showClock = try c.decodeIfPresent(Bool.self, forKey: .showClock) ?? true
+    }
+    private enum Keys: String, CodingKey { case background, text, chords, title, textScale, chordScale, showTitle, showTimer, showNext, showClock }
 }
 
 struct OutputConfig: Codable, Equatable {

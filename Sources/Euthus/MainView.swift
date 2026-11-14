@@ -76,11 +76,11 @@ struct MainView: View {
         // Proclaim's model: Preview = clicks reach only Program in this window; On Air = Program goes to every screen too.
         ToolbarItem(id: "onair", placement: .primaryAction) {
             HStack(spacing: 8) {
-                Text("PREVIEW").font(.callout.weight(.bold)).foregroundStyle(state.outputsLive ? UI.dim : .primary)
-                Toggle("On Air", isOn: $state.outputsLive).toggleStyle(.switch).tint(.red).labelsHidden()
-                Text("ON AIR").font(.callout.weight(.heavy)).foregroundStyle(state.outputsLive ? .white : UI.dim)
+                Toggle("On Air", isOn: $state.outputsLive).toggleStyle(.switch).tint(.red).labelsHidden().controlSize(.small)
+                Text(state.outputsLive ? "ON AIR" : "PREVIEW").font(.callout.weight(.heavy))
+                    .foregroundStyle(state.outputsLive ? .white : .black)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(state.outputsLive ? UI.live : .clear, in: RoundedRectangle(cornerRadius: 5))
+                    .background(state.outputsLive ? UI.live : Color.yellow, in: RoundedRectangle(cornerRadius: 5))
             }
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 6)
@@ -148,16 +148,15 @@ struct OutputPreview: View {
 
     var body: some View {
         if state.outputConfig(output).layout == .confidence {
-            ConfidenceView(output: output).aspectRatio(16 / 9, contentMode: .fit)
+            ConfidenceView(output: output, monitor: true).aspectRatio(16 / 9, contentMode: .fit)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
         } else {
-            ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output), theme: state.outputTheme(output),
+            ScaledCanvas(content: state.monitored, translation: state.outputTranslation(output), theme: state.outputTheme(output),
                          alert: state.alert, blackout: state.blackout)
                 .clipShape(RoundedRectangle(cornerRadius: 6))
                 .overlay(alignment: .topTrailing) {
                     if !state.outputConfig(output).enabled { Text("OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
                 }
-                .opacity(state.outputsLive ? 1 : 0.35)
         }
     }
 }
@@ -178,6 +177,7 @@ struct OtherOutputsPanel: View {
         guard let id = AppState.outputIDs.first(where: { $0 != "main" && !state.outputConfig($0).enabled }) else { state.sheet = .outputs; return }
         var c = state.outputConfig(id)
         c.themeID = "blackkey"; c.layout = .audience; c.mediaBackgrounds = false; c.name = c.name ?? "ATEM"
+        c.enabled = true; c.target = "none"   // watched here until its HDMI display is picked; never a pop-up window
         state.outputs[id] = c
         state.sheet = .outputs
     }

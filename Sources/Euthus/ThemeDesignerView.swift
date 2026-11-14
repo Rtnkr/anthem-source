@@ -3,6 +3,7 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct ThemeDesignerView: View {
+    @State private var stageMode = false
     @EnvironmentObject var state: AppState
 
     @State private var selectedID = ""
@@ -29,18 +30,26 @@ struct ThemeDesignerView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Theme Designer").font(.title3.weight(.semibold))
+                Picker("", selection: $stageMode) { Text("Audience themes").tag(false); Text("Stage screen").tag(true) }
+                    .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.leading, 16)
                 Spacer()
-                Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
-                    .buttonStyle(.borderedProminent).keyboardShortcut("s")
+                if !stageMode {
+                    Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
+                        .buttonStyle(.borderedProminent).keyboardShortcut("s")
+                }
             }
             .padding(.horizontal, 20).frame(height: 62)
             Divider().overlay(UI.stroke)
-            HStack(spacing: 0) {
-                library.frame(width: 330)
-                Divider().overlay(UI.stroke)
-                canvasArea
-                Divider().overlay(UI.stroke)
-                inspector.frame(width: 340)
+            if stageMode {
+                StageDesigner()
+            } else {
+                HStack(spacing: 0) {
+                    library.frame(width: 330)
+                    Divider().overlay(UI.stroke)
+                    canvasArea
+                    Divider().overlay(UI.stroke)
+                    inspector.frame(width: 340)
+                }
             }
         }
         .onAppear {
@@ -359,5 +368,48 @@ struct ThemeDesignerView: View {
 
     private func exportTheme() {
         if let data = state.themes.exportData(draft) { Exporter.save(data, suggestedName: "\(draft.name).json", type: .json) }
+    }
+}
+
+
+/// The confidence (stage) screen's look: colours, sizes and which parts show. Changes apply at once.
+struct StageDesigner: View {
+    @EnvironmentObject var state: AppState
+
+    private func color(_ kp: WritableKeyPath<StageStyle, RGBA>) -> Binding<Color> {
+        Binding(get: { state.settings.stage[keyPath: kp].color }, set: { state.settings.stage[keyPath: kp] = RGBA($0) })
+    }
+
+    var body: some View {
+        HStack(spacing: 0) {
+            VStack(spacing: 10) {
+                ConfidenceView(output: "stage-designer", monitor: true)
+                    .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
+                Text(state.live == nil ? "Put a song or verse on Program to see it here." : "Showing what is on Program now.")
+                    .font(.subheadline).foregroundStyle(UI.dim)
+            }
+            .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
+            Divider().overlay(UI.stroke)
+            Form {
+                Section("Colours") {
+                    ColorPicker("Background", selection: color(\.background))
+                    ColorPicker("Words", selection: color(\.text))
+                    ColorPicker("Chords", selection: color(\.chords))
+                    ColorPicker("Title", selection: color(\.title))
+                }
+                Section("Size") {
+                    LabeledContent("Words") { Slider(value: $state.settings.stage.textScale, in: 0.6...1.4) }
+                    LabeledContent("Chords") { Slider(value: $state.settings.stage.chordScale, in: 0.5...1.2) }
+                }
+                Section("Show") {
+                    Toggle("Song or verse title", isOn: $state.settings.stage.showTitle)
+                    Toggle("Timer", isOn: $state.settings.stage.showTimer)
+                    Toggle("Next line", isOn: $state.settings.stage.showNext)
+                    Toggle("Clock", isOn: $state.settings.stage.showClock)
+                }
+                Button("Reset to default") { state.settings.stage = StageStyle() }
+            }
+            .formStyle(.grouped).frame(width: 340)
+        }
     }
 }

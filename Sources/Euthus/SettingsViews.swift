@@ -361,7 +361,8 @@ struct OutputSettingsSheet: View {
                 }
                 field("Output monitor") {
                     Picker("", selection: binding(id, \.target)) {
-                        Text("Window").tag("window")
+                        Text("None — watch it in Euthus only").tag("none")
+                        Text("Floating window (testing)").tag("window")
                         ForEach(displays) { Text($0.name).tag("display:\($0.id)") }
                         Text("NDI Output").tag("ndi")
                     }.labelsHidden()

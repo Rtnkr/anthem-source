@@ -106,6 +106,7 @@ enum DebugSnapshot {
         }
         // `VC_PLANDEMO=1` builds a throwaway plan on 2099-01-04 (removed again on quit), opens its first song, and walks
         // → past the last slide to check the next item opens in Preview without going on air.
+        if ProcessInfo.processInfo.environment["VC_OFFAIR"] != nil { state.outputsLive = false }   // snapshot Preview mode
         if ProcessInfo.processInfo.environment["VC_PLANDEMO"] != nil {
             let day = Calendar.current.date(from: DateComponents(year: 2099, month: 1, day: 4))!
             NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
