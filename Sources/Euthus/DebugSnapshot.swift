@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import SwiftUI
 
 /// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=alerts|outputs|help|lexicon] [VC_LIGHT=1] [VC_DEMO=1] open -n Euthus.app`
@@ -80,6 +81,25 @@ enum DebugSnapshot {
                 print("replay \"\(line)\" → \(state.live.map(\.key) ?? "nil") [\(state.selectedID)]"); fflush(stdout)
             }
             NSApp.terminate(nil); return
+        }
+        // `VC_TETEST=<wav>` transcribes the first 20 s with the on-device Telugu model and prints the words with times.
+        if let path = ProcessInfo.processInfo.environment["VC_TETEST"] {
+            do {
+                let asr = try TeluguASR()
+                let f = try AVAudioFile(forReading: URL(fileURLWithPath: path))
+                let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
+                let buf = AVAudioPCMBuffer(pcmFormat: f.processingFormat, frameCapacity: AVAudioFrameCount(min(f.length, 20 * Int64(f.processingFormat.sampleRate))))!
+                try f.read(into: buf)
+                precondition(f.processingFormat.sampleRate == 16000 && f.processingFormat.channelCount == 1, "VC_TETEST wants 16 kHz mono")
+                _ = fmt
+                let samples = Array(UnsafeBufferPointer(start: buf.floatChannelData![0], count: Int(buf.frameLength)))
+                let t0 = Date()
+                let words = try asr.transcribe(samples)
+                print("te: \(Int(Date().timeIntervalSince(t0) * 1000)) ms for \(samples.count / 16000) s")
+                print("te: " + words.map(\.text).joined(separator: " "))
+                print("te: first words " + words.prefix(5).map { "\($0.text)@\(String(format: "%.2f", $0.start))" }.joined(separator: " "))
+            } catch { print("te: ERROR \(error)") }
+            fflush(stdout); NSApp.terminate(nil); return
         }
         // `VC_READTEST="<telugu text>"` prints the verse the Telugu reading matcher finds in it.
         if let text = ProcessInfo.processInfo.environment["VC_READTEST"] {

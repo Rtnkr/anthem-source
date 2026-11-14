@@ -260,6 +260,8 @@ final class AppState: ObservableObject {
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
+        speech.onTelugu = { [weak self] words in self?.ingestTelugu(words) }
+        speech.onTeluguPause = { [weak self] in self?.finishTeluguUtterance() }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.persistCurrent() }
         }
@@ -592,11 +594,36 @@ final class AppState: ObservableObject {
     }
 
     /// Parakeet re-reads the last ~10 s every ~0.3 s. An event counts once its words have stopped changing.
+    // MARK: Telugu (on-device model)
+
+    private var teUtter: [String] = []
+    private var teLast = 0.0
+
+    /// Settled Telugu words, as the recogniser's partials would arrive: each word grows the utterance; a gap of 1.5 s,
+    /// a pause, or 60 words ends it.
+    func ingestTelugu(_ words: [TeluguListener.Word]) {
+        for w in words {
+            if !teUtter.isEmpty, w.time - teLast >= 1.5 { finishTeluguUtterance() }
+            teUtter.append(w.text); teLast = w.time
+            process(teUtter.joined(separator: " "), final: false, allowChapterOnly: false)
+            if teUtter.count >= 60 { finishTeluguUtterance() }
+        }
+    }
+
+    func finishTeluguUtterance() {
+        guard !teUtter.isEmpty else { return }
+        process(teUtter.joined(separator: " "), final: true)
+        consumed = 0; lastRefToken = nil
+        teUtter = []
+    }
+
     func ingestParakeet(_ words: [ParakeetEngine.Word], windowEnd: Double) {
         guard speech.settings.engine != .apple else { return }
         var (tokens, times) = ReferenceParser.tokenizeTimed(words)
         // Parakeet writes Telugu speech phonetically ("Mudava Adhyayamu Padaharava Vachanamu"), often faster than Apple.
-        if let lex = IndicSpeech.lexicon(for: speech.settings.localeID) { (tokens, times) = IndicSpeech.mapTimed(tokens, times, lex) }
+        // With the Telugu model listening, Parakeet's phonetic Telugu ("Roma patrika naalugu iravai") is not read: it
+        // wavered between readings every decode ("Romans 4:20", "Romans 4:4"…) while the model already had it right.
+        if !speech.teluguListening, let lex = IndicSpeech.lexicon(for: speech.settings.localeID) { (tokens, times) = IndicSpeech.mapTimed(tokens, times, lex) }
         guard !tokens.isEmpty else { return }
         let found = ReferenceParser.scan(tokens, translation: translation, aliases: ReferenceParser.translationAliases(translations),
                                          custom: settings.custom, commands: settings.voiceCommands, context: verseContext)

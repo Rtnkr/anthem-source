@@ -27,9 +27,11 @@ enum SuiteRunner {
         if let loc = env["VC_SUITE_LOCALE"] { state.settings.speech.localeID = loc }
         state.speech.settings = state.settings.speech
         await state.speech.prepareModel()
+        for _ in 0..<150 where state.teluguIndex == nil { try? await Task.sleep(for: .milliseconds(200)) }
         state.resetForTest()
         let start = Date()
-        func audio() -> Double { Date().timeIntervalSince(start) * speed }
+        // Audio time = how much of the file has gone through the pipe (wall time × speed drifts when decoding lags).
+        func audio() -> Double { state.speech.audioClock }
         state.clock = { start.addingTimeInterval(audio()) }
         print("sermon: \(path) mode \(mode.rawValue) speed \(speed)x"); fflush(stdout)
         var last: String?

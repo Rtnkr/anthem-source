@@ -197,8 +197,11 @@ struct LanguageSettings: View {
                 }
                 .labelsHidden().frame(width: 300)
             }
+            if state.settings.speech.speaksIndian {
+                TeluguModelRow()
+            }
             Text(state.settings.speech.speaksIndian
-                 ? "Euthus listens for Telugu references (\"యోహాను మూడవ అధ్యాయము పదహారవ వచనము\") with Apple's recogniser, and for references given in English with Parakeet at the same time."
+                 ? "Euthus listens for Telugu references (\"యోహాను మూడవ అధ్యాయము పదహారవ వచనము\", \"రోమా 8 28\") with its own Telugu model on this Mac, and for references given in English with Parakeet at the same time. While a verse is being read aloud, Euthus checks it against the Telugu Bible and corrects a misheard number."
                  : "Book names are recognised in English (and Telugu, when Telugu is chosen here). For a sermon in English, keep an English variant such as English – India.")
                 .font(.callout).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -598,6 +601,19 @@ struct LicenceSheet: View {
                 Spacer()
             }
             .padding(24)
+        }
+    }
+}
+
+/// The on-device Telugu model: installed, or a button to fetch it.
+struct TeluguModelRow: View {
+    @ObservedObject private var dl = TeluguModelDownload.shared
+    var body: some View {
+        SettingRow(title: "Telugu speech model", detail: dl.installed ? "Installed. Works offline."
+                   : dl.problem ?? "Needed for Telugu: about \(TeluguASR.downloadMB) MB, downloaded once. Without it Euthus uses Apple's Telugu, which misses most references.") {
+            if dl.installed { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
+            else if let p = dl.progress { ProgressView(value: p).frame(width: 160) }
+            else { Button("Download") { dl.start() }.buttonStyle(PillButtonStyle()) }
         }
     }
 }

@@ -205,6 +205,13 @@ final class SpeechEngine: ObservableObject {
     /// Words the recogniser should favour: book and translation names it otherwise mangles ("Proverbs" → "Proms").
     var vocabulary: [String] = []
     let pk = ParakeetEngine()
+    /// Telugu on this Mac (IndicConformer), when Telugu is the language and the model is installed.
+    let te = TeluguListener()
+    var onTelugu: (([TeluguListener.Word]) -> Void)?
+    var onTeluguPause: (() -> Void)?
+    var teluguOn: Bool { settings.speaksIndian && TeluguASR.available }
+    /// The Telugu model is listening now (Parakeet then reads only English).
+    var teluguListening: Bool { sinkTE }
 
     private var engine = AVAudioEngine()
     private let pipe = AudioPipe()
@@ -414,9 +421,33 @@ final class SpeechEngine: ObservableObject {
 
     private func startParakeet() {
         pk.onWindow = { [weak self] words, end in self?.handleParakeet(words, end) }
-        pk.remoteURL = settings.speaksIndian ? URL(string: "http://127.0.0.1:8765/transcribe") : nil
-        pipe.setSink { [pk] samples in pk.feed(samples) }
+        pk.remoteURL = nil
         pk.start()
+        connectSink()
+    }
+
+    /// Telugu speech goes to the on-device Telugu model; Parakeet keeps listening for references given in English.
+    private func startTelugu() {
+        te.onWords = { [weak self] words in
+            guard let self else { return }
+            let text = words.map(\.text).joined(separator: " ")
+            committed = String((committed + (committed.isEmpty ? "" : " ") + text).suffix(4000))
+            volatile = ""
+            log(String(format: "telugu (decode %.0f ms): ", te.decodeMs) + text)
+            onTelugu?(words)
+        }
+        te.onPause = { [weak self] in self?.onTeluguPause?() }
+        te.start()
+        connectSink()
+    }
+
+    private var sinkPK = false, sinkTE = false
+    private func connectSink() {
+        let pkOn = sinkPK, teOn = sinkTE
+        pipe.setSink { [pk, te] samples in
+            if pkOn { pk.feed(samples) }
+            if teOn { te.feed(samples) }
+        }
     }
 
     private func handleParakeet(_ words: [ParakeetEngine.Word], _ windowEnd: Double) {
@@ -450,7 +481,14 @@ final class SpeechEngine: ObservableObject {
 
         // In an Indian language Apple's recogniser always runs (it hears Telugu; Parakeet hears only English), with
         // Parakeet beside it unless switched off, for the references preachers give in English.
-        var useApple = settings.engine != .parakeet || settings.speaksIndian
+        // Telugu with the on-device model: Apple's Telugu (about 10% of references on real sermons) stays off.
+        var useTE = teluguOn
+        if useTE {
+            status = "Loading the Telugu model…"
+            do { try await te.load() }
+            catch { problem = "The Telugu model couldn't load (\(error.localizedDescription))."; log("telugu load failed: \(error)"); useTE = false }
+        }
+        var useApple = settings.engine != .parakeet || (settings.speaksIndian && !useTE)
         var usePK = settings.engine != .apple
         if usePK {
             status = "Loading Parakeet…"
@@ -480,7 +518,9 @@ final class SpeechEngine: ObservableObject {
                 try await analyzer.start(inputSequence: stream)
             }
             pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+            sinkPK = usePK; sinkTE = useTE
             if usePK { startParakeet() }
+            if useTE { startTelugu() }
             try startEngine()
             isListening = true
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
@@ -502,6 +542,7 @@ final class SpeechEngine: ObservableObject {
 
     private func teardown() async {
         pk.stop()
+        te.stop()
         stopEngine()
         continuation?.finish()
         continuation = nil
@@ -516,7 +557,9 @@ final class SpeechEngine: ObservableObject {
 
     /// Feeds a file through the live path (tap-style buffers → converters → recognisers) at `speed`× real time.
     func transcribeThroughPipe(file url: URL, mode: EngineMode = .apple, speed: Double = 8) async throws {
-        let useApple = mode != .parakeet || settings.speaksIndian, usePK = mode != .apple
+        var useTE = teluguOn
+        if useTE { useTE = (try? await te.load()) != nil }
+        let useApple = mode != .parakeet || (settings.speaksIndian && !useTE), usePK = mode != .apple
         activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
         var format: AVAudioFormat?
         var cont: AsyncStream<AnalyzerInput>.Continuation?
@@ -532,7 +575,9 @@ final class SpeechEngine: ObservableObject {
             try await analyzer!.start(inputSequence: stream)
         }
         pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+        sinkPK = usePK; sinkTE = useTE
         if usePK { try await pk.load(); startParakeet() }
+        if useTE { startTelugu() }
         let file = try AVAudioFile(forReading: url)
         let proc = file.processingFormat
         let frames: AVAudioFrameCount = 4096
@@ -543,7 +588,7 @@ final class SpeechEngine: ObservableObject {
             pipe.handle(buf)
             try? await Task.sleep(for: .milliseconds(Int(Double(buf.frameLength) / proc.sampleRate * 1000 / speed)))
         }
-        if usePK { try? await Task.sleep(for: .seconds(2)); pk.stop() }
+        if usePK || useTE { try? await Task.sleep(for: .seconds(3)); pk.stop(); te.stop() }
         cont?.finish()
         try await analyzer?.finalizeAndFinishThroughEndOfInput()
         await resultsTask?.value
