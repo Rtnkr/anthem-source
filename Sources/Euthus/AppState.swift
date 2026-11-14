@@ -740,9 +740,40 @@ final class AppState: ObservableObject {
         default:
             if inField { return false }
             if chars == "l" { outputsLive.toggle(); return true }
+            if tab == .songs, chars.count == 1, let c = chars.first, jumpToSection(c) { return true }
             if let d = Int(chars), chars.count == 1 { typeVerseDigit(d); return true }
             return false
         }
+        return true
+    }
+
+    private var sectionKey: (letter: Character, at: Date)?
+
+    /// Songs: V verse, C chorus, P pre-chorus, B bridge, I intro, T tag, E ending/outro jump to the next such section and put it on;
+    /// a digit straight after the letter picks that one ("V" then "2" = Verse 2).
+    func jumpToSection(_ c: Character) -> Bool {
+        guard let song = library.songs.first(where: { $0.id == songID }) else { return false }
+        let slides = song.slides
+        func kind(_ s: String?) -> Character? {
+            let n = (s ?? "").lowercased()
+            if n.contains("pre") { return "p" }
+            if n.contains("chorus") || n.contains("refrain") { return "c" }
+            for (k, words) in [("v", ["verse"]), ("b", ["bridge"]), ("i", ["intro"]), ("t", ["tag"]), ("e", ["ending", "outro"])] where words.contains(where: n.contains) { return Character(k) }
+            return nil
+        }
+        // Section starts: where the label changes.
+        let starts = slides.indices.filter { $0 == 0 || slides[$0 - 1].section != slides[$0].section }
+        var target: Int?
+        if let d = c.wholeNumberValue, let k = sectionKey, Date().timeIntervalSince(k.at) < 1.5 {
+            target = starts.first { kind(slides[$0].section) == k.letter && slides[$0].section?.split(separator: " ").last.flatMap { Int($0) } == d }
+            sectionKey = nil
+        } else if "vcpbite".contains(c) {
+            let current = SlideMonitors.presenting(slides, self) ? activeSlideIndex : -1
+            let matches = starts.filter { kind(slides[$0].section) == c }
+            target = matches.first { $0 > current } ?? matches.first
+            sectionKey = (c, Date())
+        } else { return false }
+        if let t = target { present(slides: slides, at: t) }
         return true
     }
 
@@ -803,10 +834,13 @@ final class AppState: ObservableObject {
     func stepSlide(_ delta: Int) {
         guard !activeSlides.isEmpty else { return }
         let n = activeSlideIndex + delta
-        // Past the end of a live plan item: open the next one in Preview (Live puts it on). Only from the item on air,
-        // so a second press does not skip ahead again.
+        // Past the end of a live plan item: open the next one, its first slide waiting in Next. The following → puts it on.
         if !activeSlides.indices.contains(n), livePlanItemID != nil, livePlanItemID == planItemID, let next = planNeighbour(delta) {
             open(next); return
+        }
+        if delta > 0, livePlanItemID != nil, livePlanItemID != planItemID, let take = takePreviewSlide,
+           let item = plan.first(where: { $0.id == planItemID }), item.kind == .song || item.kind == .deck {
+            take(); return
         }
         present(slides: activeSlides, at: n)
     }

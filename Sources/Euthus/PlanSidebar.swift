@@ -23,18 +23,18 @@ struct PlanSidebar: View {
                 addMenu
             }
             .padding(.horizontal, 12).padding(.vertical, 8)
-            List(selection: $state.planItemID) {
+            List {
                 ForEach(state.plan) { item in
-                    row(item).tag(item.id)
+                    row(item)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .onTapGesture { if item.kind != .section { state.open(item) } }
+                        .modifier(UI.SelectedRow(on: item.id == state.planItemID && item.kind != .section))
                 }
                 .onMove { state.plan.move(fromOffsets: $0, toOffset: $1) }
-                .onDelete { state.plan.remove(atOffsets: $0) }
+                .dropDestination(for: String.self) { drops, at in insert(drops, at: at) }
             }
             .listStyle(.sidebar)
             .overlay { if state.plan.isEmpty { emptyPlan } }
-        }
-        .onChange(of: state.planItemID) { _, id in
-            if let item = state.plan.first(where: { $0.id == id }), item.kind != .section { state.open(item) }
         }
         .onChange(of: state.planDate) { state.planItemID = nil }
     }
@@ -127,6 +127,23 @@ struct PlanSidebar: View {
         .help("Add to this service")
     }
 
+    /// Songs and decks dragged in from the library ("song:<id>", "deck:<id>").
+    private func insert(_ drops: [String], at index: Int) {
+        let items = drops.compactMap { drop -> ServiceItem? in
+            let parts = drop.split(separator: ":", maxSplits: 1).map(String.init)
+            guard parts.count == 2, let id = UUID(uuidString: parts[1]) else { return nil }
+            switch parts[0] {
+            case "song": return state.library.songs.first { $0.id == id }.map { ServiceItem(kind: .song, title: $0.title, refID: id) }
+            case "deck": return state.library.decks.first { $0.id == id }.map { ServiceItem(kind: .deck, title: $0.title, refID: id) }
+            default: return nil
+            }
+        }
+        guard !items.isEmpty else { return }
+        var plan = state.plan
+        plan.insert(contentsOf: items, at: min(index, plan.count))
+        state.plan = plan
+    }
+
     /// After the selected item, else at the end.
     private func add(_ item: ServiceItem) {
         var items = state.plan
@@ -150,5 +167,8 @@ struct PlanSidebar: View {
             }
         }
         .padding(20)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .dropDestination(for: String.self) { drops, _ in insert(drops, at: 0); return true }   // an empty plan takes drops too
     }
 }

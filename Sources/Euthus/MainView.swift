@@ -124,14 +124,75 @@ struct ScripturesView: View {
 
 /// Suggestions, Queue and the transcript bar, in the inspector so the operator can hide them.
 struct InspectorColumn: View {
+    @EnvironmentObject var state: AppState
     var body: some View {
         VStack(spacing: 8) {
-            SuggestionsPanel()
-            QueuePanel()
+            if state.tab == .scriptures {
+                SuggestionsPanel()
+                QueuePanel()
+            } else {
+                OtherOutputsPanel()
+            }
             MediaPanel().frame(maxHeight: 240)
             TranscriptBar()
         }
         .padding(8)
+    }
+}
+
+/// What one output shows right now: the confidence layout or the audience canvas with that output's theme.
+struct OutputPreview: View {
+    @EnvironmentObject var state: AppState
+    let output: String
+
+    var body: some View {
+        if state.outputConfig(output).layout == .confidence {
+            ConfidenceView(output: output).aspectRatio(16 / 9, contentMode: .fit)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+        } else {
+            ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output), theme: state.outputTheme(output),
+                         alert: state.alert, blackout: state.blackout)
+                .clipShape(RoundedRectangle(cornerRadius: 6))
+                .overlay(alignment: .topTrailing) {
+                    if !state.outputConfig(output).enabled { Text("OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
+                }
+                .opacity(state.outputsLive ? 1 : 0.35)
+        }
+    }
+}
+
+/// Songs and Slides: the other screens (stage/confidence, lower third for the ATEM…) in place of Suggestions and Queue.
+struct OtherOutputsPanel: View {
+    @EnvironmentObject var state: AppState
+    private var others: [String] { AppState.outputIDs.filter { $0 != "main" && state.outputConfig($0).enabled } }
+
+    var body: some View {
+        Panel("Other screens", trailing: {
+            Button { state.sheet = .outputs } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Outputs…")
+        }) {
+            if others.isEmpty {
+                Text("Turn on a confidence or lower-third output in Outputs… to watch it here.")
+                    .font(.subheadline).foregroundStyle(UI.dim).multilineTextAlignment(.center).padding()
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 12) {
+                        ForEach(others, id: \.self) { id in
+                            VStack(alignment: .leading, spacing: 4) {
+                                HStack {
+                                    Text(AppState.outputTitle(id)).font(.subheadline.weight(.semibold))
+                                    Spacer()
+                                    Text(state.outputConfig(id).layout == .confidence ? "CONFIDENCE" : state.outputTheme(id).name.uppercased())
+                                        .font(.caption2.weight(.semibold)).foregroundStyle(UI.dim).lineLimit(1)
+                                }
+                                OutputPreview(output: id).aspectRatio(16 / 9, contentMode: .fit)
+                            }
+                        }
+                    }
+                    .padding(10)
+                }
+            }
+        }
     }
 }
 
@@ -179,19 +240,7 @@ struct ProgramMonitor: View {
         }) {
             ZStack {
                 UI.bg
-                if state.outputConfig(which).layout == .confidence {
-                    ConfidenceView(output: which).aspectRatio(16 / 9, contentMode: .fit)
-                        .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
-                } else {
-                ScaledCanvas(content: state.displayed, translation: state.outputTranslation(which), theme: state.outputTheme(which),
-                             alert: state.alert, blackout: state.blackout)
-                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                    .overlay(alignment: .topTrailing) {
-                        if !state.outputConfig(which).enabled { Text("OFF").font(.caption2.weight(.bold)).foregroundStyle(.white).padding(5).background(.black.opacity(0.7)).padding(4) }
-                    }
-                    .padding(12)
-                    .opacity(state.outputsLive ? 1 : 0.35)
-                }
+                OutputPreview(output: which).padding(12)
             }
             .overlay(alignment: .bottom) { DetectionToast() }
             Divider().overlay(UI.stroke)

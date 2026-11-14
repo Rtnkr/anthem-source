@@ -3,43 +3,40 @@ import UniformTypeIdentifiers
 
 // MARK: - Preview / Program for slides and songs
 
-/// Preview and Program side by side, as on the Scriptures tab. Preview is the slide that goes on next:
-/// the one clicked, or else the one after what's live. Live (or ⌘↩) puts it on.
+/// Next and Program side by side. Clicking a slide puts it straight on Program (On Air decides whether the audience
+/// sees it); the left monitor only looks ahead to the slide that → or Return puts on next.
 struct SlideMonitors: View {
     @EnvironmentObject var state: AppState
     let slides: [Slide]
-    @Binding var pick: Int?
 
-    private var presenting: Bool { !slides.isEmpty && state.activeSlides.map(\.body) == slides.map(\.body) && state.activeSlides.map(\.chords) == slides.map(\.chords) }
-    /// The slide Preview shows.
-    var next: Int? { Self.next(pick: pick, presenting: presenting, active: state.activeSlideIndex, count: slides.count) }
+    private var presenting: Bool { Self.presenting(slides, state) }
+    var next: Int? { presenting ? (state.activeSlideIndex + 1 < slides.count ? state.activeSlideIndex + 1 : nil) : (slides.isEmpty ? nil : 0) }
 
-    /// The clicked slide, else the one after what's live, else the first.
-    static func next(pick: Int?, presenting: Bool, active: Int, count: Int) -> Int? {
-        if let p = pick, (0..<count).contains(p) { return p }
-        if presenting { let n = active + 1; return n < count ? n : nil }
-        return count == 0 ? nil : 0
+    /// These slides are the ones on Program (song slides get new ids each build, so compare what they show).
+    static func presenting(_ slides: [Slide], _ state: AppState) -> Bool {
+        !slides.isEmpty && state.activeSlides.map(\.body) == slides.map(\.body) && state.activeSlides.map(\.chords) == slides.map(\.chords)
+            && { if case .slide? = state.live { return true } else { return false } }()
     }
 
     var body: some View {
         HStack(spacing: 8) {
-            Panel("Preview", trailing: { Text("Next").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
+            Panel("Next", trailing: { Text("→ or Return").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
                 ZStack {
                     UI.bg
                     ScaledCanvas(content: next.map { .slide(slides[$0]) }, translation: state.outputTranslation("main"),
                                  theme: state.outputTheme("main"), animated: false)
                         .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
+                        .opacity(next == nil ? 0.3 : 1)
                 }
                 Divider().overlay(UI.stroke)
                 HStack {
-                    Button { move(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                    Button { move(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                    Text(next.map { label($0) } ?? state.planNeighbour(1).map { "Up next: \($0.title) — press →" } ?? "Nothing next").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
+                    Text(next.map { label($0) } ?? state.planNeighbour(1).map { "Up next: \($0.title) — press →" } ?? "End of song")
+                        .font(.caption).foregroundStyle(UI.dim).lineLimit(1)
                     Spacer()
                     Button("Live") { take() }
                         .buttonStyle(.borderedProminent)
                         .disabled(next == nil)
-                        .help("Put Preview on screen (Return)")
+                        .help("Put the next slide on (→ or Return)")
                 }
                 .padding(.horizontal, 14).frame(height: 52)
             }
@@ -48,23 +45,15 @@ struct SlideMonitors: View {
         .onAppear { state.takePreviewSlide = take }
         .onChange(of: slides) { state.takePreviewSlide = take }    // the closure holds this song's slides
         .onDisappear { if state.tab == .scriptures { state.takePreviewSlide = nil } }
-        .onChange(of: state.activeSlideIndex) { pick = nil }   // after each change on air, Preview follows what comes next
-        .onChange(of: state.live?.key) { pick = nil }
     }
 
     private func label(_ i: Int) -> String {
         "Slide \(i + 1) of \(slides.count)" + (slides[i].section.map { " · \($0)" } ?? "")
     }
 
-    private func move(_ d: Int) {
-        guard let n = next else { return }
-        pick = min(max(n + d, 0), slides.count - 1)
-    }
-
     func take() {
         guard let n = next else { return }
         state.present(slides: slides, at: n)
-        pick = nil
     }
 }
 
@@ -74,17 +63,15 @@ struct SlidesView: View {
     @EnvironmentObject var state: AppState
     private var deckID: UUID? { state.deckID }
     @State private var slideID: UUID?
-    @State private var pick: Int?
 
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
 
     var body: some View {
         VSplitView {
-            SlideMonitors(slides: deckIndex.map { state.library.decks[$0].slides } ?? [], pick: $pick)
+            SlideMonitors(slides: deckIndex.map { state.library.decks[$0].slides } ?? [])
                 .frame(minHeight: 260).padding(.bottom, 8)
             deckArea.frame(minHeight: 240).padding(.top, 8)
         }
-        .onChange(of: deckID) { pick = nil }
     }
 
     private var deckArea: some View {
@@ -92,13 +79,16 @@ struct SlidesView: View {
             Panel("Decks", trailing: {
                 Button { newDeck() } label: { Image(systemName: "plus") }.buttonStyle(IconButtonStyle())
             }) {
-                List(selection: $state.deckID) {
+                List {
                     ForEach(state.library.decks) { d in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.title).font(.body.weight(.medium)).lineLimit(1)
                             Text("\(d.slides.count) slides").font(.subheadline).foregroundStyle(UI.dim)
                         }
-                        .tag(d.id)
+                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .onTapGesture { state.deckID = d.id }
+                        .modifier(UI.SelectedRow(on: d.id == deckID))
+                        .draggable("deck:\(d.id.uuidString)")
                         .contextMenu { Button("Delete", role: .destructive) { state.library.decks.removeAll { $0.id == d.id } } }
                     }
                 }
@@ -150,8 +140,7 @@ struct SlidesView: View {
                                 ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
                                     .clipShape(RoundedRectangle(cornerRadius: 6))
                                     .overlay(RoundedRectangle(cornerRadius: 6).stroke(isLive ? UI.live : slide.id == slideID ? UI.accent : .clear, lineWidth: 3))
-                                    .onTapGesture(count: 2) { present(deck, n) }
-                                    .onTapGesture { slideID = slide.id; pick = n }
+                                    .onTapGesture { slideID = slide.id; present(deck, n) }
                                 HStack {
                                     Text("\(n + 1). \(slide.title)").font(.subheadline).lineLimit(1)
                                     Spacer()
@@ -204,7 +193,6 @@ struct SongsView: View {
     private var songID: UUID? { state.songID }
     @State private var showUG = false
     @State private var filter = ""
-    @State private var pick: Int?
     @State private var editing = false
 
     private var index: Int? { state.library.songs.firstIndex { $0.id == songID } }
@@ -215,11 +203,10 @@ struct SongsView: View {
 
     var body: some View {
         VSplitView {
-            SlideMonitors(slides: index.map { ChordPro.slides(state.library.songs[$0].lyrics, title: state.library.songs[$0].title) } ?? [], pick: $pick)
+            SlideMonitors(slides: index.map { state.library.songs[$0].slides } ?? [])
                 .frame(minHeight: 260).padding(.bottom, 8)
             songArea.frame(minHeight: 300).padding(.top, 8)
         }
-        .onChange(of: songID) { pick = nil }
         .sheet(isPresented: $showUG) {
             UltimateGuitarSheet { song in
                 state.library.songs.insert(song, at: 0)
@@ -241,7 +228,7 @@ struct SongsView: View {
             }) {
                 VStack(spacing: 0) {
                     TextField("Search songs", text: $filter).textFieldStyle(.roundedBorder).padding(8)
-                    List(selection: $state.songID) {
+                    List {
                         ForEach(listed) { s in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(s.title).font(.body.weight(.medium)).lineLimit(1)
@@ -249,7 +236,10 @@ struct SongsView: View {
                                 if !sub.isEmpty { Text(sub).font(.subheadline).foregroundStyle(UI.dim).lineLimit(1) }
                             }
                             .padding(.vertical, 2)
-                            .tag(s.id)
+                            .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .onTapGesture { state.songID = s.id }
+                            .modifier(UI.SelectedRow(on: s.id == songID))
+                            .draggable("song:\(s.id.uuidString)")
                             .contextMenu {
                                 Button("Edit…") { state.songID = s.id; editing = true }
                                 Button("Add to Plan") { addToPlan(s) }
@@ -282,10 +272,8 @@ struct SongsView: View {
     }
 
     private func songDetail(_ song: Song) -> some View {
-        let slides = ChordPro.slides(song.lyrics, title: song.title)
-        let presenting = !slides.isEmpty && state.activeSlides.map(\.chords) == slides.map(\.chords) && state.activeSlides.map(\.body) == slides.map(\.body)
-        let liveIndex: Int? = presenting && { if case .slide? = state.live { return true } else { return false } }() ? state.activeSlideIndex : nil
-        let cue = SlideMonitors.next(pick: pick, presenting: presenting, active: state.activeSlideIndex, count: slides.count)
+        let slides = song.slides
+        let liveIndex: Int? = SlideMonitors.presenting(slides, state) ? state.activeSlideIndex : nil
         let inPlan = state.plan.contains { $0.kind == .song && $0.refID == song.id }
         let details = [song.author, song.key.map { "Key \($0)" }, song.ccli.map { "CCLI \($0)" }, "\(slides.count) slides"]
             .compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "  ·  ")
@@ -312,10 +300,9 @@ struct SongsView: View {
                         ScrollView {
                             LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
                                 ForEach(Array(slides.enumerated()), id: \.offset) { n, slide in
-                                    card(slide, n, live: liveIndex == n, cued: cue == n)
+                                    card(slide, n, live: liveIndex == n)
                                         .id(n)
-                                        .onTapGesture(count: 2) { state.present(slides: slides, at: n); pick = nil }
-                                        .onTapGesture { pick = n }
+                                        .onTapGesture { state.present(slides: slides, at: n) }
                                 }
                             }
                             .padding(16)
@@ -328,7 +315,7 @@ struct SongsView: View {
     }
 
     /// One slide as the audience will see it, with its section badge and colour underneath (Proclaim-style).
-    private func card(_ slide: Slide, _ n: Int, live: Bool, cued: Bool) -> some View {
+    private func card(_ slide: Slide, _ n: Int, live: Bool) -> some View {
         let colour = UI.section(slide.section)
         return VStack(spacing: 0) {
             ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
@@ -339,11 +326,10 @@ struct SongsView: View {
                     .background(colour, in: RoundedRectangle(cornerRadius: 3))
                 Text(slide.section ?? "").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer()
-                if live || cued {
-                    Text(live ? "LIVE" : "PREVIEW").font(.caption2.weight(.heavy))
-                        .foregroundStyle(live ? .white : .black)
+                if live {
+                    Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white)
                         .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(live ? UI.live : UI.cue, in: RoundedRectangle(cornerRadius: 3))
+                        .background(UI.live, in: RoundedRectangle(cornerRadius: 3))
                 }
                 Text("\(n + 1)").font(.caption.monospacedDigit()).foregroundStyle(UI.dim)
             }
@@ -352,9 +338,9 @@ struct SongsView: View {
             colour.frame(height: 3)
         }
         .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(live ? UI.live : cued ? UI.cue : UI.stroke, lineWidth: live || cued ? 3 : 1))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(live ? UI.live : UI.stroke, lineWidth: live ? 3 : 1))
         .contentShape(Rectangle())
-        .help("Click: Preview · Double-click: Live")
+        .help("Click to put it on Program")
     }
 
     private func addToPlan(_ song: Song) {
@@ -377,9 +363,9 @@ struct SongsView: View {
         guard panel.runModal() == .OK else { return }
         for url in panel.urls {
             guard let text = try? String(contentsOf: url, encoding: .utf8) else { continue }
-            let body = ChordPro.normalize(text)
-            let meta = ChordPro.meta(body)
-            let s = Song(title: meta.title ?? url.deletingPathExtension().lastPathComponent, author: meta.artist ?? "", key: meta.key, lyrics: body)
+            let meta = ChordPro.meta(ChordPro.decodeEntities(text))   // before normalize drops the details block
+            let s = Song(title: meta.title ?? url.deletingPathExtension().lastPathComponent, author: meta.artist ?? "", key: meta.key,
+                         ccli: meta.ccli, lyrics: ChordPro.normalize(text))
             state.library.songs.insert(s, at: 0)
             state.songID = s.id
         }
@@ -396,7 +382,7 @@ struct SongEditor: View {
     var body: some View {
         if let i = state.library.songs.firstIndex(where: { $0.id == songID }) {
             let song = state.library.songs[i]
-            let slides = ChordPro.slides(song.lyrics, title: song.title)
+            let slides = song.slides
             VStack(spacing: 0) {
                 HStack(spacing: 0) {
                     form(i).frame(minWidth: 460)
@@ -412,7 +398,19 @@ struct SongEditor: View {
                 .padding(14)
             }
             .frame(width: 940, height: 680)
+            .onAppear { tidy(i) }
         }
+    }
+
+    /// A song pasted from a song site before imports were cleaned: move key and CCLI into their fields and drop the details block.
+    private func tidy(_ i: Int) {
+        let raw = ChordPro.decodeEntities(state.library.songs[i].lyrics)
+        let clean = ChordPro.dropPreamble(raw)
+        guard clean != state.library.songs[i].lyrics else { return }
+        let meta = ChordPro.meta(raw)
+        if state.library.songs[i].key == nil { state.library.songs[i].key = meta.key }
+        if state.library.songs[i].ccli == nil { state.library.songs[i].ccli = meta.ccli }
+        state.library.songs[i].lyrics = clean
     }
 
     private func form(_ i: Int) -> some View {
@@ -442,6 +440,7 @@ struct SongEditor: View {
                     }
                 }
             }
+            arrangement(i)
             HStack {
                 Text("Lyrics & chords").font(.headline)
                 Spacer()
@@ -482,6 +481,40 @@ struct SongEditor: View {
             }
         }
         .background(UI.bg.opacity(0.5))
+    }
+
+    /// Song order: tick to use it; tap a section to add it to the end.
+    private func arrangement(_ i: Int) -> some View {
+        let on = Binding(get: { state.library.songs[i].useArrangement == true }, set: { state.library.songs[i].useArrangement = $0 })
+        return VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Toggle("Song order", isOn: on).toggleStyle(.checkbox).font(.headline)
+                    .help("Ticked: slides follow this order. Unticked: slides follow the lyrics as written.")
+                TextField("Verse 1, Chorus, Verse 2, Chorus, Bridge, Chorus", text: optional(i, \.arrangement))
+                    .textFieldStyle(.roundedBorder).disabled(!on.wrappedValue)
+            }
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: 6) {
+                    ForEach(state.library.songs[i].sectionNames + ["Blank"], id: \.self) { name in
+                        Button {
+                            let cur = (state.library.songs[i].arrangement ?? "").trimmingCharacters(in: CharacterSet(charactersIn: ", "))
+                            state.library.songs[i].arrangement = cur.isEmpty ? name : cur + ", " + name
+                            state.library.songs[i].useArrangement = true
+                        } label: {
+                            HStack(spacing: 4) {
+                                Text(UI.sectionBadge(name == "Blank" ? nil : name)).font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                                    .padding(.horizontal, 4).background(UI.section(name), in: RoundedRectangle(cornerRadius: 3))
+                                Text(name)
+                            }
+                        }
+                        .buttonStyle(.bordered).controlSize(.small)
+                    }
+                    if !(state.library.songs[i].arrangement ?? "").isEmpty {
+                        Button("Clear") { state.library.songs[i].arrangement = nil }.controlSize(.small)
+                    }
+                }
+            }
+        }
     }
 
     private func optional(_ i: Int, _ path: WritableKeyPath<Song, String?>) -> Binding<String> {
@@ -555,8 +588,9 @@ struct UltimateGuitarSheet: View {
         defer { busy = false }
         do {
             let sheet = try await UltimateGuitar.sheet(url)
+            let meta = ChordPro.meta(ChordPro.decodeEntities(sheet.content))
             onImport(Song(title: sheet.song.isEmpty ? "Imported song" : sheet.song, author: sheet.artist,
-                          key: sheet.key.isEmpty ? nil : sheet.key, lyrics: ChordPro.normalize(sheet.content)))
+                          key: sheet.key.isEmpty ? meta.key : sheet.key, ccli: meta.ccli, lyrics: ChordPro.normalize(sheet.content)))
             dismiss()
         } catch { self.error = error.localizedDescription }
     }

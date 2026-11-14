@@ -11,8 +11,14 @@ enum UI {
     static let live = Color.red
     static let dim = Color.secondary
     static let selected = Color.primary.opacity(0.10)
-    /// What is in Preview (next to go on). Never red: red means on air.
-    static let cue = Color.yellow
+
+    /// Our own row highlight: List selection uses the system accent, which is red on this church's Mac and reads as "on air".
+    struct SelectedRow: ViewModifier {
+        let on: Bool
+        func body(content: Content) -> some View {
+            content.listRowBackground(RoundedRectangle(cornerRadius: 6).fill(on ? UI.accent.opacity(0.28) : .clear).padding(.horizontal, 6))
+        }
+    }
 
     /// "Verse 1" → "V1", "Chorus" → "C", "Pre-Chorus" → "PC", as on Proclaim's slide badges.
     static func sectionBadge(_ name: String?) -> String {

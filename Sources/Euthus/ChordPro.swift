@@ -16,7 +16,7 @@ enum ChordPro {
     private static let anyBracketRE = try! NSRegularExpression(pattern: #"\[[^\]]*\]"#)
     /// "Artist: Chris Tomlin", "Key: Db | Capo: 1st fret": song details at the top of a sheet, never lyrics.
     private static let infoLineRE = try! NSRegularExpression(pattern:
-        #"^(artist|album|song|title|key|capo|tempo|time|bpm|ccli|copyright|author|writers?|words|music|tuning|difficulty)\s*(#\s*)?:"#, options: .caseInsensitive)
+        #"^(artist|album|song|title|original key|key|capo|tempo|time|bpm|ccli|copyright|author|writer|writers|words|music|tuning|difficulty|themes?|ministry|ministries|scripture references?)\s*(\(s\))?\s*(#\s*)?:"#, options: .caseInsensitive)
 
     static func isInfoLine(_ line: String) -> Bool { matches(infoLineRE, line.trimmingCharacters(in: .whitespaces)) }
 
@@ -135,7 +135,26 @@ enum ChordPro {
     }
 
     /// Pasted text in the form songs are stored in: ChordPro stays as it is, a chords-over-lyrics sheet is converted.
-    static func normalize(_ text: String) -> String { isChordPro(text) ? text : convert(text) }
+    /// An imported sheet as ChordPro, without the song-details block above the first section and with HTML entities decoded.
+    static func normalize(_ text: String) -> String {
+        let clean = dropPreamble(decodeEntities(text))
+        return isChordPro(clean) ? clean : convert(clean)
+    }
+
+    /// Song sites put title, writers, themes, BPM and CCLI above the song. When the song has section labels,
+    /// nothing before the first one is sung.
+    static func dropPreamble(_ text: String) -> String {
+        let lines = text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n")
+        guard let first = lines.firstIndex(where: { sectionLabel($0) != nil }) else { return text }
+        return lines[first...].joined(separator: "\n")
+    }
+
+    private static let entities = ["&amp;": "&", "&rsquo;": "’", "&lsquo;": "‘", "&rdquo;": "”", "&ldquo;": "“", "&quot;": "\"",
+                                   "&#39;": "'", "&apos;": "'", "&nbsp;": " ", "&hellip;": "…", "&ndash;": "–", "&mdash;": "—"]
+    static func decodeEntities(_ s: String) -> String {
+        guard s.contains("&") else { return s }
+        return entities.reduce(s) { $0.replacingOccurrences(of: $1.key, with: $1.value) }
+    }
 
     // MARK: Transpose
 
@@ -165,18 +184,20 @@ enum ChordPro {
 
     // MARK: Reading a song
 
-    struct Meta { var title: String?; var artist: String?; var key: String? }
+    struct Meta { var title: String?; var artist: String?; var key: String?; var ccli: String? }
 
     static func meta(_ text: String) -> Meta {
         var m = Meta()
         for line in text.split(separator: "\n") {
             if isInfoLine(String(line)), let colon = line.firstIndex(of: ":") {
-                let name = line[..<colon].trimmingCharacters(in: .whitespaces).lowercased()
+                let name = line[..<colon].lowercased().replacingOccurrences(of: "(s)", with: "").replacingOccurrences(of: "#", with: "")
+                    .trimmingCharacters(in: .whitespaces)
                 let value = line[line.index(after: colon)...].split(separator: "|").first?.trimmingCharacters(in: .whitespaces) ?? ""
                 switch name {
                 case "song", "title": if m.title == nil { m.title = value }
                 case "artist", "author": if m.artist == nil { m.artist = value }
-                case "key": if m.key == nil { m.key = value }
+                case "key", "original key": if m.key == nil { m.key = value }
+                case "ccli": if m.ccli == nil { m.ccli = value }
                 default: break
                 }
                 continue
@@ -244,6 +265,7 @@ enum ChordPro {
 
     /// The song as slides: one per blank-line block, chords kept for the stage screen and taken out for everyone else.
     static func slides(_ text: String, title: String) -> [Slide] {
+        let text = dropPreamble(decodeEntities(text))
         var slides: [Slide] = []
         var section: String?
         var block: [String] = []
@@ -301,6 +323,16 @@ enum ChordPro {
         check("N.C. is a chord", isChordOnlyLine("G          N.C."), true)
         check("bare chord row not a lyric", slides("Verse 1\nI was [G]lost in shame\n   G     N.C.\nUntil He called", title: "t").first?.body ?? "",
               "I was lost in shame\nUntil He called")
+        let site = "Behold (Then Sings My Soul) HILLSONG WORSHIP\nWriter(s): Joel Houston\n\nTheme(s): Adoration &amp; Praise\nBPM: 73\n\nOriginal Key(s): B\nCCLI #: 7068430\n\nVerse 1\n[B]Behold the Father&rsquo;s heart"
+        check("site preamble dropped", slides(site, title: "t").map(\.body), ["Behold the Father’s heart"])
+        check("site meta key", meta(site).key ?? "-", "B")
+        check("site meta ccli", meta(site).ccli ?? "-", "7068430")
+        var song = Song(title: "t", lyrics: "Verse 1\na\n\nb\n\nChorus\nc\n\nVerse 2\nd\n\nChorus\nc again")
+        song.arrangement = "Verse 1, Chorus, Verse 2, chorus, Blank"; song.useArrangement = true
+        check("song order", song.slides.map(\.body), ["a", "b", "c", "d", "c", ""])
+        song.useArrangement = false
+        check("song order off", song.slides.map(\.body), ["a", "b", "c", "d", "c again"])
+        check("section names", song.sectionNames, ["Verse 1", "Chorus", "Verse 2"])
         let cp = convert(ug)
         check("section label", cp.components(separatedBy: "\n").first ?? "", "Verse 1")
         check("merge chords", cp.components(separatedBy: "\n")[1], "[G]Amazing grace, [D]how sweet the sound")

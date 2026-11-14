@@ -8,6 +8,34 @@ struct Song: Identifiable, Codable, Equatable {
     var ccli: String?
     /// Sections separated by a blank line. A first line ending in ":" (e.g. "Chorus:") labels the section.
     var lyrics = ""
+    /// Song order, Proclaim's "arrangement": "Verse 1, Chorus, Verse 2, Chorus, Blank". Used when `useArrangement` is on.
+    var arrangement: String?
+    var useArrangement: Bool?
+
+    /// The slides as they go on screen: in song order when one is set and ticked, else as written.
+    var slides: [Slide] {
+        let written = ChordPro.slides(lyrics, title: title)
+        let order = (arrangement ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
+        guard useArrangement == true, !order.isEmpty else { return written }
+        // Each section is its first run of slides, so a chorus written out twice is not doubled.
+        var runs: [String: [Slide]] = [:], closed = Set<String>(), previous: String?
+        for slide in written {
+            let key = (slide.section ?? "").lowercased()
+            if let p = previous, p != key { closed.insert(p) }
+            if !closed.contains(key) { runs[key, default: []].append(slide) }
+            previous = key
+        }
+        return order.flatMap { name -> [Slide] in
+            if name.lowercased() == "blank" { return [Slide(kind: .lyric, title: title, body: "", section: "Blank")] }
+            return (runs[name.lowercased()] ?? []).map { var c = $0; c.id = UUID(); return c }
+        }
+    }
+
+    /// Section names in the order written, for the song-order chips.
+    var sectionNames: [String] {
+        var seen = Set<String>()
+        return ChordPro.slides(lyrics, title: title).compactMap(\.section).filter { seen.insert($0.lowercased()).inserted }
+    }
 
     struct Section: Identifiable { let id = UUID(); let label: String; let text: String }
 
