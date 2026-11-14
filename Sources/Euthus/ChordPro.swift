@@ -264,28 +264,49 @@ enum ChordPro {
     }
 
     /// The song as slides: one per blank-line block, chords kept for the stage screen and taken out for everyone else.
-    static func slides(_ text: String, title: String) -> [Slide] {
+    /// `lines`: lyric lines per slide (2 by default, as churches project songs); 0 keeps each blank-line block whole.
+    /// A section with no words (Intro, Interlude, Outro played on instruments) still gets one empty slide, so the operator
+    /// can step onto it and the stage screen shows its chords.
+    static func slides(_ text: String, title: String, lines: Int = 2) -> [Slide] {
         let text = dropPreamble(decodeEntities(text))
         var slides: [Slide] = []
         var section: String?
         var block: [String] = []
-        func flush() {
+        var sectionChords: [String] = [], sectionHadWords = false
+        func isLyric(_ line: String) -> Bool { let l = lyric(line); return !l.isEmpty && !isChordOnlyLine(l) }
+        func emit(_ group: [String]) {
             // A bare chord row left in a ChordPro song ("G   N.C.") stays on the stage screen but is not a lyric.
-            let lyrics = block.map(lyric).filter { !$0.isEmpty && !isChordOnlyLine($0) }
-            if !lyrics.isEmpty {
-                slides.append(Slide(kind: .lyric, title: title, body: lyrics.joined(separator: "\n"),
-                                    chords: block.joined(separator: "\n"), section: section))
+            let words = group.filter(isLyric).map(lyric)
+            guard !words.isEmpty else { return }
+            slides.append(Slide(kind: .lyric, title: title, body: words.joined(separator: "\n"), chords: group.joined(separator: "\n"), section: section))
+            sectionHadWords = true
+        }
+        func flush() {
+            var group: [String] = [], count = 0
+            for line in block {
+                if lines > 0, isLyric(line), count == lines { emit(group); group = []; count = 0 }
+                group.append(line)
+                if isLyric(line) { count += 1 }
             }
+            emit(group)
+            sectionChords += block
             block = []
+        }
+        func closeSection() {
+            flush()
+            if let section, !sectionHadWords {
+                slides.append(Slide(kind: .lyric, title: title, body: "", chords: sectionChords.joined(separator: "\n"), section: section))
+            }
+            sectionChords = []; sectionHadWords = false
         }
         for raw in text.replacingOccurrences(of: "\r\n", with: "\n").components(separatedBy: "\n") {
             let t = raw.trimmingCharacters(in: .whitespaces)
             if t.isEmpty { flush(); continue }
-            if let label = sectionLabel(t) { flush(); section = label; continue }
+            if let label = sectionLabel(t) { closeSection(); section = label; continue }
             if directive(t) != nil || isInfoLine(t) { continue }   // {title:}, {key:}, "Artist: …", {eoc} and the like are not lyrics
             block.append(trimEnd(raw))
         }
-        flush()
+        closeSection()
         return slides
     }
 
@@ -327,6 +348,9 @@ enum ChordPro {
         check("site preamble dropped", slides(site, title: "t").map(\.body), ["Behold the Father’s heart"])
         check("site meta key", meta(site).key ?? "-", "B")
         check("site meta ccli", meta(site).ccli ?? "-", "7068430")
+        check("two lines a slide (songs)", slides("Verse 1\na\nb\nc\nd\ne", title: "t").map(\.body), ["a\nb", "c\nd", "e"])
+        check("whole blocks when lines = 0", slides("Verse 1\na\nb\nc", title: "t", lines: 0).map(\.body), ["a\nb\nc"])
+        check("instrumental intro gets a slide", slides("Intro\n[G] [D]\n\nVerse 1\na", title: "t").map { "\($0.section ?? "")=\($0.body)" }, ["Intro=", "Verse 1=a"])
         var song = Song(title: "t", lyrics: "Verse 1\na\n\nb\n\nChorus\nc\n\nVerse 2\nd\n\nChorus\nc again")
         song.arrangement = "Verse 1, Chorus, Verse 2, chorus, Blank"; song.useArrangement = true
         check("song order", song.slides.map(\.body), ["a", "b", "c", "d", "c", ""])
@@ -356,7 +380,7 @@ enum ChordPro {
         check("soc section", slides(dir, title: "x").first?.section ?? "", "Chorus")
         check("chords-over-lyrics detected", isChordPro(ug), false)
         let header = "Artist: Chris Tomlin\nAlbum: Always\n\nSong: Holy Forever\nKey: Db | Capo: 1st fret\n\nIntro\n[F] [Am] [G]\n\nVerse 1\n[F]A thousand generations"
-        check("info lines are not slides", slides(header, title: "x").map(\.body), ["A thousand generations"])
+        check("info lines are not slides", slides(header, title: "x").map { "\($0.section ?? "")=\($0.body)" }, ["Intro=", "Verse 1=A thousand generations"])
         check("info lines read as details", [meta(header).title ?? "", meta(header).artist ?? "", meta(header).key ?? ""], ["Holy Forever", "Chris Tomlin", "Db"])
         return ok
     }

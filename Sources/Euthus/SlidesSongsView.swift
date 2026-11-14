@@ -3,8 +3,8 @@ import UniformTypeIdentifiers
 
 // MARK: - Preview / Program for slides and songs
 
-/// Next and Program side by side. Clicking a slide puts it straight on Program (On Air decides whether the audience
-/// sees it); the left monitor only looks ahead to the slide that → or Return puts on next.
+/// Program and the other screens (stage, lower third) side by side. Clicking a slide puts it straight on Program;
+/// On Air decides whether the audience sees it.
 struct SlideMonitors: View {
     @EnvironmentObject var state: AppState
     let slides: [Slide]
@@ -20,28 +20,10 @@ struct SlideMonitors: View {
 
     var body: some View {
         HStack(spacing: 8) {
-            Panel("Next", trailing: { Text("→ or Return").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
-                ZStack {
-                    UI.bg
-                    ScaledCanvas(content: next.map { .slide(slides[$0]) }, translation: state.outputTranslation("main"),
-                                 theme: state.outputTheme("main"), animated: false)
-                        .clipShape(RoundedRectangle(cornerRadius: 6)).padding(12)
-                        .opacity(next == nil ? 0.3 : 1)
-                }
-                Divider().overlay(UI.stroke)
-                HStack {
-                    Text(next.map { label($0) } ?? state.planNeighbour(1).map { "Up next: \($0.title) — press →" } ?? "End of song")
-                        .font(.caption).foregroundStyle(UI.dim).lineLimit(1)
-                    Spacer()
-                    Button("Live") { take() }
-                        .buttonStyle(.borderedProminent)
-                        .disabled(next == nil)
-                        .help("Put the next slide on (→ or Return)")
-                }
-                .padding(.horizontal, 14).frame(height: 52)
-            }
             ProgramMonitor(openLexicon: {})
+            OtherOutputsPanel().frame(minWidth: 260, idealWidth: 340, maxWidth: 420)
         }
+        // Return (and the toolbar's Live) put on the next slide, the same as →.
         .onAppear { state.takePreviewSlide = take }
         .onChange(of: slides) { state.takePreviewSlide = take }    // the closure holds this song's slides
         .onDisappear { if state.tab == .scriptures { state.takePreviewSlide = nil } }
@@ -57,178 +39,317 @@ struct SlideMonitors: View {
     }
 }
 
+/// One slide as the audience will see it, with a strip underneath: what it is, its name or section, LIVE, its number.
+struct SlideCard<Leading: View>: View {
+    @EnvironmentObject var state: AppState
+    let slide: Slide
+    let number: Int
+    let live: Bool
+    var accent: Color = UI.stroke
+    let leading: Leading
+    var caption: String
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
+                .aspectRatio(16 / 9, contentMode: .fit)
+            HStack(spacing: 6) {
+                leading
+                Text(caption).font(.caption).foregroundStyle(UI.dim).lineLimit(1)
+                Spacer()
+                if live {
+                    Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                        .padding(.horizontal, 5).padding(.vertical, 1)
+                        .background(UI.live, in: RoundedRectangle(cornerRadius: 3))
+                }
+                Text("\(number)").font(.caption.monospacedDigit()).foregroundStyle(UI.dim)
+            }
+            .padding(.horizontal, 8).frame(height: 26)
+            .background(UI.raised)
+            accent.frame(height: 3)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 6))
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(live ? UI.live : UI.stroke, lineWidth: live ? 3 : 1))
+        .contentShape(Rectangle())
+    }
+}
+
 // MARK: - Slides
 
+/// Decks: announcements, sermon slides, pictures and videos. A PDF or PowerPoint comes in as its own deck.
 struct SlidesView: View {
     @EnvironmentObject var state: AppState
-    private var deckID: UUID? { state.deckID }
     @State private var importing = false
     @State private var importError: String?
-    @State private var slideID: UUID?
+    @State private var renaming: UUID?
+    @State private var editing: UUID?
 
+    private var deckID: UUID? { state.deckID }
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
 
     var body: some View {
         VSplitView {
             SlideMonitors(slides: deckIndex.map { state.library.decks[$0].slides } ?? [])
                 .frame(minHeight: 260).padding(.bottom, 8)
-            deckArea.frame(minHeight: 240).padding(.top, 8)
+            deckArea.frame(minHeight: 300).padding(.top, 8)
+        }
+        .sheet(item: Binding(get: { editing.map(EditTarget.init) }, set: { editing = $0?.id })) { t in
+            if let i = deckIndex { SlideEditor(deckIndex: i, slideID: t.id) }
         }
     }
+
+    private struct EditTarget: Identifiable { let id: UUID }
 
     private var deckArea: some View {
         HStack(spacing: 8) {
             Panel("Decks", trailing: {
-                Button { newDeck() } label: { Image(systemName: "plus") }.buttonStyle(IconButtonStyle())
+                Menu {
+                    Button { newDeck() } label: { Label("New Deck", systemImage: "rectangle.stack.badge.plus") }
+                    Button { pick { importDecks($0) } } label: { Label("Import PDF or PowerPoint…", systemImage: "doc.richtext") }
+                } label: { Image(systemName: "plus") }
+                .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
+                .help("New deck, or import a PDF / PowerPoint as a deck")
             }) {
                 List {
-                    ForEach(state.library.decks) { d in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(d.title).font(.body.weight(.medium)).lineLimit(1)
-                            Text("\(d.slides.count) slides").font(.subheadline).foregroundStyle(UI.dim)
-                        }
-                        .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                        .onTapGesture { state.deckID = d.id }
-                        .modifier(UI.SelectedRow(on: d.id == deckID))
-                        .draggable("deck:\(d.id.uuidString)")
-                        .contextMenu { Button("Delete", role: .destructive) { state.library.decks.removeAll { $0.id == d.id } } }
-                    }
+                    ForEach(state.library.decks) { d in deckRow(d) }
                 }
                 .scrollContentBackground(.hidden)
+                .dropDestination(for: URL.self) { urls, _ in importDecks(urls); return true }
             }
-            .frame(width: 260)
+            .frame(width: 250)
 
             if let i = deckIndex {
-                deckView(i)
+                deckDetail(i)
             } else {
                 Panel("Slides") {
-                    Text("Create a deck with +, or build one from a sermon in Studio.").foregroundStyle(UI.dim)
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    ContentUnavailableView("No deck selected", systemImage: "rectangle.stack",
+                                           description: Text("Make a deck with +, or drop a PDF or PowerPoint on the list."))
                 }
             }
         }
         .onAppear { state.deckID = deckID ?? state.library.decks.first?.id }
     }
 
-    private func newDeck() {
-        let d = Deck(title: "New deck", slides: [Slide(kind: .title, title: "Welcome", body: "")])
-        state.library.decks.insert(d, at: 0)
-        state.deckID = d.id
+    @ViewBuilder
+    private func deckRow(_ d: Deck) -> some View {
+        Group {
+            if renaming == d.id, let i = state.library.decks.firstIndex(where: { $0.id == d.id }) {
+                TextField("Deck name", text: $state.library.decks[i].title)
+                    .textFieldStyle(.roundedBorder).onSubmit { renaming = nil }
+            } else {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(d.title).font(.body.weight(.medium)).lineLimit(1)
+                    Text("\(d.slides.count) slide\(d.slides.count == 1 ? "" : "s")").font(.subheadline).foregroundStyle(UI.dim)
+                }
+                .padding(.vertical, 2)
+                .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                .onTapGesture(count: 2) { renaming = d.id }
+                .onTapGesture { state.deckID = d.id; renaming = nil }
+            }
+        }
+        .modifier(UI.SelectedRow(on: d.id == deckID))
+        .draggable("deck:\(d.id.uuidString)")
+        .contextMenu {
+            Button("Rename") { state.deckID = d.id; renaming = d.id }
+            Button("Add to Plan") { addToPlan(d) }
+            Divider()
+            Button("Delete", role: .destructive) { state.library.decks.removeAll { $0.id == d.id } }
+        }
     }
 
-    @ViewBuilder
-    private func deckView(_ i: Int) -> some View {
+    private func deckDetail(_ i: Int) -> some View {
         let deck = state.library.decks[i]
-        PanelBox {
-            VStack(spacing: 10) {
-                HStack {
-                    TextField("Deck title", text: $state.library.decks[i].title).textFieldStyle(.plain).font(.title3.weight(.semibold))
-                    Spacer()
-                    if let s = state.slideSuggestion, state.activeSlides == deck.slides, deck.slides.indices.contains(s) {
-                        Button { state.present(slides: deck.slides, at: s) } label: { Label("Suggested: slide \(s + 1)", systemImage: "sparkles") }
-                            .buttonStyle(.borderedProminent)
+        let liveIndex: Int? = SlideMonitors.presenting(deck.slides, state) ? state.activeSlideIndex : nil
+        let inPlan = state.plan.contains { $0.kind == .deck && $0.refID == deck.id }
+        return PanelBox {
+            VStack(spacing: 0) {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        HStack(spacing: 6) {
+                            TextField("Deck name", text: $state.library.decks[i].title)
+                                .textFieldStyle(.plain).font(.title3.weight(.semibold)).fixedSize()
+                            Image(systemName: "pencil").font(.caption).foregroundStyle(UI.dim)
+                        }
+                        .help("Click the name to rename the deck")
+                        Text("\(deck.slides.count) slide\(deck.slides.count == 1 ? "" : "s") · click a slide to put it on Program")
+                            .font(.subheadline).foregroundStyle(UI.dim)
                     }
+                    Spacer()
                     if importing { ProgressView().controlSize(.small) }
                     Menu {
-                        Button { addSlide(i) } label: { Label("Text Slide", systemImage: "textformat") }
-                        Button { pickFiles(i) } label: { Label("Pictures, Videos, PDF or PowerPoint…", systemImage: "photo.on.rectangle") }
+                        Button { addText(i) } label: { Label("Text Slide", systemImage: "textformat") }
+                        Button { pick { importInto(i, $0) } } label: { Label("Pictures, Videos, PDF or PowerPoint…", systemImage: "photo.on.rectangle") }
                     } label: { Label("Add", systemImage: "plus") }
-                    .fixedSize().help("Add a slide; you can also drop files from Finder onto the slides")
-                    Button { step(-1, deck) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                    Button { step(1, deck) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                        .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
+                    .fixedSize()
+                    Button { addToPlan(deck) } label: { Label(inPlan ? "In Plan" : "Add to Plan", systemImage: inPlan ? "checkmark" : "text.badge.plus") }
+                        .disabled(inPlan)
                 }
-                .padding(.horizontal, 14).padding(.top, 10)
-                ScrollView {
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 210), spacing: 12)], spacing: 12) {
-                        ForEach(Array(deck.slides.enumerated()), id: \.element.id) { n, slide in
-                            let isLive = { if case .slide(let s)? = state.live { return s.id == slide.id } else { return false } }()
-                            VStack(spacing: 4) {
-                                ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
-                                    .clipShape(RoundedRectangle(cornerRadius: 6))
-                                    .overlay(RoundedRectangle(cornerRadius: 6).stroke(isLive ? UI.live : slide.id == slideID ? UI.accent : .clear, lineWidth: 3))
-                                    .onTapGesture { slideID = slide.id; present(deck, n) }
-                                HStack {
-                                    Text("\(n + 1). \(slide.title)").font(.subheadline).lineLimit(1)
-                                    Spacer()
-                                    Button { state.library.decks[i].slides.removeAll { $0.id == slide.id } } label: { Image(systemName: "trash").font(.subheadline) }.buttonStyle(.plain)
+                .controlSize(.large)
+                .padding(.horizontal, 16).padding(.vertical, 12)
+                Divider()
+                if let error = importError {
+                    Text(error).font(.callout).foregroundStyle(.orange).padding(.horizontal, 16).padding(.top, 8)
+                }
+                if deck.slides.isEmpty {
+                    ContentUnavailableView("Empty deck", systemImage: "photo.on.rectangle.angled",
+                                           description: Text("Drop pictures, videos, a PDF or a PowerPoint here, or use Add."))
+                } else {
+                    ScrollViewReader { proxy in
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 220), spacing: 14)], spacing: 14) {
+                                ForEach(Array(deck.slides.enumerated()), id: \.element.id) { n, slide in
+                                    card(slide, n, live: liveIndex == n, deck: deck)
+                                        .id(n)
+                                        .onTapGesture { state.present(slides: deck.slides, at: n) }
                                 }
                             }
+                            .padding(16)
                         }
-                    }
-                    .padding(.horizontal, 14)
-                }
-                .dropDestination(for: URL.self) { urls, _ in importFiles(urls, into: i); return true }
-                if let error = importError { Text(error).font(.callout).foregroundStyle(.orange).padding(.horizontal, 14) }
-                if let j = state.library.decks[i].slides.firstIndex(where: { $0.id == slideID }) { editor(i, j) }
-            }
-        }
-    }
-
-    private func editor(_ i: Int, _ j: Int) -> some View {
-        let slide = state.library.decks[i].slides[j]
-        return VStack(alignment: .leading, spacing: 6) {
-            if slide.kind == .media {
-                HStack {
-                    TextField("Name", text: $state.library.decks[i].slides[j].title).textFieldStyle(.roundedBorder)
-                    if let path = slide.media, VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {
-                        Toggle("Sound", isOn: Binding(get: { slide.muted != true }, set: { state.library.decks[i].slides[j].muted = !$0 }))
-                        Toggle("Loop", isOn: Binding(get: { slide.loop == true }, set: { state.library.decks[i].slides[j].loop = $0 }))
+                        .onChange(of: liveIndex) { _, n in if let n { withAnimation { proxy.scrollTo(n, anchor: .center) } } }
                     }
                 }
-                .toggleStyle(.checkbox)
-            } else {
-                textEditor(i, j)
             }
         }
-        .padding(14)
+        .dropDestination(for: URL.self) { urls, _ in importInto(i, urls); return true }
     }
 
-    private func textEditor(_ i: Int, _ j: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack {
-                TextField("Slide title", text: $state.library.decks[i].slides[j].title).textFieldStyle(.roundedBorder)
-                Picker("", selection: $state.library.decks[i].slides[j].kind) {
-                    Text("Title").tag(Slide.Kind.title); Text("Point").tag(Slide.Kind.point); Text("Text").tag(Slide.Kind.text)
-                }.labelsHidden().frame(width: 110)
+    private func card(_ slide: Slide, _ n: Int, live: Bool, deck: Deck) -> some View {
+        let video = slide.media.map { VideoBackgrounds.isVideo(URL(fileURLWithPath: $0)) } == true
+        let icon = slide.kind != .media ? "textformat" : video ? "film" : "photo"
+        return SlideCard(slide: slide, number: n + 1, live: live,
+                         leading: HStack(spacing: 4) {
+                             Image(systemName: icon).font(.caption).foregroundStyle(UI.dim)
+                             if video, slide.muted == true { Image(systemName: "speaker.slash.fill").font(.caption2).foregroundStyle(UI.dim) }
+                             if video, slide.loop == true { Image(systemName: "repeat").font(.caption2).foregroundStyle(UI.dim) }
+                         },
+                         caption: slide.title)
+            .help("Click to put it on Program")
+            .contextMenu {
+                if slide.kind != .media { Button("Edit…") { editing = slide.id } }
+                if video {
+                    Button(slide.muted == true ? "Play Sound" : "Mute") { update(deck, slide) { $0.muted = $0.muted == true ? nil : true } }
+                    Button(slide.loop == true ? "Don't Loop" : "Loop") { update(deck, slide) { $0.loop = $0.loop == true ? nil : true } }
+                }
+                Divider()
+                Button("Move Earlier") { move(deck, slide, -1) }.disabled(n == 0)
+                Button("Move Later") { move(deck, slide, 1) }.disabled(n == deck.slides.count - 1)
+                Divider()
+                Button("Delete", role: .destructive) { update(deck, slide, delete: true) { _ in } }
             }
-            if state.library.decks[i].slides[j].kind != .verse {
-                TextEditor(text: $state.library.decks[i].slides[j].body).frame(height: 70).scrollContentBackground(.hidden)
-                    .background(UI.raised, in: RoundedRectangle(cornerRadius: 6))
-            }
-        }
     }
 
-    private func pickFiles(_ i: Int) {
+    // MARK: Changes
+
+    private func update(_ deck: Deck, _ slide: Slide, delete: Bool = false, _ change: (inout Slide) -> Void) {
+        guard let d = state.library.decks.firstIndex(where: { $0.id == deck.id }),
+              let j = state.library.decks[d].slides.firstIndex(where: { $0.id == slide.id }) else { return }
+        if delete { state.library.decks[d].slides.remove(at: j) } else { change(&state.library.decks[d].slides[j]) }
+    }
+
+    private func move(_ deck: Deck, _ slide: Slide, _ by: Int) {
+        guard let d = state.library.decks.firstIndex(where: { $0.id == deck.id }),
+              let j = state.library.decks[d].slides.firstIndex(where: { $0.id == slide.id }) else { return }
+        state.library.decks[d].slides.swapAt(j, j + by)
+    }
+
+    private func newDeck() {
+        let d = Deck(title: "New deck", slides: [])
+        state.library.decks.insert(d, at: 0)
+        state.deckID = d.id; renaming = d.id
+    }
+
+    private func addText(_ i: Int) {
+        let s = Slide(kind: .title, title: "Title", body: "")
+        state.library.decks[i].slides.append(s)
+        editing = s.id
+    }
+
+    private func addToPlan(_ deck: Deck) {
+        var items = state.plan
+        let at = items.firstIndex { $0.id == state.planItemID }.map { $0 + 1 } ?? items.endIndex
+        items.insert(ServiceItem(kind: .deck, title: deck.title, refID: deck.id), at: at)
+        state.plan = items
+    }
+
+    private func pick(_ then: @escaping ([URL]) -> Void) {
         let panel = NSOpenPanel()
         panel.allowsMultipleSelection = true
         panel.allowedContentTypes = SlideImport.types.compactMap { UTType(filenameExtension: $0) }
         guard panel.runModal() == .OK else { return }
-        importFiles(panel.urls, into: i)
+        then(panel.urls)
     }
 
-    private func importFiles(_ urls: [URL], into i: Int) {
-        let deckID = state.library.decks[i].id
+    /// Each PDF / PowerPoint becomes its own deck named after the file; loose pictures and videos share one new deck.
+    private func importDecks(_ urls: [URL]) {
+        let docs = urls.filter { ["pdf", "pptx", "ppt", "key"].contains($0.pathExtension.lowercased()) }
+        let loose = urls.filter { !docs.contains($0) }
+        run {
+            var made: [Deck] = [], failed: [String] = []
+            for url in docs {
+                let r = await SlideImport.slides(from: [url])
+                failed += r.failed
+                if !r.slides.isEmpty { made.append(Deck(title: url.deletingPathExtension().lastPathComponent, slides: r.slides)) }
+            }
+            if !loose.isEmpty {
+                let r = await SlideImport.slides(from: loose)
+                failed += r.failed
+                if !r.slides.isEmpty { made.append(Deck(title: loose.count == 1 ? loose[0].deletingPathExtension().lastPathComponent : "Media", slides: r.slides)) }
+            }
+            state.library.decks.insert(contentsOf: made, at: 0)
+            if let first = made.first { state.deckID = first.id }
+            return failed
+        }
+    }
+
+    private func importInto(_ i: Int, _ urls: [URL]) {
+        let id = state.library.decks[i].id
+        run {
+            let r = await SlideImport.slides(from: urls)
+            if let k = state.library.decks.firstIndex(where: { $0.id == id }) { state.library.decks[k].slides += r.slides }
+            return r.failed
+        }
+    }
+
+    private func run(_ work: @escaping () async -> [String]) {
         importing = true; importError = nil
         Task {
-            let (slides, failed) = await SlideImport.slides(from: urls)
+            let failed = await work()
             importing = false
-            if let k = state.library.decks.firstIndex(where: { $0.id == deckID }) { state.library.decks[k].slides += slides }
             if !failed.isEmpty {
                 importError = "Couldn't import " + failed.joined(separator: ", ") + ". PowerPoint files need Keynote, and permission for Euthus to control it (System Settings › Privacy › Automation)."
             }
         }
     }
+}
 
-    private func addSlide(_ i: Int) {
-        let s = Slide(kind: .text, title: "New slide", body: "")
-        state.library.decks[i].slides.append(s)
-        slideID = s.id
-    }
+/// Editing a text slide: name, layout, words, and how it will look.
+struct SlideEditor: View {
+    @EnvironmentObject var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    let deckIndex: Int
+    let slideID: UUID
 
-    private func present(_ deck: Deck, _ n: Int) { state.present(slides: deck.slides, at: n) }
-    private func step(_ d: Int, _ deck: Deck) {
-        if state.activeSlides != deck.slides { present(deck, d > 0 ? 0 : deck.slides.count - 1) } else { state.stepSlide(d) }
+    var body: some View {
+        if state.library.decks.indices.contains(deckIndex), let j = state.library.decks[deckIndex].slides.firstIndex(where: { $0.id == slideID }) {
+            let slide = $state.library.decks[deckIndex].slides[j]
+            VStack(alignment: .leading, spacing: 12) {
+                HStack {
+                    TextField("Title", text: slide.title).textFieldStyle(.roundedBorder).font(.title3)
+                    Picker("Layout", selection: slide.kind) {
+                        Text("Title").tag(Slide.Kind.title); Text("Point").tag(Slide.Kind.point); Text("Text").tag(Slide.Kind.text)
+                    }
+                    .frame(width: 170)
+                }
+                Text("Words").font(.headline)
+                TextEditor(text: slide.body).font(.body).scrollContentBackground(.hidden)
+                    .padding(8).background(UI.raised, in: RoundedRectangle(cornerRadius: 8)).frame(minHeight: 120)
+                ScaledCanvas(content: .slide(slide.wrappedValue), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
+                    .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 6))
+                HStack { Spacer(); Button("Done") { dismiss() }.keyboardShortcut(.defaultAction).controlSize(.large) }
+            }
+            .padding(18)
+            .frame(width: 640, height: 660)
+        }
     }
 }
 
@@ -364,31 +485,13 @@ struct SongsView: View {
 
     /// One slide as the audience will see it, with its section badge and colour underneath (Proclaim-style).
     private func card(_ slide: Slide, _ n: Int, live: Bool) -> some View {
-        let colour = UI.section(slide.section)
-        return VStack(spacing: 0) {
-            ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"), theme: state.outputTheme("main"), animated: false)
-            HStack(spacing: 6) {
-                Text(UI.sectionBadge(slide.section))
+        SlideCard(slide: slide, number: n + 1, live: live, accent: UI.section(slide.section),
+                  leading: Text(UI.sectionBadge(slide.section))
                     .font(.caption2.weight(.heavy)).foregroundStyle(.white)
                     .padding(.horizontal, 5).padding(.vertical, 1)
-                    .background(colour, in: RoundedRectangle(cornerRadius: 3))
-                Text(slide.section ?? "").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
-                Spacer()
-                if live {
-                    Text("LIVE").font(.caption2.weight(.heavy)).foregroundStyle(.white)
-                        .padding(.horizontal, 5).padding(.vertical, 1)
-                        .background(UI.live, in: RoundedRectangle(cornerRadius: 3))
-                }
-                Text("\(n + 1)").font(.caption.monospacedDigit()).foregroundStyle(UI.dim)
-            }
-            .padding(.horizontal, 8).frame(height: 26)
-            .background(UI.raised)
-            colour.frame(height: 3)
-        }
-        .clipShape(RoundedRectangle(cornerRadius: 6))
-        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(live ? UI.live : UI.stroke, lineWidth: live ? 3 : 1))
-        .contentShape(Rectangle())
-        .help("Click to put it on Program")
+                    .background(UI.section(slide.section), in: RoundedRectangle(cornerRadius: 3)),
+                  caption: slide.section ?? "")
+            .help("Click to put it on Program")
     }
 
     private func addToPlan(_ song: Song) {
@@ -486,6 +589,15 @@ struct SongEditor: View {
                         Text("CCLI").foregroundStyle(UI.dim)
                         TextField("Number", text: optional(i, \.ccli)).textFieldStyle(.roundedBorder).frame(width: 110)
                     }
+                }
+                GridRow {
+                    Text("Slides").foregroundStyle(UI.dim)
+                    Picker("Lines per slide", selection: Binding(get: { state.library.songs[i].linesPerSlide ?? 2 },
+                                                                 set: { state.library.songs[i].linesPerSlide = $0 == 2 ? nil : $0 })) {
+                        Text("1 line").tag(1); Text("2 lines").tag(2); Text("3 lines").tag(3); Text("4 lines").tag(4)
+                        Text("Whole section").tag(0)
+                    }
+                    .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 420)
                 }
             }
             arrangement(i)

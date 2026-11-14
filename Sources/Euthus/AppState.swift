@@ -46,6 +46,8 @@ final class AppState: ObservableObject {
 
     @Published var planDate = ServicePlan.upcomingSunday()
     @Published var planItemID: UUID?
+    /// When the song or deck on Program first went up: the stage screen's item timer.
+    @Published var itemStart = Date()
     /// The plan item whose slides are on air; → past its last slide opens the next item in Preview.
     private var livePlanItemID: UUID?
     private var loopTask: Task<Void, Never>?
@@ -749,7 +751,7 @@ final class AppState: ObservableObject {
 
     private var sectionKey: (letter: Character, at: Date)?
 
-    /// Songs: V verse, C chorus, P pre-chorus, B bridge, I intro, T tag, E ending/outro jump to the next such section and put it on;
+    /// Songs: V verse, C chorus, P pre-chorus, B bridge, I intro, N interlude, T tag, O/E outro jump to the next such section and put it on;
     /// a digit straight after the letter picks that one ("V" then "2" = Verse 2).
     func jumpToSection(_ c: Character) -> Bool {
         guard let song = library.songs.first(where: { $0.id == songID }) else { return false }
@@ -758,7 +760,8 @@ final class AppState: ObservableObject {
             let n = (s ?? "").lowercased()
             if n.contains("pre") { return "p" }
             if n.contains("chorus") || n.contains("refrain") { return "c" }
-            for (k, words) in [("v", ["verse"]), ("b", ["bridge"]), ("i", ["intro"]), ("t", ["tag"]), ("e", ["ending", "outro"])] where words.contains(where: n.contains) { return Character(k) }
+            for (k, words) in [("v", ["verse"]), ("b", ["bridge"]), ("i", ["intro"]), ("t", ["tag"]), ("o", ["outro", "ending"]),
+                               ("n", ["interlude", "instrumental", "turnaround", "vamp"])] where words.contains(where: n.contains) { return Character(k) }
             return nil
         }
         // Section starts: where the label changes.
@@ -767,11 +770,12 @@ final class AppState: ObservableObject {
         if let d = c.wholeNumberValue, let k = sectionKey, Date().timeIntervalSince(k.at) < 1.5 {
             target = starts.first { kind(slides[$0].section) == k.letter && slides[$0].section?.split(separator: " ").last.flatMap { Int($0) } == d }
             sectionKey = nil
-        } else if "vcpbite".contains(c) {
+        } else if "vcpbiton".contains(c) || c == "e" {
             let current = SlideMonitors.presenting(slides, self) ? activeSlideIndex : -1
-            let matches = starts.filter { kind(slides[$0].section) == c }
+            let want: Character = c == "e" ? "o" : c   // E (ending) and O (outro) are the same key
+            let matches = starts.filter { kind(slides[$0].section) == want }
             target = matches.first { $0 > current } ?? matches.first
-            sectionKey = (c, Date())
+            sectionKey = (want, Date())
         } else { return false }
         if let t = target { present(slides: slides, at: t) }
         return true
@@ -818,6 +822,7 @@ final class AppState: ObservableObject {
     func present(slides: [Slide], at index: Int) {
         // New slides belong to the selected plan item only if its song or deck is the one open; stepping keeps the owner.
         if slides != activeSlides {
+            if slides.map(\.body) != activeSlides.map(\.body) { itemStart = Date() }   // song order copies get new ids; same words = same item
             let item = plan.first { $0.id == planItemID }
             livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID) ? $0.id : nil }
         }

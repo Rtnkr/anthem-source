@@ -11,10 +11,12 @@ struct Song: Identifiable, Codable, Equatable {
     /// Song order, Proclaim's "arrangement": "Verse 1, Chorus, Verse 2, Chorus, Blank". Used when `useArrangement` is on.
     var arrangement: String?
     var useArrangement: Bool?
+    /// Lyric lines per slide: nil = 2, 0 = each blank-line block as one slide.
+    var linesPerSlide: Int?
 
     /// The slides as they go on screen: in song order when one is set and ticked, else as written.
     var slides: [Slide] {
-        let written = ChordPro.slides(lyrics, title: title)
+        let written = ChordPro.slides(lyrics, title: title, lines: linesPerSlide ?? 2)
         let order = (arrangement ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard useArrangement == true, !order.isEmpty else { return written }
         // Each section is its first run of slides, so a chorus written out twice is not doubled.

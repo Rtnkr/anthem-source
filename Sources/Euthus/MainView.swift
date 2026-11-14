@@ -130,10 +130,8 @@ struct InspectorColumn: View {
             if state.tab == .scriptures {
                 SuggestionsPanel()
                 QueuePanel()
-            } else {
-                OtherOutputsPanel()
             }
-            MediaPanel().frame(maxHeight: 240)
+            MediaPanel().frame(maxHeight: state.tab == .scriptures ? 240 : .infinity)
             TranscriptBar()
         }
         .padding(8)
@@ -164,11 +162,32 @@ struct OutputPreview: View {
 /// Songs and Slides: the other screens (stage/confidence, lower third for the ATEM…) in place of Suggestions and Queue.
 struct OtherOutputsPanel: View {
     @EnvironmentObject var state: AppState
-    private var others: [String] { AppState.outputIDs.filter { $0 != "main" && state.outputConfig($0).enabled } }
+    private static let keyThemes: Set<String> = ["greenkey", "blackkey", "lowerthird"]
+    /// Outputs in use, plus a lower third set up for the switcher even while it is switched off.
+    private var others: [String] {
+        AppState.outputIDs.filter { $0 != "main" && (state.outputConfig($0).enabled || isKey($0)) }
+    }
+    private func isKey(_ id: String) -> Bool { state.outputConfig(id).layout != .confidence && Self.keyThemes.contains(state.outputConfig(id).themeID) }
+    private var hasKey: Bool { others.contains(where: isKey) }
+
+    /// One click for the ATEM feed: a free output gets the black-key lower third; Outputs opens to pick its HDMI display.
+    private func addATEM() {
+        guard let id = AppState.outputIDs.first(where: { $0 != "main" && !state.outputConfig($0).enabled }) else { state.sheet = .outputs; return }
+        var c = state.outputConfig(id)
+        c.themeID = "blackkey"; c.layout = .audience; c.mediaBackgrounds = false
+        state.outputs[id] = c
+        state.sheet = .outputs
+    }
 
     var body: some View {
         Panel("Other screens", trailing: {
-            Button { state.sheet = .outputs } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Outputs…")
+            HStack(spacing: 4) {
+                if !hasKey {
+                    Button { addATEM() } label: { Label("ATEM", systemImage: "plus") }.buttonStyle(PillButtonStyle())
+                        .help("Add a lower-third screen for the ATEM (black key), then pick its HDMI display")
+                }
+                Button { state.sheet = .outputs } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Outputs…")
+            }
         }) {
             if others.isEmpty {
                 Text("Turn on a confidence or lower-third output in Outputs… to watch it here.")
@@ -180,7 +199,8 @@ struct OtherOutputsPanel: View {
                         ForEach(others, id: \.self) { id in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(AppState.outputTitle(id)).font(.subheadline.weight(.semibold))
+                                    Text(isKey(id) ? "ATEM · Lower third" : AppState.outputTitle(id))
+                                        .font(.subheadline.weight(.semibold))
                                     Spacer()
                                     Text(state.outputConfig(id).layout == .confidence ? "CONFIDENCE" : state.outputTheme(id).name.uppercased())
                                         .font(.caption2.weight(.semibold)).foregroundStyle(UI.dim).lineLimit(1)
