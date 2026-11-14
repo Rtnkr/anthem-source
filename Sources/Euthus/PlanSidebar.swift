@@ -10,8 +10,8 @@ struct PlanSidebar: View {
         VStack(spacing: 0) {
             HStack {
                 Button { pickDate.toggle() } label: {
-                    Label(state.planDate.formatted(.dateTime.weekday(.wide).day().month(.wide)), systemImage: "calendar")
-                        .font(.headline)
+                    Label(state.planDate.formatted(.dateTime.weekday(.wide).day().month(.abbreviated)), systemImage: "calendar")
+                        .font(.headline).lineLimit(1)
                 }
                 .buttonStyle(.plain)
                 .help("Choose the service date")

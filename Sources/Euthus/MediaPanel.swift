@@ -49,7 +49,7 @@ struct MediaPanel: View {
         content()
             .frame(height: 52).frame(maxWidth: .infinity)
             .clipShape(RoundedRectangle(cornerRadius: 6))
-            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? Color.accentColor : .clear, lineWidth: 2))
+            .overlay(RoundedRectangle(cornerRadius: 6).stroke(selected ? UI.accent : .clear, lineWidth: 2))
             .contentShape(Rectangle())
             .onTapGesture(perform: action)
     }

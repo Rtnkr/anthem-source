@@ -6,10 +6,20 @@ enum UI {
     static let panel = Color(nsColor: .controlBackgroundColor)
     static let raised = Color.primary.opacity(0.06)
     static let stroke = Color(nsColor: .separatorColor)
-    static let accent = Color.accentColor
+    /// Fixed blue rather than the system accent: on a Mac with a red accent, selection would look "on air".
+    static let accent = Color.blue
     static let live = Color.red
     static let dim = Color.secondary
     static let selected = Color.primary.opacity(0.10)
+    /// What is in Preview (next to go on). Never red: red means on air.
+    static let cue = Color.yellow
+
+    /// "Verse 1" → "V1", "Chorus" → "C", "Pre-Chorus" → "PC", as on Proclaim's slide badges.
+    static func sectionBadge(_ name: String?) -> String {
+        guard let name, !name.isEmpty else { return "•" }
+        let words = name.split { $0 == " " || $0 == "-" }
+        return words.map { w in w.allSatisfy(\.isNumber) ? String(w) : String(w.prefix(1)).uppercased() }.joined()
+    }
 
     /// Song section colours, as on Proclaim's slide bars: verse blue, chorus green, pre-chorus orange, bridge purple.
     static func section(_ name: String?) -> Color {

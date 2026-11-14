@@ -41,6 +41,7 @@ struct EuthusApp: App {
         Window("Euthus", id: "operator") {
             MainView()
                 .environmentObject(state)
+                .tint(.blue)   // the app's own accent: a red system accent would make selection look "on air"
                 .frame(minWidth: 1180, minHeight: 720)
         }
         .defaultSize(width: 1500, height: 900)

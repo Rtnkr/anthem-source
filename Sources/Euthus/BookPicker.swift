@@ -40,7 +40,7 @@ struct BookPicker: View {
                         Button("\(n)") { pick(n) }
                             .buttonStyle(.plain).font(.callout.monospacedDigit())
                             .frame(width: 36, height: 30)
-                            .background(n == selected ? Color.accentColor : UI.raised, in: RoundedRectangle(cornerRadius: 6))
+                            .background(n == selected ? UI.accent : UI.raised, in: RoundedRectangle(cornerRadius: 6))
                             .foregroundStyle(n == selected ? Color(nsColor: .selectedMenuItemTextColor) : .primary)
                     }
                 }

@@ -24,7 +24,10 @@ enum ChordPro {
         re.firstMatch(in: s, range: NSRange(s.startIndex..., in: s)) != nil
     }
 
-    static func isChord(_ token: String) -> Bool { matches(chordRE, token) }
+    /// "N.C." (no chord) counts as a chord, so a "G   N.C." line is never shown as lyrics.
+    static func isChord(_ token: String) -> Bool {
+        matches(chordRE, token) || ["N.C.", "N.C", "NC"].contains(token.uppercased())
+    }
 
     static func isChordOnlyLine(_ line: String) -> Bool {
         let t = line.trimmingCharacters(in: .whitespaces)
@@ -245,7 +248,8 @@ enum ChordPro {
         var section: String?
         var block: [String] = []
         func flush() {
-            let lyrics = block.map(lyric).filter { !$0.isEmpty }
+            // A bare chord row left in a ChordPro song ("G   N.C.") stays on the stage screen but is not a lyric.
+            let lyrics = block.map(lyric).filter { !$0.isEmpty && !isChordOnlyLine($0) }
             if !lyrics.isEmpty {
                 slides.append(Slide(kind: .lyric, title: title, body: lyrics.joined(separator: "\n"),
                                     chords: block.joined(separator: "\n"), section: section))
@@ -294,6 +298,9 @@ enum ChordPro {
         C          G
         My chains are gone
         """
+        check("N.C. is a chord", isChordOnlyLine("G          N.C."), true)
+        check("bare chord row not a lyric", slides("Verse 1\nI was [G]lost in shame\n   G     N.C.\nUntil He called", title: "t").first?.body ?? "",
+              "I was lost in shame\nUntil He called")
         let cp = convert(ug)
         check("section label", cp.components(separatedBy: "\n").first ?? "", "Verse 1")
         check("merge chords", cp.components(separatedBy: "\n")[1], "[G]Amazing grace, [D]how sweet the sound")

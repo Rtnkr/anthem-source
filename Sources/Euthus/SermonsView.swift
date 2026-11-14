@@ -151,7 +151,7 @@ private struct SermonDetail: View {
                             ScaledCanvas(content: .slide(slide), translation: state.outputTranslation("main"),
                                          theme: state.outputTheme("main"), animated: false)
                                 .clipShape(RoundedRectangle(cornerRadius: 5))
-                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(i == slideIndex ? Color.accentColor : .clear, lineWidth: 3))
+                                .overlay(RoundedRectangle(cornerRadius: 5).stroke(i == slideIndex ? UI.accent : .clear, lineWidth: 3))
                                 .onTapGesture { slideIndex = i }
                                 .onTapGesture(count: 2) { present(i) }
                             HStack {
