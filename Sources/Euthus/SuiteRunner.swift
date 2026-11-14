@@ -12,6 +12,44 @@ import Foundation
 enum SuiteRunner {
     struct Case { let file: URL; let expected: String; let speech: Double; let phrase: String }
 
+    /// `VC_SERMON=<wav> [VC_SUITE_MODE=apple|parakeet|both] [VC_SUITE_LOCALE=te-IN] [VC_SUITE_SPEED=4]`: plays a whole
+    /// sermon through the live path and prints "shown\t<audio seconds>\t<ref>" for each verse put on screen (score with
+    /// tools/asr-lab/score.py), then "heard\t<text>" with what the recogniser wrote. The app's clock runs on audio time.
+    static func sermon(state: AppState) async {
+        guard let path = ProcessInfo.processInfo.environment["VC_SERMON"] else { return }
+        let env = ProcessInfo.processInfo.environment
+        let mode = EngineMode.allCases.first { $0.rawValue.lowercased() == env["VC_SUITE_MODE"]?.lowercased() } ?? .apple
+        let speed = Double(env["VC_SUITE_SPEED"] ?? "") ?? 4
+        while state.translations.isEmpty || state.index == nil { try? await Task.sleep(for: .milliseconds(200)) }
+        state.settings.verseMode = .auto
+        state.settings.meaningSuggestions = false
+        state.settings.speech.engine = mode
+        if let loc = env["VC_SUITE_LOCALE"] { state.settings.speech.localeID = loc }
+        state.speech.settings = state.settings.speech
+        await state.speech.prepareModel()
+        state.resetForTest()
+        let start = Date()
+        func audio() -> Double { Date().timeIntervalSince(start) * speed }
+        state.clock = { start.addingTimeInterval(audio()) }
+        print("sermon: \(path) mode \(mode.rawValue) speed \(speed)x"); fflush(stdout)
+        var last: String?
+        let watcher = Task { @MainActor in
+            while !Task.isCancelled {
+                if let now = state.live.map(\.key), now != last, case .verse(let r)? = state.live {
+                    print("shown\t\(Int(audio()))\t\(r.label)"); fflush(stdout); last = now
+                }
+                try? await Task.sleep(for: .milliseconds(20))
+            }
+        }
+        do { try await state.speech.transcribeThroughPipe(file: URL(fileURLWithPath: path), mode: mode, speed: speed) }
+        catch { print("sermon ERROR: \(error)") }
+        try? await Task.sleep(for: .seconds(3))
+        watcher.cancel()
+        print("heard\t" + state.speech.committed.replacingOccurrences(of: "\n", with: " "))
+        print("sermon done in \(Int(Date().timeIntervalSince(start)))s"); fflush(stdout)
+        NSApp.terminate(nil)
+    }
+
     static func run(state: AppState) async {
         guard let path = ProcessInfo.processInfo.environment["VC_SUITE"] else { return }
         let mode = EngineMode.allCases.first { $0.rawValue.lowercased() == ProcessInfo.processInfo.environment["VC_SUITE_MODE"]?.lowercased() } ?? .apple

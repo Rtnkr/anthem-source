@@ -102,6 +102,21 @@ enum DebugSnapshot {
             let lines = text.split(separator: "\n").compactMap { l -> (Double, String)? in
                 let p = l.split(separator: "\t", maxSplits: 1); guard p.count == 2, let t = Double(p[0]) else { return nil }; return (t, String(p[1]))
             }
+            // `VC_TRANSCRIPT_WINDOWS=1`: each line is one overlapping window of a sliding listener (time = when it ends);
+            // each is read whole as its own utterance.
+            if ProcessInfo.processInfo.environment["VC_TRANSCRIPT_WINDOWS"] != nil {
+                var last = state.live.map(\.key)
+                let base = Date(); var now = 0.0
+                state.clock = { base.addingTimeInterval(now) }
+                for (t, text) in lines {
+                    now = t
+                    state.process(text, final: true)
+                    state.endUtteranceForTest()
+                    if let k = state.live.map(\.key), k != last, case .verse(let r)? = state.live { print("shown\t\(Int(t))\t\(r.label)"); fflush(stdout); last = k }
+                }
+                print("transcript done"); fflush(stdout)
+                NSApp.terminate(nil); return
+            }
             // Words get times spread over their caption line. Like the live recogniser: every word updates a partial (a
             // bare chapter may show once the text has not grown for 2 s), and a pause of 1 s or 40 words ends the utterance.
             var words: [(t: Double, w: String)] = []
@@ -154,6 +169,7 @@ enum DebugSnapshot {
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
         await SuiteRunner.run(state: state)
+        await SuiteRunner.sermon(state: state)
         if ProcessInfo.processInfo.environment["VC_LICENCETEST"] != nil {
             print(Licence.selfTest() ? "licence: all pass" : "licence: FAILURES")
             // `VC_LICENCEKEY=<key>` also checks a key made by tools/licence/make_licence.swift against the shipped public key.

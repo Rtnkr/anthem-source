@@ -25,7 +25,7 @@ hits = 0; scored = [x for x in truth if x[2] in kinds]
 for t, ref, kind, label in scored:
     # shown around then, or already on screen when it was said (saying it again changes nothing)
     before = [sr for st, sr, _ in shown if st < t - 5]
-    ok = any(t - 5 <= st <= t + 40 and match(ref, sr) for st, sr, _ in shown) or (before and match(ref, before[-1]))
+    ok = any(t - 5 <= st <= t + 40 and match(ref, sr) for st, sr, _ in shown) or bool(before and match(ref, before[-1]))
     hits += ok
     if not ok: print(f"  miss  {t//60}:{t%60:02d}  {label} ({kind})")
 false = [(st, lab) for st, sr, lab in shown if not any(t - 20 <= st <= t + 40 and match(r, sr) for t, r, _, _ in truth)]

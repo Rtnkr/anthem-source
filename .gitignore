@@ -14,3 +14,4 @@ tools/asr-lab/whisper_te.txt
 .emc-licence-key.txt
 tools/asr-lab/clips/
 tools/asr-lab/runs/
+tools/asr-lab/models/
