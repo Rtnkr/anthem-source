@@ -1,7 +1,7 @@
 import Foundation
 
 struct Slide: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case title, point, verse, text, lyric, word, media }
+    enum Kind: String, Codable { case title, point, verse, text, lyric, word, media, countdown }
     var id = UUID()
     var kind: Kind
     var title: String
@@ -14,6 +14,8 @@ struct Slide: Identifiable, Codable, Equatable {
     var media: String? = nil
     var muted: Bool? = nil
     var loop: Bool? = nil
+    /// Countdown slides: the moment it counts down to.
+    var until: Date? = nil
 }
 
 /// What an output is showing right now.

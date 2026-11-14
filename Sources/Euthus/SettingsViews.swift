@@ -296,6 +296,12 @@ struct DataSettings: View {
                     Button("Choose…") { if let f = MediaPanel.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
                 }
             }
+            SettingRow(title: "Logo", detail: state.settings.logoFile.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "The picture the Logo button puts on screen.") {
+                HStack {
+                    if state.settings.logoFile != nil { Button("Clear") { state.settings.logoFile = nil }.buttonStyle(PillButtonStyle()) }
+                    Button("Choose…") { if let f = MediaPanel.choosePicture() { state.settings.logoFile = SlideImport.adopt(f).path } }.buttonStyle(PillButtonStyle())
+                }
+            }
             SettingRow(title: "Open data folder", detail: AppPaths.supportDir.path) {
                 Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir]) }.buttonStyle(PillButtonStyle())
             }

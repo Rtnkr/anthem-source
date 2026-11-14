@@ -75,7 +75,7 @@ final class AppState: ObservableObject {
         case .deck: deckID = item.refID; tab = .slides
         case .scripture: if let v = item.verses { goTo(v) }; tab = .scriptures
         case .sermon: tab = .scriptures
-        case .section: break
+        case .section, .countdown: break
         }
     }
 
@@ -86,6 +86,11 @@ final class AppState: ObservableObject {
         case .song: if let s = library.songs.first(where: { $0.id == item.refID }) { present(slides: s.slides, at: 0) }
         case .deck: if let d = library.decks.first(where: { $0.id == item.refID }) { present(slides: d.slides, at: 0) }
         case .scripture: if let v = item.verses { show(v) }
+        case .countdown:
+            // Only the time of day counts: a plan copied from last week still counts down to this service.
+            let c = Calendar.current.dateComponents([.hour, .minute], from: item.until ?? Date())
+            let until = ServicePlan.time(c.hour ?? 10, c.minute ?? 0, on: planDate)
+            present(slides: [Slide(kind: .countdown, title: item.title, until: until)], at: 0)
         case .sermon, .section: break
         }
     }
@@ -854,6 +859,14 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The Logo quick screen: one click puts the church logo on Program (asks for the picture the first time).
+    func showLogo() {
+        if settings.logoFile == nil, let url = MediaPanel.choosePicture() { settings.logoFile = SlideImport.adopt(url).path }
+        guard let file = settings.logoFile else { return }
+        present(slides: [Slide(id: Self.logoSlideID, kind: .media, title: "Logo", media: file)], at: 0)
+    }
+    static let logoSlideID = UUID()
+
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
     func present(slides: [Slide], at index: Int) {
@@ -861,7 +874,8 @@ final class AppState: ObservableObject {
         if slides != activeSlides {
             if slides.map(\.body) != activeSlides.map(\.body) { itemStart = Date() }   // song order copies get new ids; same words = same item
             let item = plan.first { $0.id == planItemID }
-            livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID) ? $0.id : nil }
+            livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID)
+                || ($0.kind == .countdown && slides.first?.kind == .countdown) ? $0.id : nil }
         }
         loopTask?.cancel()
         if let s = plan.first(where: { $0.id == livePlanItemID })?.seconds, s > 0, slides.count > 1 { scheduleLoop(s) }

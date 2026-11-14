@@ -54,6 +54,11 @@ struct PlanSidebar: View {
                 Image(systemName: icon(item.kind)).foregroundStyle(UI.dim).frame(width: 18)
                 Text(title(item)).lineLimit(1)
                 Spacer(minLength: 4)
+                if item.kind == .countdown {
+                    DatePicker("Until", selection: Binding(get: { item.until ?? Date() }, set: { binding(item).wrappedValue.until = $0 }),
+                               displayedComponents: .hourAndMinute)
+                        .labelsHidden().controlSize(.small).fixedSize().help("The time it counts down to")
+                }
                 if let s = item.seconds { Label("\(s)s", systemImage: "repeat").font(.caption).foregroundStyle(UI.dim).labelStyle(.titleAndIcon) }
                 if missing(item) { Image(systemName: "exclamationmark.triangle").foregroundStyle(.orange).help("No longer in the library") }
             }
@@ -84,6 +89,7 @@ struct PlanSidebar: View {
         case .deck: "rectangle.on.rectangle"
         case .scripture: "book"
         case .sermon: "waveform"
+        case .countdown: "timer"
         case .section: ""
         }
     }
@@ -123,6 +129,9 @@ struct PlanSidebar: View {
             }
             .disabled(state.preview == nil)
             Button("Sermon (voice)") { add(ServiceItem(kind: .sermon, title: "Sermon")) }
+            Button("Countdown") {
+                add(ServiceItem(kind: .countdown, title: "Service starts in", until: ServicePlan.time(10, 0, on: state.planDate)))
+            }
         } label: { Image(systemName: "plus") }
         .menuIndicator(.hidden).fixedSize()
         .help("Add to this service")

@@ -157,6 +157,11 @@ struct OutputCanvas: View {
             generic(title: slide.title, body: slide.body, titleScale: 0.8, bodyScale: 0.72)
         case .media:
             mediaView(slide)
+        case .countdown:
+            // shortcut: NDI renders a still, so its countdown only moves when something else redraws; tick NDI if needed
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                generic(title: slide.title, body: ServicePlan.countdown(to: slide.until, now: ctx.date), titleScale: 0.45, bodyScale: 1.3)
+            }
         }
     }
 

@@ -140,7 +140,8 @@ enum DebugSnapshot {
             let urls = spec.split(separator: "|").map { URL(fileURLWithPath: String($0)) }
             let (slides, failed) = await SlideImport.slides(from: urls)
             print("media: \(slides.count) slides, failed \(failed); kinds", Set(slides.map(\.kind.rawValue)))
-            let made = slides.compactMap(\.media).filter { $0.hasPrefix(SlideImport.dir.path) }
+            let made = slides.compactMap(\.media).filter { $0.hasPrefix(AppPaths.supportDir.path) }
+            print("media: copied into the library", made.count, "of", slides.count, "| originals kept", urls.allSatisfy { FileManager.default.fileExists(atPath: $0.path) })
             NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
                 made.forEach { try? FileManager.default.removeItem(atPath: $0) }
             }
@@ -189,6 +190,10 @@ enum DebugSnapshot {
             But now am found
             """)
             state.present(slides: ChordPro.slides(text, title: "Amazing Grace"), at: 0)
+            // `VC_COUNTDOWN=1` with it renders a countdown slide (4:59 to go) instead.
+            if ProcessInfo.processInfo.environment["VC_COUNTDOWN"] != nil {
+                state.present(slides: [Slide(kind: .countdown, title: "Service starts in", until: Date().addingTimeInterval(299))], at: 0)
+            }
             let views: [(String, AnyView)] = [
                 ("audience", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets[0], animated: false))),
                 ("lowerthird", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets.first { $0.id == "greenkey" }!, animated: false))),

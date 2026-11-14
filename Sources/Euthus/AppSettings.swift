@@ -35,6 +35,7 @@ struct AppSettings: Codable, Equatable {
     static func newKey() -> String { String((0..<16).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! }) }
     var mediaFolder: String?           // images and videos offered as live backgrounds (Media panel)
     var stage = StageStyle()           // how the confidence (stage) screen looks
+    var logoFile: String?              // the Logo quick screen (a copy in Application Support/Euthus/Media)
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -61,9 +62,10 @@ struct AppSettings: Codable, Equatable {
         remoteKey = try c.decodeIfPresent(String.self, forKey: .remoteKey) ?? d.remoteKey
         mediaFolder = try c.decodeIfPresent(String.self, forKey: .mediaFolder)
         stage = try c.decodeIfPresent(StageStyle.self, forKey: .stage) ?? StageStyle()
+        logoFile = try c.decodeIfPresent(String.self, forKey: .logoFile)
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile
     }
 }
 

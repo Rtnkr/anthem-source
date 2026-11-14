@@ -134,12 +134,25 @@ enum SlideImport {
                     slides += pdfPages(pdf).enumerated().map { Slide(kind: .media, title: "\(name) \($0.offset + 1)", media: $0.element.path) }
                 } else { failed.append(url.lastPathComponent) }
             case _ where types.contains(ext):
-                slides.append(Slide(kind: .media, title: name, media: url.path))
+                slides.append(Slide(kind: .media, title: name, media: adopt(url).path))
             default:
                 failed.append(url.lastPathComponent)
             }
         }
         return (slides, failed)
+    }
+
+    /// Pictures and videos are copied into Application Support/Euthus/Media, so moving or renaming the original never
+    /// breaks a slide. On the same disk APFS clones the file, so even a 4K video takes no extra space.
+    nonisolated static func adopt(_ url: URL) -> URL {
+        let fm = FileManager.default
+        let d = AppPaths.supportDir.appendingPathComponent("Media", isDirectory: true)
+        if url.standardizedFileURL.path.hasPrefix(d.path) { return url }
+        try? fm.createDirectory(at: d, withIntermediateDirectories: true)
+        let base = url.deletingPathExtension().lastPathComponent, ext = url.pathExtension
+        var out = d.appendingPathComponent(url.lastPathComponent), n = 2
+        while fm.fileExists(atPath: out.path) { out = d.appendingPathComponent("\(base) \(n).\(ext)"); n += 1 }
+        return (try? fm.copyItem(at: url, to: out)) != nil ? out : url   // a failed copy keeps the original path
     }
 
     /// Where imported pages live (Application Support/Euthus/Slides).

@@ -98,6 +98,10 @@ struct ConfidenceView: View {
             } else if let image = BackgroundImages.image(path) {
                 Image(nsImage: image).resizable().scaledToFit()
             }
+        } else if let slide = liveSlide, slide.kind == .countdown {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(ServicePlan.countdown(to: slide.until, now: ctx.date)).font(.system(size: 260 * s, weight: .bold).monospacedDigit())
+            }
         } else if let slide = liveSlide, let chords = slide.chords, chords.contains("[") {
             GeometryReader { box in
                 let lines = chords.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }

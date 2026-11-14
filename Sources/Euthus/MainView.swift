@@ -91,6 +91,11 @@ struct MainView: View {
                 .labelStyle(.titleAndIcon).disabled(state.cleared || state.live == nil)
                 .help("Take the words off the audience screens; the confidence screen keeps them (⌘K)")
         }
+        ToolbarItem(id: "logo", placement: .primaryAction) {
+            Button { state.showLogo() } label: { Label("Logo", systemImage: "seal") }
+                .labelStyle(.titleAndIcon)
+                .help(state.settings.logoFile == nil ? "Choose the church logo, then show it with one click" : "Put the church logo on every audience screen")
+        }
         ToolbarItem(id: "blank", placement: .primaryAction) {
             Toggle(isOn: $state.blackout) { Label("Blank screen", systemImage: "rectangle.fill") }
                 .toggleStyle(.button).labelStyle(.titleAndIcon)

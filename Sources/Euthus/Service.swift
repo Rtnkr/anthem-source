@@ -3,7 +3,7 @@ import Foundation
 /// One step of a service, as in Proclaim's service order. Songs and decks point into the library, so editing a song
 /// edits it in every plan that uses it.
 struct ServiceItem: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case section, song, deck, scripture, sermon }
+    enum Kind: String, Codable { case section, song, deck, scripture, sermon, countdown }
     var id = UUID()
     var kind: Kind
     var title: String
@@ -11,6 +11,8 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     var verses: VerseRef? = nil
     /// Decks only: seconds per slide. While live the deck advances on its own and loops (an announcement loop).
     var seconds: Int? = nil
+    /// Countdowns only: the start time it counts down to.
+    var until: Date? = nil
 }
 
 /// Plans are kept per service date, keyed "yyyy-MM-dd".
@@ -44,6 +46,17 @@ enum ServicePlan {
         return nil
     }
 
+    /// "4:59" to go, "1:04:59" past an hour, "0:00" once it is time.
+    static func countdown(to until: Date?, now: Date = Date()) -> String {
+        let t = max(0, Int(((until ?? now).timeIntervalSince(now)).rounded(.up)))
+        return t >= 3600 ? String(format: "%d:%02d:%02d", t / 3600, t / 60 % 60, t % 60) : String(format: "%d:%02d", t / 60, t % 60)
+    }
+
+    /// `at` (hour and minute) on the plan's date.
+    static func time(_ hour: Int, _ minute: Int, on date: Date) -> Date {
+        Calendar.current.date(bySettingHour: hour, minute: minute, second: 0, of: date) ?? date
+    }
+
     /// `VC_PLANTEST=1`
     static func selfTest() -> Bool {
         var ok = true
@@ -63,6 +76,10 @@ enum ServicePlan {
         check(copy.map(\.title) == ["A", "Service", "B"], "copies the latest earlier plan")
         check(copy.first?.id != a.id, "copy gets fresh ids")
         check(copyLatest(before: "2026-11-01", in: plans).isEmpty, "no earlier plan")
+        let now = cal.date(from: DateComponents(year: 2026, month: 11, day: 15, hour: 9, minute: 55))!
+        check(countdown(to: time(10, 0, on: now), now: now) == "5:00", "countdown five minutes")
+        check(countdown(to: time(11, 0, on: now), now: now.addingTimeInterval(-0.5)) == "1:05:01", "countdown past an hour, rounds up")
+        check(countdown(to: time(9, 0, on: now), now: now) == "0:00", "countdown never negative")
         return ok
     }
 }

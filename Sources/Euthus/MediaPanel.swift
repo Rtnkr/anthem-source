@@ -64,6 +64,13 @@ struct MediaPanel: View {
         if let o = state.backgroundOverride, FileManager.default.fileExists(atPath: folder.path), !FileManager.default.fileExists(atPath: o.path) { state.backgroundOverride = nil }   // file gone: back to the theme
     }
 
+    static func choosePicture() -> URL? {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
+        panel.message = "Choose the church logo for the Logo quick screen."
+        return panel.runModal() == .OK ? panel.url : nil
+    }
+
     static func chooseFolder() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
