@@ -79,7 +79,7 @@ enum IndicSpeech {
     }
 
     /// A book name heard as `k`: close spelling, or for long names the same consonants give or take one.
-    private static func bookMatch(_ k: String, _ lex: Lexicon) -> [String]? {
+    private static func bookMatch(_ k: String, _ lex: Lexicon, strict: Bool = false) -> [String]? {
         guard k.count >= 3 else { return nil }
         if let b = lex.books.first(where: { close(k, $0.key) }) { return b.tokens }
         let sk = skeleton(k)
@@ -88,11 +88,15 @@ enum IndicSpeech {
             let bs = skeleton(b.key)
             // A vowel-initial word is never a consonant-initial book ("ఉన్నాయట వాటిలో", unnaayata vaatilo, is not Judges).
             let vowelStart = { (s: String) in s.first.map { "aeiou".contains($0) } ?? false }
-            return bs.count >= 5 && vowelStart(k) == vowelStart(b.key) && EditDistance.between(sk, bs) <= 1
+            // Two everyday words run together must also start like the book: "vaallu manaku" (they, to us) is not Philemon.
+            return bs.count >= 5 && vowelStart(k) == vowelStart(b.key) && EditDistance.between(sk, bs) <= 1 && (!strict || k.first == b.key.first)
         }?.tokens
     }
 
     // MARK: Mapping
+
+    /// Everyday words whose sound key equals a book's: "maata" (word) shortens like "mattayi" (Matthew).
+    private static let notBooks: Set<String> = Set(["maata", "maatalu", "maataku"].map(norm))
 
     /// `growing`: the text is a live partial, whose last word may still be spelling out a longer number
     /// ("pada…" is 10 on its way to "padamoodava", 13), so a number word at the very end waits for the next word.
@@ -111,11 +115,19 @@ enum IndicSpeech {
 
     /// The mapped tokens, each with the index of the (last) heard token it came from.
     private static func mapIndexed(_ t: [String], _ lex: Lexicon) -> [(String, Int)] {
+        // Captions and Whisper write "40వ" (40th), "18లో" (in 18): the digits are the number.
+        let t = t.map { tok -> String in
+            guard let d = tok.first, d.isASCII, d.isNumber else { return tok }
+            let digits = tok.prefix { $0.isASCII && $0.isNumber }
+            return digits.count < tok.count && !tok.dropFirst(digits.count).contains(where: { $0.isASCII }) ? String(digits) : tok
+        }
         func number(_ i: Int) -> (Int, Int)? {
+            // A number written in digits is whole: "4 20 22" is 4, 20, 22, never 4 and 42.
+            if i < t.count, let v = Int(t[i]) { return (v, 1) }
             func lookup(_ j: Int) -> (value: Int, kind: Kind)? {
                 guard j < t.count, t[j] != ReferenceParser.boundary else { return nil }
                 if ["అయితే", "ayite", "ayithe", "aithe"].contains(t[j].lowercased()) { return nil }   // "however", not the spelling "aithu" of 5
-                if let v = Int(t[j]) { return (v, v >= 100 ? .hundred : v >= 20 && v % 10 == 0 ? .ten : .unit) }
+                if Int(t[j]) != nil { return nil }
                 let k = key(t[j]), ss = stems(k)
                 if let n = lex.numbers.first(where: { n in ss.contains { close($0, n.stem) } }) { return (n.value, n.kind) }
                 // Ordinal-only spellings ("idava", 5th): their bare form is another word ("idi", this).
@@ -147,6 +159,18 @@ enum IndicSpeech {
             if tok == ReferenceParser.boundary { emit([tok], i); i += 1; continue }
             // "padahaarava vachanamu" (sixteenth verse) → "verse 16"; "moodava adhyaayamu" → "chapter 3".
             if let (n, len) = number(i) {
+                let j = i + len
+                // "4 nunchi 8 vachanaalu", "14 15 vachanaalu": verses 4 to 8, 14 to 15.
+                if isKey(j, lex.from), let (m, l2) = number(j + 1), m > n, isKey(j + 1 + l2, lex.verse) {
+                    emit(["verse", "\(n)", "to", "\(m)"], j + 1 + l2); i = j + 2 + l2; continue
+                }
+                if let (m, l2) = number(j), m > n, isKey(j + l2, lex.verse) {
+                    emit(["verse", "\(n)", "to", "\(m)"], j + l2); i = j + l2 + 1; continue
+                }
+                // "103va keerthana": Psalm 103.
+                if j < t.count, bookMatch(key(t[j]), lex) == ["psalms"] { emit(["psalms", "\(n)"], j); i = j + 1; continue }
+                // "rendu vachanaalu chupistaa" (I'll show two verses), "enimidi vachanaallo" (in its eight verses): a count.
+                if isKey(i + len, [norm("vachanaal")]) { emit(["\(n)"], i + len); i += len + 1; continue }
                 if isKey(i + len, lex.chapter) { emit(["chapter", "\(n)"], i + len); i += len + 1 }
                 else if isKey(i + len, lex.verse) { emit(["verse", "\(n)"], i + len); i += len + 1 }
                 else { emit(["\(n)"], i + len - 1); i += len }
@@ -158,12 +182,29 @@ enum IndicSpeech {
             if isKey(i, lex.verse) { emit(["verse"], i); i += 1; continue }
             if isKey(i, lex.from) { emit(["to"], i); i += 1; continue }      // "16 nundi 18 varaku": 16 to 18
             if isKey(i, lex.until) { i += 1; continue }
-            if isKey(i, lex.next) { emit(["next"], i); i += 1; continue }
-            if isKey(i, lex.previous) { emit(["previous"], i); i += 1; continue }
+            // "tarvaata" alone is "after that", said all the time; only "tarvaata vachanam" is the next verse.
+            if isKey(i, lex.next), isKey(i + 1, lex.verse) || isKey(i + 1, lex.chapter) { emit(["next"], i); i += 1; continue }
+            if isKey(i, lex.previous), isKey(i + 1, lex.verse) || isKey(i + 1, lex.chapter) { emit(["previous"], i); i += 1; continue }
             // A name the recogniser split in two ("maththa i", "karanti eevulaku"), tried first so no half is left over.
             if i + 1 < t.count, t[i + 1] != ReferenceParser.boundary, Int(t[i + 1]) == nil, number(i + 1) == nil,
-               !lex.fillers.contains(key(t[i + 1])), let b = bookMatch(key(tok + t[i + 1]), lex) { emit(b, i + 1); i += 2; continue }
-            if let b = bookMatch(k, lex) { emit(b, i); i += 1; continue }
+               !lex.fillers.contains(key(t[i + 1])), let b = bookMatch(key(tok + t[i + 1]), lex, strict: true) { emit(b, i + 1); i += 2; continue }
+            if !notBooks.contains(norm(tok)), let b = bookMatch(k, lex) {
+                // "…kaku raasina modati patrika", "samuyelu modati grantham": the 1st/2nd book of that name.
+                var j = i + 1, written = false
+                while j < t.count, lex.fillers.contains(key(t[j])) { written = written || key(t[j]) == key("raasina"); j += 1 }
+                if let (n, len) = number(j), (1...3).contains(n), Int(t[j]) == nil,
+                   written || (j + len < t.count && lex.fillers.contains(key(t[j + len]))) {
+                    emit(["\(n)"] + b, j + len); i = j + len; continue
+                }
+                // "40va adhyaayam yeshayaa grantham 31": the chapter came first; the number after the book is the verse.
+                if out.count >= 2, out[out.count - 2].0 == "chapter", let ch = Int(out[out.count - 1].0) {
+                    out.removeLast(2)
+                    emit(b + ["chapter", "\(ch)"], i)
+                    if let (v, len) = number(j), !isKey(j + len, lex.chapter), !isKey(j + len, lex.verse) { emit(["verse", "\(v)"], j + len - 1); i = j + len; continue }
+                    i += 1; continue
+                }
+                emit(b, i); i += 1; continue
+            }
             emit([tok], i)
             i += 1
         }
@@ -194,7 +235,7 @@ enum IndicSpeech {
         // Spoken variants not in the Bible's own titles.
         for (n, book) in [("yasheya", 23), ("kirthana", 19), ("samethalu", 20), ("romiyulaku", 45), ("hebreyulaku", 58), ("korinthi", 46),
                           ("efesi", 49), ("philippi", 50), ("thessalonika", 52),
-                          ("tesha", 23)] {      // Whisper-Telugu's usual spelling of Isaiah (యెషయా) when said fast: "తేషా"
+                          ("tesha", 23), ("dvitiyopadesa", 5), ("nirgama", 2), ("leviya", 3), ("sankhya", 4), ("timoti", 54), ("apostula", 44), ("apostalula", 44)] {      // Whisper-Telugu's usual spelling of Isaiah (యెషయా) when said fast: "తేషా"
             lex.books.append((key(n), english(book)))
         }
         let numbers: [(Int, Kind, [String])] = [
@@ -213,11 +254,11 @@ enum IndicSpeech {
         lex.teenEndings = [("kondu", 1), ("haru", 6), ("henu", 5), ("hedu", 7)].map { (stems(key($0.0))[0], $0.1) }
         lex.chapter = ["adhya"].map(norm)
         lex.verse = ["vachan"].map(norm)
-        lex.from = ["nund"].map(norm)
+        lex.from = ["nund", "nunch"].map(norm)
         lex.until = ["varak"].map(norm)
         lex.next = ["tarvat", "taruvat", "taravat"].map(norm)
         lex.previous = ["mundat", "venak"].map(norm)
-        lex.fillers = Set(["suvarta", "suvartha", "suvaru", "patrika", "pustakam", "grantham"].map(key))
+        lex.fillers = Set(["suvarta", "suvartha", "suvaru", "patrika", "pustakam", "grantham", "granthamu", "karyalu", "karyamulu", "raasina"].map(key))
         return lex
     }()
 
@@ -242,12 +283,29 @@ enum IndicSpeech {
             ("psalms irai moodava adhyayamu", "psalms chapter 23"),
             ("kirtanalu nuta panthommidava adhyaayamu nuta idava vachanamu", "psalms chapter 119 verse 105"),
             // Whisper-Telugu output from a real sermon (Telugu script, numbers as words).
-            ("నలభై రెండవ అధ్యాయం తేషా గ్రంథం", "chapter 42 isaiah"),
+            ("నలభై రెండవ అధ్యాయం తేషా గ్రంథం", "isaiah chapter 42"),
+            ("ఆ 40వ అధ్యాయం యషయా గ్రంథం 31 ఇందాక", "ఆ isaiah chapter 40 verse 31 ఇందాక"),
+            ("వాళ్ళు మనకు ఒక త్రోవ", "వాళ్ళు మనకు 1 త్రోవ"),
+            ("ఆ తర్వాత భార్య", "ఆ తర్వాత భార్య"),
+            ("మూడవ మాట 18వ వచనం", "3 మాట verse 18"),
+            ("అంటే రెండు వచనాలు చూపెడతా చూడండి", "అంటే 2 చూపెడతా చూడండి"),
+            ("29 నుంచి 31 వచనాలు", "verse 29 to 31"),
+            ("మత్తయి సువార్త 6 24లో", "matthew 6 24"),
+            ("తిమోతికి రాసిన మొదటి పత్రికమూడునాలో", "1 timothy పత్రికమూడునాలో"),
             ("కీర్తన నలభై రెండు", "psalms 42"),
             ("నేను యాభై మూడు చదువుతున్నాను", "నేను 53 చదువుతున్నాను"),
             ("ఉన్నాయట", "ఉన్నాయట"), ("వాటిలో", "వాటిలో"), ("ఉన్నాయట వాటిలో", "ఉన్నాయట వాటిలో"), ("వాక్యభాగాలు", "వాక్యభాగాలు"),
             ("అయితే నాలుగు వాక్యభాగాలు ఉన్నాయట వాటిలో మొదటిది ఇప్పుడు మనం చూడబోయేది", "అయితే 4 వాక్యభాగాలు ఉన్నాయట వాటిలో 1 ఇప్పుడు మనం చూడబోయేది"),
             ("idi manaku telusu", "idi manaku telusu"),
+            // YouTube captions of real Telugu sermons (digits, ordinal after the book, ranges, "103rd psalm").
+            ("యషయా గ్రంథం 40వ అధ్యాయం 31వ వచనంలో మనకు", "isaiah chapter 40 verse 31 మనకు"),
+            ("రోమా పత్రిక 4 20 22 లో", "romans 4 20 22 లో"),
+            ("కొరింతీలకు రాసిన మొదటి పత్రిక 16వ అధ్యాయం 13వ వచనంలో", "1 corinthians chapter 16 verse 13"),
+            ("తిమోతికి రాసిన రెండవ పత్రిక రెండవ అధ్యాయం 24 నుంచి 26 వచనాలు", "2 timothy chapter 2 verse 24 to 26"),
+            ("103వ కీర్తన 13వ వచనం", "psalms 103 verse 13"),
+            ("హోషియా గ్రంథం 2 18లో", "hosea 2 18"),
+            ("అపోస్తుల కార్యాలు ఒకటవ అధ్యాయం నాలుగు నుంచి ఎనిమిది వచనాలు", "acts chapter 1 verse 4 to 8"),
+            ("మత్తయి సువార్త ఆరవ అధ్యాయం 14 15 వచనాలు", "matthew chapter 6 verse 14 to 15"),
             ("devudu mannalanu yento preminchaadu Ayana manatho unnaadu", "devudu mannalanu yento preminchaadu ayana manatho unnaadu"),
         ]
         var ok = true

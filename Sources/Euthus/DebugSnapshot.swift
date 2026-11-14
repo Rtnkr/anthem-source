@@ -81,6 +81,60 @@ enum DebugSnapshot {
             }
             NSApp.terminate(nil); return
         }
+        // `VC_INDICMAP="text|text"` prints the English tokens IndicSpeech makes of each Telugu line, and what the parser reads in them.
+        if let spec = ProcessInfo.processInfo.environment["VC_INDICMAP"] {
+            for line in spec.split(separator: "|").map(String.init) {
+                let tokens = IndicSpeech.map(ReferenceParser.tokenize(line), IndicSpeech.telugu)
+                let found = ReferenceParser.scan(tokens, from: 0, translation: state.translation, aliases: [], custom: [], commands: false, context: nil)
+                print("map \(line)\n    → \(tokens.joined(separator: " "))\n    → \(found.compactMap { if case .reference(let r) = $0.kind { r.label } else { nil } })")
+            }
+            fflush(stdout); NSApp.terminate(nil); return
+        }
+        // `VC_TRANSCRIPT=<file>` replays a timed transcript ("<seconds>\t<text>" per line, e.g. a sermon's captions) through
+        // the live pipeline as ~8 s utterances, word by word, and prints "shown\t<seconds>\t<ref>" for every verse put on
+        // screen. tools/asr-lab/score.py scores that against a reference list. Set VC_LOCALE=te-IN for Telugu.
+        if let file = ProcessInfo.processInfo.environment["VC_TRANSCRIPT"], let text = try? String(contentsOfFile: file, encoding: .utf8) {
+            state.settings.verseMode = .auto
+            state.settings.meaningSuggestions = false
+            if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc; state.speech.settings = state.settings.speech }
+            while state.translations.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            state.resetForTest()
+            let lines = text.split(separator: "\n").compactMap { l -> (Double, String)? in
+                let p = l.split(separator: "\t", maxSplits: 1); guard p.count == 2, let t = Double(p[0]) else { return nil }; return (t, String(p[1]))
+            }
+            // Words get times spread over their caption line. Like the live recogniser: every word updates a partial (a
+            // bare chapter may show once the text has not grown for 2 s), and a pause of 1 s or 40 words ends the utterance.
+            var words: [(t: Double, w: String)] = []
+            for (k, line) in lines.enumerated() {
+                let ws = line.1.split(separator: " ").map(String.init)
+                let end = k + 1 < lines.count ? min(lines[k + 1].0, line.0 + 6) : line.0 + 3
+                for (n, w) in ws.enumerated() { words.append((line.0 + (end - line.0) * Double(n) / Double(max(ws.count, 1)), w)) }
+            }
+            var utter: [String] = [], last = state.live.map(\.key)
+            let debug = ProcessInfo.processInfo.environment["VC_TRANSCRIPT_DEBUG"] != nil
+            func report(_ t: Double) {
+                if let now = state.live.map(\.key), now != last, case .verse(let r)? = state.live {
+                    print("shown\t\(Int(t))\t\(r.label)" + (debug ? "\t" + utter.joined(separator: " ") : "")); fflush(stdout); last = now
+                }
+            }
+            var now = 0.0
+            let base = Date()
+            state.clock = { base.addingTimeInterval(now) }
+            for (k, w) in words.enumerated() {
+                now = w.t
+                utter.append(w.w)
+                let gap = k + 1 < words.count ? words[k + 1].t - w.t : 9
+                state.process(utter.joined(separator: " "), final: false, allowChapterOnly: false); report(w.t)
+                if gap >= 2 || utter.count >= 60 {
+                    state.process(utter.joined(separator: " "), final: true); report(w.t)
+                    state.endUtteranceForTest(); utter = []
+                } else if gap >= 2 {
+                    state.process(utter.joined(separator: " "), final: false, allowChapterOnly: true); report(w.t)
+                }
+            }
+            print("transcript done"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
         // `VC_MEDIA=<folder>` points the Media panel at a folder and puts its first file behind the verse.
         // `VC_OUTPUT=out2` previews that output in Program and makes it a confidence monitor.
         if let o = ProcessInfo.processInfo.environment["VC_OUTPUT"], o != "main" { var c = state.outputConfig(o); c.layout = .confidence; c.enabled = true; c.target = "ndi"; state.outputs[o] = c }

@@ -396,11 +396,31 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Telugu: the last words of a finished utterance, carried into the next, so a book named before a pause still meets
+    /// its numbers after it ("…యెహోషువా | గ్రంథం 24 15లో").
+    private var carry = ""
+
     func process(_ text: String, final: Bool, allowChapterOnly: Bool = true) {
+        flushHeldChapter()
+        let raw = text
+        let text = carry.isEmpty ? text : carry + " " + text
+        defer {
+            if final, speech.settings.speaksIndian {
+                // shortcut: carries any 3 number-free words, not only book names; matching a book here would be stricter
+                let tail = raw.split(separator: " ").suffix(3)
+                carry = tail.contains(where: { $0.contains(where: \.isNumber) }) ? "" : tail.joined(separator: " ")
+            } else if final { carry = "" }
+        }
         // Apple's recogniser in an Indian language (Telugu): its romanized words become the English tokens the parser reads.
         let tokens = IndicSpeech.lexicon(for: speech.settings.localeID).map { IndicSpeech.map(ReferenceParser.tokenize(text), $0, growing: !final) }
             ?? ReferenceParser.tokenize(text)
         if consumed > tokens.count { consumed = 0 }
+        // "Hosea 2 … 18": a number opening the next breath after a waiting chapter is its verse.
+        if let h = heldChapter, consumed == 0, tokens.count >= 2 || final, let v = tokens.first.flatMap({ Int($0) }),
+           translation?.hasVerse(h.ref.book, h.ref.chapter, v) ?? false {
+            handleSpoken(VerseRef(book: h.ref.book, chapter: h.ref.chapter, start: v), tokenStart: 0)
+            consumed = 1
+        }
         let found = ReferenceParser.scan(tokens, from: consumed, translation: translation,
                                          aliases: ReferenceParser.translationAliases(translations),
                                          custom: settings.custom, commands: settings.voiceCommands, context: verseContext)
@@ -442,7 +462,11 @@ final class AppState: ObservableObject {
     }
 
     /// Testing only: forget everything heard and shown, so one suite case can't influence the next.
+    /// What a final result does after processing (see `ingest`): the next utterance is read from its start.
+    func endUtteranceForTest() { consumed = 0; lastRefToken = nil }
+
     func resetForTest() {
+        heldChapter = nil; chapterMentions = [:]; carry = ""
         live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0; pkPrev = []; pkLastTail = ""
         shownAt = .distantPast
         speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
@@ -450,8 +474,14 @@ final class AppState: ObservableObject {
 
     /// The chapter on screen (or, failing that, the last one mentioned a moment ago).
     var verseContext: VerseContext? {
-        if case .verse(let r)? = live { return VerseContext(book: r.book, chapter: r.chapter) }
-        if let last = lastRef, Date().timeIntervalSince(last.at) < 180 { return VerseContext(book: last.ref.book, chapter: last.ref.chapter) }
+        if let h = heldChapter { return VerseContext(book: h.ref.book, chapter: h.ref.chapter) }   // "…30th chapter", then "21st verse"
+        if case .verse(let r)? = live {
+            // A preacher returns to the sermon's passage after a cross-reference: "verse 17" a while after John 17:21 is
+            // Hosea 2:17 when Hosea 2 is the passage being preached (named 3+ times).
+            if let main = mainPassage, main.book != r.book || main.chapter != r.chapter, clock().timeIntervalSince(shownAt) > 20 { return main }
+            return VerseContext(book: r.book, chapter: r.chapter)
+        }
+        if let last = lastRef, clock().timeIntervalSince(last.at) < 180 { return VerseContext(book: last.ref.book, chapter: last.ref.chapter) }
         return nil
     }
 
@@ -475,7 +505,7 @@ final class AppState: ObservableObject {
         guard let best = scored.first, best.score >= 0.5, scored.count < 2 || best.score - scored[1].score >= 0.08 else { return }
         let ref = VerseRef(book: ctx.book, chapter: ctx.chapter, start: best.verse)
         if case .verse(let live)? = live, live.start <= ref.start, live.end >= ref.start, live.chapter == ref.chapter { return }
-        if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
+        if let last = lastRef, last.ref == ref, clock().timeIntervalSince(last.at) < 8 { return }
         lastRef = (ref, Date())
         addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Reading along", score: best.score))
         if settledOnScreen { show(ref) }
@@ -585,6 +615,24 @@ final class AppState: ObservableObject {
         return true
     }
 
+    /// Telugu: a bare chapter ("ముప్పైవ అధ్యాయం") usually has its verse a breath later ("ఇరవై ఒకటవ వచనం"), so it waits
+    /// 4 s before going on screen; a verse said meanwhile shows instead, and the chapter never flashes up as verse 1.
+    private var heldChapter: (ref: VerseRef, at: Date)?
+    /// How often each chapter has been referred to this sermon; the most-named (3+) is the passage being preached.
+    private var chapterMentions: [String: Int] = [:]
+    private var mainPassage: VerseContext? {
+        guard let (k, n) = chapterMentions.max(by: { $0.value < $1.value }), n >= 3 else { return nil }
+        let p = k.split(separator: ":").compactMap { Int($0) }
+        return VerseContext(book: p[0], chapter: p[1])
+    }
+    /// The replay harness runs on caption time; the app on the wall clock.
+    var clock: () -> Date = Date.init
+    func flushHeldChapter() {
+        guard let h = heldChapter, clock().timeIntervalSince(h.at) >= 4 else { return }
+        heldChapter = nil
+        if settings.verseMode == .auto { show(h.ref) }
+    }
+
     private func handleSpoken(_ ref: VerseRef, tokenStart: Int, chapterOnly: Bool = false) {
         if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
         // Parakeet is the more accurate reader: once it has acted on this moment, Apple's version is ignored.
@@ -593,11 +641,18 @@ final class AppState: ObservableObject {
         if ledger.contains(where: { $0.source == .parakeet && $0.ref != nil && abs($0.time - moment) < (speech.settings.speaksIndian ? 4 : 2.5) }) { return }
         let refining = lastRefToken == tokenStart
         _ = claim("ref:\(ref.label)", time: speech.audioClock - 0.3, source: .apple, ref: ref, chapterOnly: chapterOnly)
-        lastRef = (ref, Date())
+        lastRef = (ref, clock())
         lastRefToken = tokenStart
+        if !refining { chapterMentions["\(ref.book):\(ref.chapter)", default: 0] += 1 }
         let card = Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: "Spoken")
         if refining, let i = detections.firstIndex(where: { $0.kind == .spoken }) { detections[i] = card } else { addDetection(card) }
         goTo(ref)
+        if chapterOnly, speech.settings.speaksIndian, settings.verseMode == .auto {
+            heldChapter = (ref, clock())
+            Task { [weak self] in try? await Task.sleep(for: .seconds(4.1)); self?.flushHeldChapter() }
+            return
+        }
+        heldChapter = nil
         if settings.verseMode == .auto { show(ref) }
     }
 
@@ -725,7 +780,7 @@ final class AppState: ObservableObject {
     /// When a verse last went on screen. Auto mode lets a verse sit for a moment before a quote or read-along
     /// replaces it, so the screen doesn't flicker between near-matches. Spoken references always go straight up.
     private var shownAt = Date.distantPast
-    var settledOnScreen: Bool { Date().timeIntervalSince(shownAt) > 4 }
+    var settledOnScreen: Bool { clock().timeIntervalSince(shownAt) > 4 }
 
     func show(_ ref: VerseRef) {
         goTo(ref)
@@ -736,7 +791,7 @@ final class AppState: ObservableObject {
             return
         }
         blackout = false
-        if live != .verse(ref) { shownAt = Date() }
+        if live != .verse(ref) { shownAt = clock() }
         if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)]") }
         live = .verse(ref)
         if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }

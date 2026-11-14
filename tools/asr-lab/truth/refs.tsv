@@ -1,0 +1,88 @@
+# clip	time	ref	kind (full = book+chapter+verse said; ctx = verse/chapter only, book/chapter from context)
+qOmtnCc7FJs	0:09	Acts 1:4-8	full
+qOmtnCc7FJs	4:09	Ecclesiastes 3:1	full
+qOmtnCc7FJs	6:19	Genesis 12:4	ctx
+qOmtnCc7FJs	6:42	Genesis 21:5	full
+qOmtnCc7FJs	8:21	Romans 4:20-22	full
+qOmtnCc7FJs	11:01	Isaiah 40:31	full
+qOmtnCc7FJs	13:56	Isaiah 30:21	full
+qOmtnCc7FJs	15:41	James 1:4	full
+qOmtnCc7FJs	23:01	Acts 1:14	full
+qOmtnCc7FJs	28:59	Psalms 37:7	full
+qOmtnCc7FJs	32:00	Isaiah 40:31	full
+qOmtnCc7FJs	35:24	Isaiah 30:18	full
+qOmtnCc7FJs	37:53	Acts 2:3-4	full
+QpChQYWyQlM	3:11	Deuteronomy 1:29-31	full
+QpChQYWyQlM	4:10	Joshua 24:15	full
+QpChQYWyQlM	4:45	1 Timothy 5:8	full
+QpChQYWyQlM	6:08	Ephesians 6:4	full
+QpChQYWyQlM	6:41	1 Timothy 3:4	full
+QpChQYWyQlM	9:17	1 Timothy 6:11	full
+QpChQYWyQlM	12:08	Matthew 6:33	full
+QpChQYWyQlM	13:56	1 Timothy 4:8	full
+QpChQYWyQlM	14:36	Genesis 5:24	full
+QpChQYWyQlM	15:53	1 Corinthians 16:13	full
+QpChQYWyQlM	16:40	Romans 4:20	full
+QpChQYWyQlM	18:13	1 Corinthians 13:8	full
+QpChQYWyQlM	22:58	Luke 21:19	full
+QpChQYWyQlM	23:48	Job 1:21-22	full
+QpChQYWyQlM	26:45	2 Timothy 2:24-26	full
+QpChQYWyQlM	30:40	Psalms 103:13	full
+QpChQYWyQlM	31:05	Proverbs 3:12	full
+QpChQYWyQlM	31:10	Hebrews 12:5-12	full
+QpChQYWyQlM	31:49	Matthew 6:8	full
+QpChQYWyQlM	32:20	Matthew 6:14-15	full
+QpChQYWyQlM	33:17	Matthew 6:26	full
+QpChQYWyQlM	34:18	Psalms 121	full
+QpChQYWyQlM	34:55	1 Samuel 3:12	full
+XhfVv-Fusn0	0:01	Hosea 2	full
+XhfVv-Fusn0	3:33	Hosea 2:14	ctx
+XhfVv-Fusn0	7:48	Hosea 2:1	ctx
+XhfVv-Fusn0	9:47	Hosea 2:5	full
+XhfVv-Fusn0	11:39	Deuteronomy 8:11-14	full
+XhfVv-Fusn0	14:44	1 Corinthians 4:7	full
+XhfVv-Fusn0	17:11	1 Kings 3:12	full
+XhfVv-Fusn0	17:38	1 Kings 11:4	full
+XhfVv-Fusn0	19:31	Psalms 78:4	full
+XhfVv-Fusn0	20:07	Hosea 2:6-13	full
+XhfVv-Fusn0	21:20	Hosea 2:8	ctx
+XhfVv-Fusn0	22:12	Hebrews 12:6	full
+XhfVv-Fusn0	24:44	Proverbs 3:11-12	full
+XhfVv-Fusn0	25:49	Numbers 22:22	full
+XhfVv-Fusn0	30:19	Psalms 119:67	full
+XhfVv-Fusn0	30:37	Psalms 119:71	ctx
+XhfVv-Fusn0	31:17	Hosea 2:14-15	full
+XhfVv-Fusn0	32:13	Hosea 2:14	ctx
+XhfVv-Fusn0	32:38	John 6:44	full
+XhfVv-Fusn0	32:42	John 6:45	full
+XhfVv-Fusn0	33:07	Romans 5:8	full
+XhfVv-Fusn0	34:27	Isaiah 43:1	full
+XhfVv-Fusn0	38:31	Hosea 2:16-20	full
+XhfVv-Fusn0	39:26	Hosea 2:16	ctx
+XhfVv-Fusn0	40:23	John 17:20-21	full
+XhfVv-Fusn0	41:05	Hosea 2:17	ctx
+XhfVv-Fusn0	42:23	Matthew 6:24	full
+XhfVv-Fusn0	42:43	Hosea 2:18	full
+XhfVv-Fusn0	43:59	Hosea 2:19	full
+XhfVv-Fusn0	44:42	Lamentations 3:22-23	full
+XhfVv-Fusn0	45:13	Hosea 2:19	full
+XhfVv-Fusn0	46:26	Hosea 2:21-23	full
+XhfVv-Fusn0	47:17	Hosea 2:21	ctx
+XhfVv-Fusn0	47:45	Hosea 2:9	ctx
+XhfVv-Fusn0	48:29	Hosea 2:22	ctx
+XhfVv-Fusn0	48:55	Joel 2:25	full
+XhfVv-Fusn0	49:46	Hosea 2:23	ctx
+XhfVv-Fusn0	50:41	1 Peter 2:10	full
+XhfVv-Fusn0	22:40	Hosea 2:6	full
+# "ok": the preacher's outline of the passage; showing it is fine, not showing it is not a miss
+XhfVv-Fusn0	1:42	Hosea 2:1-5	ok
+XhfVv-Fusn0	1:49	Hosea 2:6-13	ok
+XhfVv-Fusn0	2:09	Hosea 2:14-15	ok
+XhfVv-Fusn0	2:21	Hosea 2:16-20	ok
+XhfVv-Fusn0	2:51	Hosea 2:19	ok
+XhfVv-Fusn0	51:48	Hosea 2:1-5	ok
+XhfVv-Fusn0	51:56	Hosea 2:6-13	ok
+XhfVv-Fusn0	52:00	Hosea 2:14-15	ok
+XhfVv-Fusn0	52:08	Hosea 2:16-20	ok
+qOmtnCc7FJs	7:25	1 Corinthians 1:20	ok
+qOmtnCc7FJs	6:13	Genesis 12	ok
