@@ -127,6 +127,8 @@ final class AppState: ObservableObject {
 
     // Semantic search
     @Published var quotes: QuoteMatcher?
+    /// The Telugu Bible by its letters, for following what a Telugu preacher reads aloud (nil without a Telugu Bible).
+    @Published var teluguIndex: TeluguVerseIndex?
     @Published var index: SemanticIndex?
     @Published var indexProgress = 0.0
     @Published var indexBuilding = false
@@ -334,6 +336,10 @@ final class AppState: ObservableObject {
             let built = QuoteMatcher.build(from: all)
             await MainActor.run { self.quotes = built }
         }
+        Task.detached(priority: .utility) {
+            let telugu = TeluguVerseIndex(all)
+            await MainActor.run { self.teluguIndex = telugu }
+        }
     }
 
     func chooseFolder() {
@@ -399,12 +405,57 @@ final class AppState: ObservableObject {
     /// Telugu: the last words of a finished utterance, carried into the next, so a book named before a pause still meets
     /// its numbers after it ("…యెహోషువా | గ్రంథం 24 15లో").
     private var carry = ""
+    /// Telugu: what was heard lately (finished utterances), for `followReading`.
+    private var heardLog: [(at: Date, text: String)] = []
+    static let traceReading = ProcessInfo.processInfo.environment["VC_TRACE_READING"] != nil
+
+    /// Telugu: the verse being read aloud settles what the numbers left open.
+    /// 1. A chapter waiting for its verse takes the verse being read from it.
+    /// 2. Soon after a spoken reference, a clearly different verse of that book being read means the number was misheard.
+    /// 3. A long, clear reading of a verse nobody named puts it up.
+    private var lastReadCheck = Date.distantPast
+    private func followReading(_ text: String, final: Bool) {
+        guard let idx = teluguIndex else { return }
+        let now = clock()
+        if final { heardLog.append((now, text)) }
+        heardLog.removeAll { now.timeIntervalSince($0.at) > 30 }
+        // Mid-utterance too (a long reading has no pause), but not on every word.
+        guard final || now.timeIntervalSince(lastReadCheck) >= 3 else { return }
+        lastReadCheck = now
+        let heard = (heardLog.map(\.text) + (final ? [] : [text])).joined(separator: " ")
+        if Self.traceReading, let (b, second) = idx.best(heard) {
+            print("trace\t\(Int(now.timeIntervalSince1970) % 100000)\tbest \(b.ref.label) \(String(format: "%.2f/%.2f", b.score, second)) held=\(heldChapter?.ref.label ?? "-") lastAge=\(lastRef.map { Int(now.timeIntervalSince($0.at)) } ?? -1) live=\(live.map(\.key) ?? "-")")
+        }
+        func take(_ ref: VerseRef, _ why: String, _ score: Double) {
+            Log.write("reading: \(why) \(ref.label) score=\(String(format: "%.2f", score))")
+            heldChapter = nil
+            lastRef = (ref, now)
+            goTo(ref)
+            if settings.verseMode == .auto { show(ref) }
+        }
+        if let h = heldChapter, let (b, second) = idx.best(heard, book: h.ref.book, chapter: h.ref.chapter), b.score >= 0.45, b.score - second >= 0.15 {
+            take(b.ref, "verse of a bare chapter", b.score); return
+        }
+        if let last = lastRef, now.timeIntervalSince(last.at) < 40, case .verse(let on)? = live, on.book == last.ref.book {
+            let own = (on.start...on.end).map { idx.score(heard, VerseRef(book: on.book, chapter: on.chapter, start: $0)) }.max() ?? 0
+            if own >= 0.5 { return }   // the verse on screen is the one being read
+            if own < 0.3, let (b, second) = idx.best(heard, book: on.book), b.score >= 0.55, b.score - second >= 0.15,
+               b.ref.chapter != on.chapter || !(on.start...on.end).contains(b.ref.start) {
+                take(b.ref, "corrects \(on.label)", b.score); return
+            }
+        }
+        if let (b, second) = idx.best(heard), b.score >= 0.7, b.matched >= 40, b.score - second >= 0.2 {
+            if case .verse(let on)? = live, on.book == b.ref.book, on.chapter == b.ref.chapter, (on.start...on.end).contains(b.ref.start) { return }
+            take(b.ref, "read aloud", b.score)
+        }
+    }
 
     func process(_ text: String, final: Bool, allowChapterOnly: Bool = true) {
         flushHeldChapter()
         let raw = text
         let text = carry.isEmpty ? text : carry + " " + text
         defer {
+            if speech.settings.speaksIndian { followReading(raw, final: final) }
             if final, speech.settings.speaksIndian {
                 // shortcut: carries any 3 number-free words, not only book names; matching a book here would be stricter
                 let tail = raw.split(separator: " ").suffix(3)
@@ -466,7 +517,7 @@ final class AppState: ObservableObject {
     func endUtteranceForTest() { consumed = 0; lastRefToken = nil }
 
     func resetForTest() {
-        heldChapter = nil; chapterMentions = [:]; carry = ""
+        heldChapter = nil; chapterMentions = [:]; carry = ""; heardLog = []; lastReadCheck = .distantPast
         live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0; pkPrev = []; pkLastTail = ""
         shownAt = .distantPast
         speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
@@ -648,11 +699,13 @@ final class AppState: ObservableObject {
         if refining, let i = detections.firstIndex(where: { $0.kind == .spoken }) { detections[i] = card } else { addDetection(card) }
         goTo(ref)
         if chapterOnly, speech.settings.speaksIndian, settings.verseMode == .auto {
+            heardLog = []
             heldChapter = (ref, clock())
             Task { [weak self] in try? await Task.sleep(for: .seconds(4.1)); self?.flushHeldChapter() }
             return
         }
         heldChapter = nil
+        heardLog = []   // what was read before a new reference belongs to the verse before it
         if settings.verseMode == .auto { show(ref) }
     }
 

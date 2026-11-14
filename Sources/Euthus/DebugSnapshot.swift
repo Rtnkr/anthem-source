@@ -81,6 +81,14 @@ enum DebugSnapshot {
             }
             NSApp.terminate(nil); return
         }
+        // `VC_READTEST="<telugu text>"` prints the verse the Telugu reading matcher finds in it.
+        if let text = ProcessInfo.processInfo.environment["VC_READTEST"] {
+            for _ in 0..<150 where state.teluguIndex == nil { try? await Task.sleep(for: .milliseconds(200)) }
+            if let idx = state.teluguIndex, let (b, second) = idx.best(text) {
+                print("read: \(b.ref.label) \(String(format: "%.2f", b.score)) matched \(b.matched), second \(String(format: "%.2f", second)), verses \(idx.refs.count)")
+            } else { print("read: nothing (index \(state.teluguIndex == nil ? "missing" : "ok"))") }
+            fflush(stdout); NSApp.terminate(nil); return
+        }
         // `VC_INDICMAP="text|text"` prints the English tokens IndicSpeech makes of each Telugu line, and what the parser reads in them.
         if let spec = ProcessInfo.processInfo.environment["VC_INDICMAP"] {
             for line in spec.split(separator: "|").map(String.init) {
@@ -98,6 +106,9 @@ enum DebugSnapshot {
             state.settings.meaningSuggestions = false
             if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc; state.speech.settings = state.settings.speech }
             while state.translations.isEmpty { try? await Task.sleep(for: .milliseconds(200)) }
+            // The Telugu reading index builds in the background; give it a moment (VC_NOREADING=1 tests without it).
+            for _ in 0..<150 where state.teluguIndex == nil { try? await Task.sleep(for: .milliseconds(200)) }
+            if ProcessInfo.processInfo.environment["VC_NOREADING"] != nil { state.teluguIndex = nil }
             state.resetForTest()
             let lines = text.split(separator: "\n").compactMap { l -> (Double, String)? in
                 let p = l.split(separator: "\t", maxSplits: 1); guard p.count == 2, let t = Double(p[0]) else { return nil }; return (t, String(p[1]))

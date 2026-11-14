@@ -144,6 +144,8 @@ enum IndicSpeech {
                 if let u = lookup(j), u.kind == .unit, u.value < 10 { total += u.value; j += 1 }
                 else if let e = lex.teenEndings.first(where: { e in ss.contains { $0 == e.stem } }) { total += e.value; j += 1 }
             }
+            // Whisper writes the ordinal ending apart: "ఒకటి వ" (okati va, 1st).
+            if j > i, j < t.count, ["వ", "va", "వది"].contains(t[j].lowercased()) { j += 1 }
             return j > i ? (total, j - i) : nil
         }
         func isKey(_ i: Int, _ prefixes: [String]) -> Bool {
@@ -235,7 +237,7 @@ enum IndicSpeech {
         // Spoken variants not in the Bible's own titles.
         for (n, book) in [("yasheya", 23), ("kirthana", 19), ("samethalu", 20), ("romiyulaku", 45), ("hebreyulaku", 58), ("korinthi", 46),
                           ("efesi", 49), ("philippi", 50), ("thessalonika", 52),
-                          ("tesha", 23), ("dvitiyopadesa", 5), ("nirgama", 2), ("leviya", 3), ("sankhya", 4), ("timoti", 54), ("apostula", 44), ("apostalula", 44)] {      // Whisper-Telugu's usual spelling of Isaiah (యెషయా) when said fast: "తేషా"
+                          ("tesha", 23), ("dvitiyopadesa", 5), ("nirgama", 2), ("leviya", 3), ("sankhya", 4), ("timoti", 54), ("yahoshva", 6), ("yehoshva", 6), ("apostula", 44), ("apostalula", 44)] {      // Whisper-Telugu's usual spelling of Isaiah (యెషయా) when said fast: "తేషా"
             lex.books.append((key(n), english(book)))
         }
         let numbers: [(Int, Kind, [String])] = [
@@ -288,6 +290,7 @@ enum IndicSpeech {
             ("వాళ్ళు మనకు ఒక త్రోవ", "వాళ్ళు మనకు 1 త్రోవ"),
             ("ఆ తర్వాత భార్య", "ఆ తర్వాత భార్య"),
             ("మూడవ మాట 18వ వచనం", "3 మాట verse 18"),
+            ("ఒకటి వ అధ్యాయం ఇరవై తొమ్మిది నుంచి ముప్పై ఒకటి వచనాలు", "chapter 1 verse 29 to 31"),
             ("అంటే రెండు వచనాలు చూపెడతా చూడండి", "అంటే 2 చూపెడతా చూడండి"),
             ("29 నుంచి 31 వచనాలు", "verse 29 to 31"),
             ("మత్తయి సువార్త 6 24లో", "matthew 6 24"),

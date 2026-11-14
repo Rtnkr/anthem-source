@@ -28,6 +28,10 @@ for t, ref, kind, label in scored:
     ok = any(t - 5 <= st <= t + 40 and match(ref, sr) for st, sr, _ in shown) or bool(before and match(ref, before[-1]))
     hits += ok
     if not ok: print(f"  miss  {t//60}:{t%60:02d}  {label} ({kind})")
-false = [(st, lab) for st, sr, lab in shown if not any(t - 20 <= st <= t + 40 and match(r, sr) for t, r, _, _ in truth)]
-for st, lab in false: print(f"  FALSE {st//60}:{st%60:02d}  {lab}")
-print(f"{clip}: {hits}/{len(scored)} references shown ({100*hits/max(1,len(scored)):.0f}%), {len(false)} false shows")
+false = [(i, st, lab) for i, (st, sr, lab) in enumerate(shown) if not any(t - 20 <= st <= t + 40 and match(r, sr) for t, r, _, _ in truth)]
+# A flash: a wrong verse replaced within 15 s (the audience saw it briefly). Lasting: on screen longer.
+flashes = [(st, lab) for i, st, lab in false if i + 1 < len(shown) and shown[i + 1][0] - st <= 15]
+lasting = [(st, lab) for i, st, lab in false if not (i + 1 < len(shown) and shown[i + 1][0] - st <= 15)]
+for st, lab in lasting: print(f"  FALSE {st//60}:{st%60:02d}  {lab}")
+for st, lab in flashes: print(f"  flash {st//60}:{st%60:02d}  {lab}")
+print(f"{clip}: {hits}/{len(scored)} references shown ({100*hits/max(1,len(scored)):.0f}%), {len(lasting)} wrong verses + {len(flashes)} brief flashes")
