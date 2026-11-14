@@ -163,7 +163,7 @@ struct PlanSidebar: View {
                 Button("Copy last plan") { state.plan = copy }.buttonStyle(.borderedProminent)
             }
             Button("Start with sections") {
-                state.plan = ["Pre-service", "Worship", "Sermon"].map { ServiceItem(kind: .section, title: $0) }
+                state.plan = ["Pre-service loop", "Worship", "Sermon", "Post-service loop"].map { ServiceItem(kind: .section, title: $0) }
             }
         }
         .padding(20)

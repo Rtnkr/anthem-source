@@ -20,6 +20,8 @@
 	<string>11</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>26.0</string>
+	<key>NSAppleEventsUsageDescription</key>
+	<string>Euthus asks Keynote to turn PowerPoint and Keynote files into slides.</string>
 	<key>NSBonjourServices</key>
 	<array>
 		<string>_euthus._tcp</string>

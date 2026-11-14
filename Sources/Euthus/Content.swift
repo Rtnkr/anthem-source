@@ -1,7 +1,7 @@
 import Foundation
 
 struct Slide: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case title, point, verse, text, lyric, word }
+    enum Kind: String, Codable { case title, point, verse, text, lyric, word, media }
     var id = UUID()
     var kind: Kind
     var title: String
@@ -10,6 +10,10 @@ struct Slide: Identifiable, Codable, Equatable {
     /// Song slides: the ChordPro lines (chords kept) for the stage screen, and the section they belong to.
     var chords: String? = nil
     var section: String? = nil
+    /// Media slides: a picture or video file (absolute path); videos play with sound unless muted.
+    var media: String? = nil
+    var muted: Bool? = nil
+    var loop: Bool? = nil
 }
 
 /// What an output is showing right now.

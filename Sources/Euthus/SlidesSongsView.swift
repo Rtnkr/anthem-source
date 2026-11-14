@@ -62,6 +62,8 @@ struct SlideMonitors: View {
 struct SlidesView: View {
     @EnvironmentObject var state: AppState
     private var deckID: UUID? { state.deckID }
+    @State private var importing = false
+    @State private var importError: String?
     @State private var slideID: UUID?
 
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
@@ -126,7 +128,12 @@ struct SlidesView: View {
                         Button { state.present(slides: deck.slides, at: s) } label: { Label("Suggested: slide \(s + 1)", systemImage: "sparkles") }
                             .buttonStyle(.borderedProminent)
                     }
-                    Button { addSlide(i) } label: { Label("Add slide", systemImage: "plus") }.buttonStyle(PillButtonStyle())
+                    if importing { ProgressView().controlSize(.small) }
+                    Menu {
+                        Button { addSlide(i) } label: { Label("Text Slide", systemImage: "textformat") }
+                        Button { pickFiles(i) } label: { Label("Pictures, Videos, PDF or PowerPoint…", systemImage: "photo.on.rectangle") }
+                    } label: { Label("Add", systemImage: "plus") }
+                    .fixedSize().help("Add a slide; you can also drop files from Finder onto the slides")
                     Button { step(-1, deck) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                     Button { step(1, deck) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
                         .keyboardShortcut(.rightArrow, modifiers: [.command, .option])
@@ -151,12 +158,33 @@ struct SlidesView: View {
                     }
                     .padding(.horizontal, 14)
                 }
+                .dropDestination(for: URL.self) { urls, _ in importFiles(urls, into: i); return true }
+                if let error = importError { Text(error).font(.callout).foregroundStyle(.orange).padding(.horizontal, 14) }
                 if let j = state.library.decks[i].slides.firstIndex(where: { $0.id == slideID }) { editor(i, j) }
             }
         }
     }
 
     private func editor(_ i: Int, _ j: Int) -> some View {
+        let slide = state.library.decks[i].slides[j]
+        return VStack(alignment: .leading, spacing: 6) {
+            if slide.kind == .media {
+                HStack {
+                    TextField("Name", text: $state.library.decks[i].slides[j].title).textFieldStyle(.roundedBorder)
+                    if let path = slide.media, VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {
+                        Toggle("Sound", isOn: Binding(get: { slide.muted != true }, set: { state.library.decks[i].slides[j].muted = !$0 }))
+                        Toggle("Loop", isOn: Binding(get: { slide.loop == true }, set: { state.library.decks[i].slides[j].loop = $0 }))
+                    }
+                }
+                .toggleStyle(.checkbox)
+            } else {
+                textEditor(i, j)
+            }
+        }
+        .padding(14)
+    }
+
+    private func textEditor(_ i: Int, _ j: Int) -> some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 TextField("Slide title", text: $state.library.decks[i].slides[j].title).textFieldStyle(.roundedBorder)
@@ -169,7 +197,27 @@ struct SlidesView: View {
                     .background(UI.raised, in: RoundedRectangle(cornerRadius: 6))
             }
         }
-        .padding(14)
+    }
+
+    private func pickFiles(_ i: Int) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.allowedContentTypes = SlideImport.types.compactMap { UTType(filenameExtension: $0) }
+        guard panel.runModal() == .OK else { return }
+        importFiles(panel.urls, into: i)
+    }
+
+    private func importFiles(_ urls: [URL], into i: Int) {
+        let deckID = state.library.decks[i].id
+        importing = true; importError = nil
+        Task {
+            let (slides, failed) = await SlideImport.slides(from: urls)
+            importing = false
+            if let k = state.library.decks.firstIndex(where: { $0.id == deckID }) { state.library.decks[k].slides += slides }
+            if !failed.isEmpty {
+                importError = "Couldn't import " + failed.joined(separator: ", ") + ". PowerPoint files need Keynote, and permission for Euthus to control it (System Settings › Privacy › Automation)."
+            }
+        }
     }
 
     private func addSlide(_ i: Int) {

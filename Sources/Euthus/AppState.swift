@@ -32,7 +32,7 @@ final class AppState: ObservableObject {
     @Published var outputs: [String: OutputConfig] = AppState.defaultOutputs { didSet { outputsChanged() } }
 
     // Live state
-    @Published var live: LiveContent? { didSet { if live != oldValue { cleared = false } } }   // new content un-clears the screen
+    @Published var live: LiveContent? { didSet { if live != oldValue { cleared = false; MediaPlayer.shared.follow(live) } } }   // new content un-clears the screen
     /// "Clear text": audience outputs show their background only; the confidence screen keeps the verse for the preacher.
     @Published var cleared = false
     @Published var outputsLive = true          // the ON AIR toggle
@@ -852,6 +852,7 @@ final class AppState: ObservableObject {
             guard let self, !Task.isCancelled, activeSlides.indices.contains(activeSlideIndex),
                   live == .slide(activeSlides[activeSlideIndex]) else { return }
             if blackout || cleared { scheduleLoop(seconds); return }   // hold while blanked, carry on after
+            if MediaPlayer.shared.playing { scheduleLoop(1); return }    // a video in the loop plays to its end first
             present(slides: activeSlides, at: (activeSlideIndex + 1) % activeSlides.count)
         }
     }

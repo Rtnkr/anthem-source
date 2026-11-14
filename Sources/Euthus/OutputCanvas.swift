@@ -36,7 +36,7 @@ struct OutputCanvas: View {
     var body: some View {
         ZStack {
             ThemeBackground(theme: theme)
-            if let panel = theme.panel, content != nil {
+            if let panel = theme.panel, content != nil, !isMedia {
                 RoundedRectangle(cornerRadius: theme.panelRadius)
                     .fill(theme.panelColor.color)
                     .frame(width: panel.w, height: panel.h)
@@ -155,6 +155,26 @@ struct OutputCanvas: View {
             generic(title: slide.title, body: slide.body, titleScale: 1.0, bodyScale: 0.55)
         case .point, .text:
             generic(title: slide.title, body: slide.body, titleScale: 0.8, bodyScale: 0.72)
+        case .media:
+            mediaView(slide)
+        }
+    }
+
+    private var isMedia: Bool { if case .slide(let s)? = content { return s.kind == .media } else { return false } }
+
+    /// A picture or video, fitted on black. A keyed lower third shows nothing: media never goes into the switcher's key.
+    /// Live windows play the shared video; thumbnails and previews show a still.
+    @ViewBuilder
+    private func mediaView(_ slide: Slide) -> some View {
+        if theme.panel == nil, let path = slide.media {
+            ZStack {
+                Color.black
+                if VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {
+                    if animated { MediaVideoView() } else { MediaThumb(url: URL(fileURLWithPath: path), fit: true) }
+                } else if let image = BackgroundImages.image(path) {
+                    Image(nsImage: image).resizable().scaledToFit()
+                }
+            }
         }
     }
 

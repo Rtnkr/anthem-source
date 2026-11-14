@@ -133,6 +133,28 @@ enum DebugSnapshot {
                 fflush(stdout)
             }
         }
+        // `VC_MEDIATEST="<pdf>|<video>"` imports both, puts the video on Program (muted), reports playback, then snapshots.
+        // Nothing is saved to the library; the page PNGs it made are deleted on quit.
+        if let spec = ProcessInfo.processInfo.environment["VC_MEDIATEST"] {
+            let urls = spec.split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+            let (slides, failed) = await SlideImport.slides(from: urls)
+            print("media: \(slides.count) slides, failed \(failed); kinds", Set(slides.map(\.kind.rawValue)))
+            let made = slides.compactMap(\.media).filter { $0.hasPrefix(SlideImport.dir.path) }
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                made.forEach { try? FileManager.default.removeItem(atPath: $0) }
+            }
+            if let v = slides.firstIndex(where: { $0.media.map { VideoBackgrounds.isVideo(URL(fileURLWithPath: $0)) } == true }) {
+                var muted = slides; muted[v].muted = true
+                state.present(slides: muted, at: v)
+                try? await Task.sleep(for: .seconds(2))
+                let m = MediaPlayer.shared
+                print("media: playing \(m.playing) muted \(m.player.isMuted) time \(String(format: "%.1f", m.time)) of \(String(format: "%.1f", m.duration))")
+                state.present(slides: muted, at: 0)
+                print("media: after switching to a page, player file", m.file ?? "nil")
+                state.present(slides: muted, at: v)
+            }
+            fflush(stdout)
+        }
         // `VC_CHORDTEST=1` checks the ChordPro reader, converter and transpose.
         if ProcessInfo.processInfo.environment["VC_CHORDTEST"] != nil {
             print(ChordPro.selfTest() ? "chordpro: all pass" : "chordpro: FAILURES"); fflush(stdout)

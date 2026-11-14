@@ -75,12 +75,15 @@ struct MediaPanel: View {
 /// A small thumbnail: a downsampled picture, or the first second of a video.
 struct MediaThumb: View {
     let url: URL
+    var fit = false
     @State private var image: CGImage?
 
     var body: some View {
         ZStack {
             Color.black
-            if let image { Image(decorative: image, scale: 1).resizable().scaledToFill() } else { ProgressView().controlSize(.small) }
+            if let image {
+                if fit { Image(decorative: image, scale: 1).resizable().scaledToFit() } else { Image(decorative: image, scale: 1).resizable().scaledToFill() }
+            } else { ProgressView().controlSize(.small) }
             if VideoBackgrounds.isVideo(url) {
                 Image(systemName: "play.fill").font(.caption2).foregroundStyle(.white).padding(4)
                     .background(.black.opacity(0.6), in: Circle()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(4)

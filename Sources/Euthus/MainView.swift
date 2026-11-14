@@ -242,6 +242,7 @@ struct ProgramMonitor: View {
                 UI.bg
                 OutputPreview(output: which).padding(12)
             }
+            .overlay(alignment: .bottom) { VideoTransport().padding(16) }
             .overlay(alignment: .bottom) { DetectionToast() }
             Divider().overlay(UI.stroke)
             HStack(spacing: 8) {
