@@ -48,8 +48,8 @@ struct EuthusApp: App {
         .commands {
             CommandGroup(after: .appInfo) { CheckForUpdatesButton(updater: updater.updater) }
             CommandMenu("Output") {
-                Button("Live") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil)
-                Button(state.outputsLive ? "Pause Outputs" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
+                Button("Show Selected") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil && state.takePreviewSlide == nil)
+                Button(state.outputsLive ? "Switch to Preview" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
                 Button(state.blackout ? "Unblank Screen" : "Blank Screen") { state.blackout.toggle() }.keyboardShortcut("b")
                 Button("Clear Text") { state.clear() }.keyboardShortcut("k").disabled(state.cleared || state.live == nil)
                 Divider()

@@ -336,8 +336,10 @@ struct OutputSettingsSheet: View {
         VStack(alignment: .leading, spacing: 18) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(AppState.outputTitle(id)).font(.title3.weight(.semibold))
-                    Text("Configure \(AppState.outputTitle(id))").font(.body).foregroundStyle(UI.dim)
+                    TextField(AppState.defaultOutputTitle(id), text: Binding(get: { state.outputConfig(id).name ?? "" },
+                                                                             set: { v in var c = state.outputConfig(id); c.name = v.isEmpty ? nil : v; state.outputs[id] = c }))
+                        .textFieldStyle(.roundedBorder).font(.title3.weight(.semibold)).frame(maxWidth: 320)
+                    Text("Name it after what it feeds: Projector, Confidence, ATEM…").font(.body).foregroundStyle(UI.dim)
                 }
                 Spacer()
                 Text("Enable this output").font(.body.weight(.medium))

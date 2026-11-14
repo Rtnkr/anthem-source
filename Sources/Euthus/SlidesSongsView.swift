@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-// MARK: - Preview / Program for slides and songs
+// MARK: - Program for slides and songs
 
 /// Program and the other screens (stage, lower third) side by side. Clicking a slide puts it straight on Program;
 /// On Air decides whether the audience sees it.
@@ -406,6 +406,7 @@ struct SongsView: View {
                             }
                             .padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                            .onTapGesture(count: 2) { state.songID = s.id; state.present(slides: s.slides, at: 0) }
                             .onTapGesture { state.songID = s.id }
                             .modifier(UI.SelectedRow(on: s.id == songID))
                             .draggable("song:\(s.id.uuidString)")

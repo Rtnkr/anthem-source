@@ -69,6 +69,17 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Double-click: open the item and put it straight on Program (its first slide, or the passage).
+    func goLive(_ item: ServiceItem) {
+        open(item)
+        switch item.kind {
+        case .song: if let s = library.songs.first(where: { $0.id == item.refID }) { present(slides: s.slides, at: 0) }
+        case .deck: if let d = library.decks.first(where: { $0.id == item.refID }) { present(slides: d.slides, at: 0) }
+        case .scripture: if let v = item.verses { show(v) }
+        case .sermon, .section: break
+        }
+    }
+
     /// The item after (or before) the selected one, for "Up next".
     func planNeighbour(_ delta: Int) -> ServiceItem? {
         let items = plan
@@ -150,7 +161,12 @@ final class AppState: ObservableObject {
     func outputTranslation(_ id: String) -> Translation? {
         outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
     }
-    static func outputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output " + id.dropFirst(3) }
+    static func defaultOutputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output " + id.dropFirst(3) }
+    /// The name the operator gave the output, else "Main Output" / "Output 2".
+    func outputTitle(_ id: String) -> String {
+        let n = outputs[id]?.name?.trimmingCharacters(in: .whitespaces) ?? ""
+        return n.isEmpty ? Self.defaultOutputTitle(id) : n
+    }
 
     var currentSession: SermonSession {
         get { sessions.first { $0.id == currentID } ?? SermonSession(title: "Untitled") }
@@ -978,7 +994,7 @@ final class AppState: ObservableObject {
             let cfg = outputConfig(id)
             ndi.configure(channel: id, enabled: cfg.enabled && cfg.target == "ndi", name: cfg.ndiName, format: cfg.format)
         }
-        if uiReady { windows.sync(outputs: Self.outputIDs.map { ($0, Self.outputTitle($0), outputConfig($0)) }, state: self) }
+        if uiReady { windows.sync(outputs: Self.outputIDs.map { ($0, outputTitle($0), outputConfig($0)) }, state: self) }
         pushNDI()
     }
 

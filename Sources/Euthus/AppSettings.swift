@@ -80,6 +80,7 @@ struct OutputConfig: Codable, Equatable {
     var ndiName = "Euthus"
     var layout = OutputLayout.audience
     var mediaBackgrounds: Bool?         // nil = yes; off for a keyed livestream output whose green must stay green
+    var name: String?                   // the operator's name for it ("Projector", "Confidence", "ATEM")
 
     init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
          format: OutputFormat = .hd60, ndiName: String = "Euthus") {
@@ -97,8 +98,9 @@ struct OutputConfig: Codable, Equatable {
         ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "Euthus"
         layout = try c.decodeIfPresent(OutputLayout.self, forKey: .layout) ?? .audience
         mediaBackgrounds = try c.decodeIfPresent(Bool.self, forKey: .mediaBackgrounds)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
     }
-    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout, mediaBackgrounds }
+    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout, mediaBackgrounds, name }
 }
 
 struct Detection: Identifiable {

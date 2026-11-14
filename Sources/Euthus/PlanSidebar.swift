@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// The service plan for one date, Proclaim-style: sections, songs, decks, scripture and the sermon, in order.
-/// Clicking an item opens it under the monitors with its first slide in Preview; → past the end of a live item does the same for the next one.
+/// Click an item to open it under the monitors; double-click puts it straight on Program. → past the end of a live item opens the next.
 struct PlanSidebar: View {
     @EnvironmentObject var state: AppState
     @State private var pickDate = false
@@ -27,6 +27,7 @@ struct PlanSidebar: View {
                 ForEach(state.plan) { item in
                     row(item)
                         .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
+                        .onTapGesture(count: 2) { if item.kind != .section { state.goLive(item) } }
                         .onTapGesture { if item.kind != .section { state.open(item) } }
                         .modifier(UI.SelectedRow(on: item.id == state.planItemID && item.kind != .section))
                 }

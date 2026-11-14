@@ -73,15 +73,18 @@ struct MainView: View {
             } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
             .help("Studio, Theme Designer, Outputs, Alerts")
         }
-        ToolbarItem(id: "live", placement: .primaryAction) {
-            Button("Live") { state.showPreview() }
-                .buttonStyle(.borderedProminent).disabled(state.preview == nil && state.takePreviewSlide == nil)
-                .help("Put Preview on screen (Return)")
-        }
+        // Proclaim's model: Preview = clicks reach only Program in this window; On Air = Program goes to every screen too.
         ToolbarItem(id: "onair", placement: .primaryAction) {
-            Toggle(isOn: $state.outputsLive) { Label("On Air", systemImage: "dot.radiowaves.left.and.right") }
-                .toggleStyle(.button).tint(.red).labelStyle(.titleAndIcon)
-                .help(state.outputsLive ? "Outputs are live. Turn off to stage content without sending it." : "Outputs are paused — the audience sees the last picture.")
+            HStack(spacing: 8) {
+                Text("PREVIEW").font(.callout.weight(.bold)).foregroundStyle(state.outputsLive ? UI.dim : .primary)
+                Toggle("On Air", isOn: $state.outputsLive).toggleStyle(.switch).tint(.red).labelsHidden()
+                Text("ON AIR").font(.callout.weight(.heavy)).foregroundStyle(state.outputsLive ? .white : UI.dim)
+                    .padding(.horizontal, 8).padding(.vertical, 3)
+                    .background(state.outputsLive ? UI.live : .clear, in: RoundedRectangle(cornerRadius: 5))
+            }
+            .lineLimit(1).fixedSize()
+            .padding(.horizontal, 6)
+            .help(state.outputsLive ? "On Air: whatever goes to Program shows on every screen (L)." : "Preview: click anything to see it on Program here; the screens keep their last picture until you go On Air (L).")
         }
         ToolbarItem(id: "clear", placement: .primaryAction) {
             Button { state.clear() } label: { Label("Clear text", systemImage: "xmark.rectangle") }
@@ -174,7 +177,7 @@ struct OtherOutputsPanel: View {
     private func addATEM() {
         guard let id = AppState.outputIDs.first(where: { $0 != "main" && !state.outputConfig($0).enabled }) else { state.sheet = .outputs; return }
         var c = state.outputConfig(id)
-        c.themeID = "blackkey"; c.layout = .audience; c.mediaBackgrounds = false
+        c.themeID = "blackkey"; c.layout = .audience; c.mediaBackgrounds = false; c.name = c.name ?? "ATEM"
         state.outputs[id] = c
         state.sheet = .outputs
     }
@@ -199,7 +202,7 @@ struct OtherOutputsPanel: View {
                         ForEach(others, id: \.self) { id in
                             VStack(alignment: .leading, spacing: 4) {
                                 HStack {
-                                    Text(isKey(id) ? "ATEM · Lower third" : AppState.outputTitle(id))
+                                    Text(state.outputs[id]?.name == nil && isKey(id) ? "ATEM · Lower third" : state.outputTitle(id))
                                         .font(.subheadline.weight(.semibold))
                                     Spacer()
                                     Text(state.outputConfig(id).layout == .confidence ? "CONFIDENCE" : state.outputTheme(id).name.uppercased())
@@ -221,7 +224,7 @@ struct PreviewMonitor: View {
     @EnvironmentObject var state: AppState
 
     var body: some View {
-        Panel("Preview", trailing: { Text("Next").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
+        Panel("Selected", trailing: { Text("Return shows it").font(.caption.weight(.semibold)).foregroundStyle(UI.dim) }) {
             ZStack {
                 UI.bg
                 ScaledCanvas(content: state.preview.map { .verse($0) }, translation: state.outputTranslation("main"),
@@ -236,9 +239,10 @@ struct PreviewMonitor: View {
                 Spacer()
                 Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
                     .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to queue")
-                Button("Live") { state.showPreview() }
+                Button("Show") { state.showPreview() }
                     .buttonStyle(.borderedProminent)
                     .disabled(state.preview == nil)
+                    .help("Put the selected verse on Program (Return)")
             }
             .padding(.horizontal, 14).frame(height: 52)
         }
@@ -255,7 +259,7 @@ struct ProgramMonitor: View {
 
     var body: some View {
         Panel("Program", trailing: {
-            Text(!state.outputsLive ? "Paused" : state.blackout ? "Blank" : state.cleared ? "Cleared" : "On air")
+            Text(!state.outputsLive ? "Preview only" : state.blackout ? "Blank" : state.cleared ? "Cleared" : "On air")
                 .font(.caption.weight(.semibold)).foregroundStyle(onAir ? UI.live : UI.dim)
         }) {
             ZStack {
@@ -267,7 +271,7 @@ struct ProgramMonitor: View {
             Divider().overlay(UI.stroke)
             HStack(spacing: 8) {
                 Picker("", selection: $which) {
-                    ForEach(AppState.outputIDs, id: \.self) { Text(AppState.outputTitle($0)).tag($0) }
+                    ForEach(AppState.outputIDs, id: \.self) { Text(state.outputTitle($0)).tag($0) }
                 }
                 .labelsHidden().pickerStyle(.menu).frame(width: 150)
                 Text(statusLine).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)

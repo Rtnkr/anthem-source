@@ -36,7 +36,7 @@ struct OutputCanvas: View {
     var body: some View {
         ZStack {
             ThemeBackground(theme: theme)
-            if let panel = theme.panel, content != nil, !isMedia {
+            if let panel = theme.panel, content != nil, !isMedia, !isBlank {
                 RoundedRectangle(cornerRadius: theme.panelRadius)
                     .fill(theme.panelColor.color)
                     .frame(width: panel.w, height: panel.h)
@@ -159,6 +159,9 @@ struct OutputCanvas: View {
             mediaView(slide)
         }
     }
+
+    /// A wordless song slide (Intro, Interlude): the lower-third bar would be an empty box, so it is left off.
+    private var isBlank: Bool { if case .slide(let s)? = content { return s.kind == .lyric && s.body.isEmpty } else { return false } }
 
     private var isMedia: Bool { if case .slide(let s)? = content { return s.kind == .media } else { return false } }
 
