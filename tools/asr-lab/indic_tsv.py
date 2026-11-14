@@ -20,7 +20,7 @@ def logprobs(chunk):
     x = torch.from_numpy(chunk).float().unsqueeze(0)
     sig, ln = pre(input_signal=x, length=torch.tensor([x.shape[-1]]))
     e, el = enc.run(["outputs", "encoded_lengths"], {"audio_signal": sig.numpy(), "length": ln.numpy()})
-    lp = ctc.run(["logprobs"], {"encoder_output": e})[0][0, :, mask]
+    lp = ctc.run(["logprobs"], {"encoder_output": e})[0][0][:, mask]   # (frames, 257)
     lp = lp - np.logaddexp.reduce(lp, axis=-1, keepdims=True)
     return lp[: int(el[0])]
 

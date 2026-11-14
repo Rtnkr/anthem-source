@@ -95,6 +95,17 @@ enum IndicSpeech {
 
     // MARK: Mapping
 
+    /// Spellings IndicConformer gave real sermons' book names, trusted only where a number follows ("సాతుల 3 12").
+    private static let heardAs: [String: Int] = Dictionary(uniqueKeysWithValues: [
+        ("మత్తేశ", 40), ("మత్తేయ", 40), ("సాతుల", 20), ("సామతుల", 20), ("సామంతుల", 20), ("యహోశవా", 6), ("యహోశివా", 6), ("యహోష్వా", 6),
+        ("ద్వితీయపదేశకారను", 5), ("ద్వితయపేశ", 5), ("ఎబ్రిల్", 58), ("హెబ్రీల", 58), ("ఏవేలు", 29), ("లుకాసు", 42),
+        ("కీడతన", 19), ("కీడ్తన", 19), ("ఓషియా", 28), ("హోష", 28),
+    ].map { (norm($0.0), $0.1) })
+    private static func english(_ book: Int) -> [String] {
+        let e = Canon.data[book - 1].name.lowercased()
+        return (e.first?.isNumber == true ? String(e.dropFirst(2)) : e).split(separator: " ").map(String.init)
+    }
+
     /// Everyday words whose sound key equals a book's: "maata" (word) shortens like "mattayi" (Matthew).
     private static let notBooks: Set<String> = Set(["maata", "maatalu", "maataku"].map(norm))
 
@@ -116,7 +127,15 @@ enum IndicSpeech {
     /// The mapped tokens, each with the index of the (last) heard token it came from.
     private static func mapIndexed(_ t: [String], _ lex: Lexicon) -> [(String, Int)] {
         // Captions and Whisper write "40వ" (40th), "18లో" (in 18): the digits are the number.
+        // IndicConformer glues "గ్రంథం" onto the book ("హోషగ్రథం"): the book alone is enough.
         let t = t.map { tok -> String in
+            // By code points: Swift groups Telugu letters into Characters in ways that defeat hasSuffix here.
+            let u = Array(tok.unicodeScalars)
+            for g in ["గ్రంథం", "గ్రంధం", "గ్రథం", "గ్రంథము"].map({ Array($0.unicodeScalars) }) where u.count > g.count + 2 && Array(u.suffix(g.count)) == g {
+                var out = String.UnicodeScalarView(); out.append(contentsOf: u.dropLast(g.count)); return String(out)
+            }
+            return tok
+        }.map { tok -> String in
             guard let d = tok.first, d.isASCII, d.isNumber else { return tok }
             let digits = tok.prefix { $0.isASCII && $0.isNumber }
             return digits.count < tok.count && !tok.dropFirst(digits.count).contains(where: { $0.isASCII }) ? String(digits) : tok
@@ -128,8 +147,15 @@ enum IndicSpeech {
                 guard j < t.count, t[j] != ReferenceParser.boundary else { return nil }
                 if ["అయితే", "ayite", "ayithe", "aithe"].contains(t[j].lowercased()) { return nil }   // "however", not the spelling "aithu" of 5
                 if Int(t[j]) != nil { return nil }
-                let k = key(t[j]), ss = stems(k)
-                if let n = lex.numbers.first(where: { n in ss.contains { close($0, n.stem) } }) { return (n.value, n.kind) }
+                let k = key(t[j])
+                // "ముప్పై మూడులో" (in thirty-three): a number word may carry a case ending.
+                var ss = stems(k)
+                for end in ["lo", "ki", "ku", "nu"] where norm(t[j]).hasSuffix(end) && k.count > end.count + 2 { ss += stems(key(String(norm(t[j]).dropLast(end.count)))) }
+                // "ఆరవ" (aarava, 6th) and "అరవై" (aravai, 60) share a key; a word ending in a bare వ / "va" is the ordinal.
+                let raw = t[j].lowercased()
+                let ordinal = raw.unicodeScalars.last?.value == 0x0C35 || raw.hasSuffix("va")
+                let order = ordinal ? Array(ss.reversed()) : ss
+                if let n = order.lazy.compactMap({ st in lex.numbers.first(where: { close(st, $0.stem) }) }).first { return (n.value, n.kind) }
                 // Ordinal-only spellings ("idava", 5th): their bare form is another word ("idi", this).
                 if k.hasSuffix("v"), let o = lex.ordinalOnly.first(where: { $0.key == k }) { return (o.value, .unit) }
                 return nil
@@ -173,6 +199,11 @@ enum IndicSpeech {
                 if j < t.count, bookMatch(key(t[j]), lex) == ["psalms"] { emit(["psalms", "\(n)"], j); i = j + 1; continue }
                 // "rendu vachanaalu chupistaa" (I'll show two verses), "enimidi vachanaallo" (in its eight verses): a count.
                 if isKey(i + len, [norm("vachanaal")]) { emit(["\(n)"], i + len); i += len + 1; continue }
+                // IndicConformer hears వచనం (verse) as వచ్చిన (came); after an ordinal ("పంతొమ్మిదో", 19th) it is the verse.
+                if j < t.count, ["వచ్చిన", "vachina"].contains(t[j].lowercased()), let last = t[j - 1].unicodeScalars.last,
+                   last.value == 0x0C4B || t[j - 1].hasSuffix("వ") || t[j - 1].lowercased().hasSuffix("o") {
+                    emit(["verse", "\(n)"], j); i = j + 1; continue
+                }
                 if isKey(i + len, lex.chapter) { emit(["chapter", "\(n)"], i + len); i += len + 1 }
                 else if isKey(i + len, lex.verse) { emit(["verse", "\(n)"], i + len); i += len + 1 }
                 else { emit(["\(n)"], i + len - 1); i += len }
@@ -190,7 +221,13 @@ enum IndicSpeech {
             // A name the recogniser split in two ("maththa i", "karanti eevulaku"), tried first so no half is left over.
             if i + 1 < t.count, t[i + 1] != ReferenceParser.boundary, Int(t[i + 1]) == nil, number(i + 1) == nil,
                !lex.fillers.contains(key(t[i + 1])), let b = bookMatch(key(tok + t[i + 1]), lex, strict: true) { emit(b, i + 1); i += 2; continue }
-            if !notBooks.contains(norm(tok)), let b = bookMatch(k, lex) {
+            // A misspelt book ("మత్తేశ" for మత్తయి, "సాతుల" for సామెతల) is trusted when a number or chapter/verse follows it.
+            // "ఒక" (one, but mostly "a") does not count.
+            var nx = i + 1
+            while nx < t.count, lex.fillers.contains(key(t[nx])) { nx += 1 }
+            let numberFollows = nx < t.count && !["ఒక", "oka", "okka"].contains(t[nx].lowercased())
+                && (number(nx) != nil || isKey(nx, lex.chapter) || isKey(nx, lex.verse))
+            if !notBooks.contains(norm(tok)), let b = bookMatch(k, lex) ?? (numberFollows ? heardAs[norm(tok)].map { english($0) } : nil) {
                 // "…kaku raasina modati patrika", "samuyelu modati grantham": the 1st/2nd book of that name.
                 var j = i + 1, written = false
                 while j < t.count, lex.fillers.contains(key(t[j])) { written = written || key(t[j]) == key("raasina"); j += 1 }
@@ -234,6 +271,7 @@ enum IndicSpeech {
         for (i, n) in names.enumerated() where seen.insert(key(n)).inserted {   // 1/2 Kings etc.: one entry, the stem
             lex.books.append((key(n), english(i + 1)))
         }
+
         // Spoken variants not in the Bible's own titles.
         for (n, book) in [("yasheya", 23), ("kirthana", 19), ("samethalu", 20), ("romiyulaku", 45), ("hebreyulaku", 58), ("korinthi", 46),
                           ("efesi", 49), ("philippi", 50), ("thessalonika", 52),
@@ -260,7 +298,7 @@ enum IndicSpeech {
         lex.until = ["varak"].map(norm)
         lex.next = ["tarvat", "taruvat", "taravat"].map(norm)
         lex.previous = ["mundat", "venak"].map(norm)
-        lex.fillers = Set(["suvarta", "suvartha", "suvaru", "patrika", "pustakam", "grantham", "granthamu", "karyalu", "karyamulu", "raasina"].map(key))
+        lex.fillers = Set(["suvarta", "suvartha", "suvaru", "varta", "vartha", "patrika", "pustakam", "grantham", "granthamu", "gram", "grandham", "karyalu", "karyamulu", "raasina"].map(key))
         return lex
     }()
 
@@ -291,6 +329,15 @@ enum IndicSpeech {
             ("ఆ తర్వాత భార్య", "ఆ తర్వాత భార్య"),
             ("మూడవ మాట 18వ వచనం", "3 మాట verse 18"),
             ("ఒకటి వ అధ్యాయం ఇరవై తొమ్మిది నుంచి ముప్పై ఒకటి వచనాలు", "chapter 1 verse 29 to 31"),
+            // IndicConformer on real sermons: rough book spellings with numbers after them.
+            ("మత్తేశ వార్త ఆరు ముప్పై మూడులో ఒక మాట", "matthew 6 33 1 మాట"),
+            ("సాతుల గ్రం మూడు పన్నెండు చదువు", "proverbs 3 12 చదువు"),
+            ("ద్వితీయపదేశకారను ఒకటో అధ్యాయం", "deuteronomy chapter 1"),
+            ("ఉదాహరణ యహోశవా గ్రంథం ఇరవై నాలుగు పదిహేనులో", "ఉదాహరణ joshua 24 15"),
+            ("సాతుల", "సాతుల"),
+            ("పంతొమ్మిదో వచ్చిన చూడండి హోషగ్రథం రెండు పంతొమ్మిది నీవు", "verse 19 చూడండి hosea 2 19 నీవు"),
+            ("ఆయన వచ్చిన తర్వాత", "ఆయన వచ్చిన తర్వాత"),
+            ("కీడతన నూట పంతొమ్మిదో కీడతన అరవై ఏడో వచ్చిన", "psalms 119 psalms verse 67"),
             ("అంటే రెండు వచనాలు చూపెడతా చూడండి", "అంటే 2 చూపెడతా చూడండి"),
             ("29 నుంచి 31 వచనాలు", "verse 29 to 31"),
             ("మత్తయి సువార్త 6 24లో", "matthew 6 24"),

@@ -65,7 +65,16 @@ final class TeluguVerseIndex: @unchecked Sendable {
             if hit.score > perVerse[hit.ref]?.score ?? -1 { perVerse[hit.ref] = hit }
         }
         let ranked = perVerse.values.sorted { $0.score > $1.score }
-        return ranked.first.map { ($0, ranked.count > 1 ? ranked[1].score : 0) }
+        guard let top = ranked.first else { return nil }
+        // Neighbours of the winner are not rivals: a reading of 29-31 scores all three. They join it as a range.
+        func near(_ r: VerseRef) -> Bool { r.book == top.ref.book && r.chapter == top.ref.chapter && abs(r.start - top.ref.start) <= 3 }
+        let second = ranked.first { !near($0.ref) }?.score ?? 0
+        let run = ranked.filter { near($0.ref) && $0.score >= max(0.5, top.score - 0.25) }.map(\.ref.start)
+        var lo = top.ref.start, hi = top.ref.start
+        while run.contains(lo - 1) { lo -= 1 }
+        while run.contains(hi + 1) { hi += 1 }
+        let ref = VerseRef(book: top.ref.book, chapter: top.ref.chapter, start: lo, end: hi)
+        return (Hit(ref: ref, score: top.score, matched: top.matched), second)
     }
 
     /// How much of one particular verse was heard.
