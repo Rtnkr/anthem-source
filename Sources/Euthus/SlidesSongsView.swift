@@ -31,7 +31,7 @@ struct SlideMonitors: View {
                 HStack {
                     Button { move(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                     Button { move(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                    Text(next.map { label($0) } ?? "Nothing next").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
+                    Text(next.map { label($0) } ?? state.planNeighbour(1).map { "Up next: \($0.title) — press →" } ?? "Nothing next").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
                     Spacer()
                     Button("Live") { take() }
                         .buttonStyle(.borderedProminent)
@@ -44,7 +44,7 @@ struct SlideMonitors: View {
         }
         .onAppear { state.takePreviewSlide = take }
         .onChange(of: slides) { state.takePreviewSlide = take }    // the closure holds this song's slides
-        .onDisappear { state.takePreviewSlide = nil }
+        .onDisappear { if state.tab == .scriptures { state.takePreviewSlide = nil } }
         .onChange(of: state.activeSlideIndex) { pick = nil }   // after each change on air, Preview follows what comes next
         .onChange(of: state.live?.key) { pick = nil }
     }
@@ -69,7 +69,7 @@ struct SlideMonitors: View {
 
 struct SlidesView: View {
     @EnvironmentObject var state: AppState
-    @State private var deckID: UUID?
+    private var deckID: UUID? { state.deckID }
     @State private var slideID: UUID?
     @State private var pick: Int?
 
@@ -89,7 +89,7 @@ struct SlidesView: View {
             Panel("Decks", trailing: {
                 Button { newDeck() } label: { Image(systemName: "plus") }.buttonStyle(IconButtonStyle())
             }) {
-                List(selection: $deckID) {
+                List(selection: $state.deckID) {
                     ForEach(state.library.decks) { d in
                         VStack(alignment: .leading, spacing: 2) {
                             Text(d.title).font(.body.weight(.medium)).lineLimit(1)
@@ -112,13 +112,13 @@ struct SlidesView: View {
                 }
             }
         }
-        .onAppear { deckID = deckID ?? state.library.decks.first?.id }
+        .onAppear { state.deckID = deckID ?? state.library.decks.first?.id }
     }
 
     private func newDeck() {
         let d = Deck(title: "New deck", slides: [Slide(kind: .title, title: "Welcome", body: "")])
         state.library.decks.insert(d, at: 0)
-        deckID = d.id
+        state.deckID = d.id
     }
 
     @ViewBuilder
@@ -198,7 +198,7 @@ struct SlidesView: View {
 /// output takes what it needs — lyrics for the audience and the lower third, chords for the stage screen.
 struct SongsView: View {
     @EnvironmentObject var state: AppState
-    @State private var songID: UUID?
+    private var songID: UUID? { state.songID }
     @State private var showUG = false
     @State private var filter = ""
     @State private var pick: Int?
@@ -219,7 +219,7 @@ struct SongsView: View {
         .sheet(isPresented: $showUG) {
             UltimateGuitarSheet { song in
                 state.library.songs.insert(song, at: 0)
-                songID = song.id; filter = ""
+                state.songID = song.id; filter = ""
             }
         }
     }
@@ -236,7 +236,7 @@ struct SongsView: View {
             }) {
                 VStack(spacing: 0) {
                     TextField("Filter", text: $filter).textFieldStyle(.roundedBorder).padding(8)
-                    List(selection: $songID) {
+                    List(selection: $state.songID) {
                         ForEach(listed) { s in
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(s.title).font(.body.weight(.medium)).lineLimit(1)
@@ -262,7 +262,7 @@ struct SongsView: View {
                 }
             }
         }
-        .onAppear { songID = songID ?? state.library.songs.first?.id }
+        .onAppear { state.songID = songID ?? state.library.songs.first?.id }
     }
 
     private func editor(_ i: Int) -> some View {
@@ -314,12 +314,13 @@ struct SongsView: View {
                     ForEach(Array(slides.enumerated()), id: \.offset) { n, slide in
                         let isLive = presenting && state.activeSlideIndex == n && { if case .slide? = state.live { return true } else { return false } }()
                         if let sec = slide.section, n == 0 || slides[n - 1].section != sec {
-                            Text(sec.uppercased()).font(.caption.weight(.bold)).foregroundStyle(UI.accent).padding(.top, n == 0 ? 0 : 6)
+                            Text(sec.uppercased()).font(.caption.weight(.bold)).foregroundStyle(UI.section(sec)).padding(.top, n == 0 ? 0 : 6)
                         }
                         Text(slide.body).font(.body).lineLimit(4)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(10)
                             .background(isLive ? UI.live.opacity(0.2) : UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                             .overlay(RoundedRectangle(cornerRadius: 8).stroke(isLive ? UI.live : .clear))
+                            .overlay(alignment: .leading) { UnevenRoundedRectangle(topLeadingRadius: 8, bottomLeadingRadius: 8).fill(UI.section(slide.section)).frame(width: 4) }
                             .overlay(alignment: .topTrailing) {
                                 if pick == n { Text("NEXT").font(.caption2.weight(.heavy)).foregroundStyle(UI.accent).padding(6) }
                             }
@@ -347,7 +348,7 @@ struct SongsView: View {
     private func newSong() {
         let s = Song(title: "New song", lyrics: "Verse 1\n[G]First line of the [C]verse\n[D]Second line\n\nChorus\n[C]Chorus [G]line")
         state.library.songs.insert(s, at: 0)
-        songID = s.id; filter = ""
+        state.songID = s.id; filter = ""
     }
 
     private func importSong() {
@@ -361,7 +362,7 @@ struct SongsView: View {
             let meta = ChordPro.meta(body)
             let s = Song(title: meta.title ?? url.deletingPathExtension().lastPathComponent, author: meta.artist ?? "", key: meta.key, lyrics: body)
             state.library.songs.insert(s, at: 0)
-            songID = s.id
+            state.songID = s.id
         }
         filter = ""
     }

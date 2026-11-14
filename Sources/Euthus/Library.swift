@@ -37,11 +37,13 @@ struct Deck: Identifiable, Codable, Equatable {
 final class LibraryStore: ObservableObject {
     @Published var songs: [Song] = [] { didSet { save(songs, "songs.json") } }
     @Published var decks: [Deck] = [] { didSet { save(decks, "decks.json") } }
+    @Published var plans: [String: [ServiceItem]] = [:] { didSet { save(plans, "plans.json") } }
     private var loaded = false
 
     init() {
         songs = load("songs.json") ?? []
         decks = load("decks.json") ?? []
+        plans = load("plans.json") ?? [:]
         loaded = true
         if decks.isEmpty {
             decks = [Deck(title: "Announcements", slides: [

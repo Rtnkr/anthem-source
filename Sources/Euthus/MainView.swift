@@ -6,13 +6,19 @@ enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon; var id: 
 struct MainView: View {
     @EnvironmentObject var state: AppState
     @Environment(\.openWindow) private var openWindow
-    @State private var tab: Tab? = .scriptures
-
-    private var current: Tab { tab ?? .scriptures }
+    private var current: Tab { state.tab }
 
     var body: some View {
         NavigationSplitView {
-            sidebar
+            PlanSidebar()
+                .navigationSplitViewColumnWidth(min: 220, ideal: 270)
+                .safeAreaInset(edge: .bottom) {
+                    if state.settings.link, !state.link.peers.isEmpty {
+                        Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
+                            .font(.caption).foregroundStyle(.green).lineLimit(1).padding(10)
+                            .help("Linked: these Macs show the same verse")
+                    }
+                }
         } detail: {
             Group {
                 switch current {
@@ -30,7 +36,7 @@ struct MainView: View {
         .toolbar(id: "operator") { toolbarItems }
         .onAppear {
             state.uiAppeared()
-            if let t = DebugSnapshot.tab, let tt = Tab(rawValue: t.capitalized) { tab = tt }
+            if let t = DebugSnapshot.tab, let tt = Tab(rawValue: t.capitalized) { state.tab = tt }
             if let sh = DebugSnapshot.sheet { state.sheet = Sheet(rawValue: sh) }
         }
         .task {
@@ -48,40 +54,25 @@ struct MainView: View {
         }
     }
 
-    private var sidebar: some View {
-        List(selection: $tab) {
-            Section("Library") {
-                Label("Scriptures", systemImage: "book").tag(Tab.scriptures)
-                Label("Slides", systemImage: "rectangle.on.rectangle").tag(Tab.slides)
-                Label("Songs", systemImage: "music.note").tag(Tab.songs)
-            }
-            Section("Tools") {
-                Button { openWindow(id: "studio") } label: { row("Studio", "note.text") }
-                Button { openWindow(id: "themes") } label: { row("Theme Designer", "paintpalette") }
-                Button { state.sheet = .outputs } label: { row("Outputs…", "display.2") }
-                Button { state.sheet = .alerts } label: { row("Alerts…", "exclamationmark.bubble") }
-            }
-            .buttonStyle(.plain)
-        }
-        .listStyle(.sidebar)
-        .navigationSplitViewColumnWidth(min: 180, ideal: 230)
-        .safeAreaInset(edge: .bottom) {
-            if state.settings.link, !state.link.peers.isEmpty {
-                Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
-                    .font(.caption).foregroundStyle(.green).lineLimit(1).padding(10)
-                    .help("Linked: these Macs show the same verse")
-            }
-        }
-    }
-
-    /// A sidebar row that is clickable across its whole width, like the selectable rows above it.
-    private func row(_ title: String, _ icon: String) -> some View {
-        Label(title, systemImage: icon).frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-    }
-
     /// Customizable (right-click the toolbar → Customize Toolbar…); ids keep each operator's arrangement across launches.
     @ToolbarContentBuilder
     private var toolbarItems: some CustomizableToolbarContent {
+        ToolbarItem(id: "library", placement: .navigation) {
+            Picker("Library", selection: $state.tab) {
+                ForEach(Tab.allCases) { t in Text(t.rawValue).tag(t) }
+            }
+            .pickerStyle(.segmented).labelsHidden()
+            .help("What the browser under the monitors shows")
+        }
+        ToolbarItem(id: "tools", placement: .navigation) {
+            Menu {
+                Button { openWindow(id: "studio") } label: { Label("Studio", systemImage: "note.text") }
+                Button { openWindow(id: "themes") } label: { Label("Theme Designer", systemImage: "paintpalette") }
+                Button { state.sheet = .outputs } label: { Label("Outputs…", systemImage: "display.2") }
+                Button { state.sheet = .alerts } label: { Label("Alerts…", systemImage: "exclamationmark.bubble") }
+            } label: { Label("Tools", systemImage: "wrench.and.screwdriver") }
+            .help("Studio, Theme Designer, Outputs, Alerts")
+        }
         ToolbarItem(id: "live", placement: .primaryAction) {
             Button("Live") { state.showPreview() }
                 .buttonStyle(.borderedProminent).disabled(state.preview == nil && state.takePreviewSlide == nil)

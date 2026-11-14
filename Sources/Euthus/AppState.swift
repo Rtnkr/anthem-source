@@ -38,6 +38,41 @@ final class AppState: ObservableObject {
     @Published var outputsLive = true          // the ON AIR toggle
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
+    @Published var tab: Tab = .scriptures      // the library view under the monitors (top-bar picker)
+    @Published var songID: UUID?               // the song open on the Songs view
+    @Published var deckID: UUID?               // the deck open on the Slides view
+
+    // MARK: Service plan
+
+    @Published var planDate = ServicePlan.upcomingSunday()
+    @Published var planItemID: UUID?
+    /// The plan item whose slides are on air; → past its last slide opens the next item in Preview.
+    private var livePlanItemID: UUID?
+    private var loopTask: Task<Void, Never>?
+
+    var plan: [ServiceItem] {
+        get { library.plans[ServicePlan.key(planDate)] ?? [] }
+        set { library.plans[ServicePlan.key(planDate)] = newValue }
+    }
+
+    /// Opens a plan item in its view, where Preview shows its first slide; nothing goes on air until Live.
+    func open(_ item: ServiceItem) {
+        planItemID = item.id
+        switch item.kind {
+        case .song: songID = item.refID; tab = .songs
+        case .deck: deckID = item.refID; tab = .slides
+        case .scripture: if let v = item.verses { goTo(v) }; tab = .scriptures
+        case .sermon: tab = .scriptures
+        case .section: break
+        }
+    }
+
+    /// The item after (or before) the selected one, for "Up next".
+    func planNeighbour(_ delta: Int) -> ServiceItem? {
+        let items = plan
+        guard let i = items.firstIndex(where: { $0.id == planItemID }), let j = ServicePlan.neighbour(of: i, delta, in: items) else { return nil }
+        return items[j]
+    }
     @Published var backgroundOverride: URL? {   // a Media file replacing the theme background on audience outputs
         didSet { if let old = oldValue, old != backgroundOverride, VideoBackgrounds.isVideo(old) { VideoBackgrounds.shared.release(old.path) } }
     }
@@ -750,6 +785,13 @@ final class AppState: ObservableObject {
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
     func present(slides: [Slide], at index: Int) {
+        // New slides belong to the selected plan item only if its song or deck is the one open; stepping keeps the owner.
+        if slides != activeSlides {
+            let item = plan.first { $0.id == planItemID }
+            livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID) ? $0.id : nil }
+        }
+        loopTask?.cancel()
+        if let s = plan.first(where: { $0.id == livePlanItemID })?.seconds, s > 0, slides.count > 1 { scheduleLoop(s) }
         activeSlides = slides
         activeSlideIndex = min(max(index, 0), max(slides.count - 1, 0))
         guard slides.indices.contains(activeSlideIndex) else { return }
@@ -760,7 +802,24 @@ final class AppState: ObservableObject {
 
     func stepSlide(_ delta: Int) {
         guard !activeSlides.isEmpty else { return }
-        present(slides: activeSlides, at: activeSlideIndex + delta)
+        let n = activeSlideIndex + delta
+        // Past the end of a live plan item: open the next one in Preview (Live puts it on). Only from the item on air,
+        // so a second press does not skip ahead again.
+        if !activeSlides.indices.contains(n), livePlanItemID != nil, livePlanItemID == planItemID, let next = planNeighbour(delta) {
+            open(next); return
+        }
+        present(slides: activeSlides, at: n)
+    }
+
+    /// Announcement loop: the next slide every `seconds`, wrapping, for as long as these slides stay on air.
+    private func scheduleLoop(_ seconds: Int) {
+        loopTask = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(seconds))
+            guard let self, !Task.isCancelled, activeSlides.indices.contains(activeSlideIndex),
+                  live == .slide(activeSlides[activeSlideIndex]) else { return }
+            if blackout || cleared { scheduleLoop(seconds); return }   // hold while blanked, carry on after
+            present(slides: activeSlides, at: (activeSlideIndex + 1) % activeSlides.count)
+        }
     }
 
     // MARK: Alerts

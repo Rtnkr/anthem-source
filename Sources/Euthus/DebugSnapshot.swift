@@ -100,6 +100,39 @@ enum DebugSnapshot {
             state.speech.committed = "Good morning church. Please turn with me to John chapter 3, verse 16. For God so loved the world, that he gave his only son."
         }
         await SuiteRunner.run(state: state)
+        if ProcessInfo.processInfo.environment["VC_PLANTEST"] != nil {
+            print(ServicePlan.selfTest() ? "plan: all pass" : "plan: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
+        // `VC_PLANDEMO=1` builds a throwaway plan on 2099-01-04 (removed again on quit), opens its first song, and walks
+        // → past the last slide to check the next item opens in Preview without going on air.
+        if ProcessInfo.processInfo.environment["VC_PLANDEMO"] != nil {
+            let day = Calendar.current.date(from: DateComponents(year: 2099, month: 1, day: 4))!
+            NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { _ in
+                MainActor.assumeIsolated { state.library.plans[ServicePlan.key(day)] = nil }
+            }
+            state.planDate = day
+            let songs = state.library.songs.prefix(2).map { ServiceItem(kind: .song, title: $0.title, refID: $0.id) }
+            let decks = state.library.decks.prefix(1).map { ServiceItem(kind: .deck, title: $0.title, refID: $0.id, seconds: 5) }
+            state.plan = [ServiceItem(kind: .section, title: "Pre-service")] + decks + [ServiceItem(kind: .section, title: "Worship")] + songs
+                + [ServiceItem(kind: .section, title: "Sermon"), ServiceItem(kind: .scripture, title: "John 3:16", verses: VerseRef(book: 43, chapter: 3, start: 16)),
+                   ServiceItem(kind: .sermon, title: "Sermon")]
+            try? await Task.sleep(for: .seconds(1))                        // let the sidebar's date-change reset run first
+            if let first = songs.first {
+                state.open(first)
+                try? await Task.sleep(for: .seconds(1))
+                state.showPreview()                                         // Live: first slide on air
+                print("plan: live after Live =", state.live?.key ?? "nil", "| slides", state.activeSlides.count)
+                state.present(slides: state.activeSlides, at: state.activeSlides.count - 1)
+                let liveBefore = state.live
+                state.stepSlide(1)
+                print("plan: after → past end: tab", state.tab, "| item", state.plan.first { $0.id == state.planItemID }?.title ?? "-",
+                      "| live unchanged", state.live == liveBefore)
+                state.stepSlide(1)
+                print("plan: second → stays on", state.plan.first { $0.id == state.planItemID }?.title ?? "-")
+                fflush(stdout)
+            }
+        }
         // `VC_CHORDTEST=1` checks the ChordPro reader, converter and transpose.
         if ProcessInfo.processInfo.environment["VC_CHORDTEST"] != nil {
             print(ChordPro.selfTest() ? "chordpro: all pass" : "chordpro: FAILURES"); fflush(stdout)

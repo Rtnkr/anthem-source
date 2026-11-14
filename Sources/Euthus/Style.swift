@@ -10,6 +10,16 @@ enum UI {
     static let live = Color.red
     static let dim = Color.secondary
     static let selected = Color.primary.opacity(0.10)
+
+    /// Song section colours, as on Proclaim's slide bars: verse blue, chorus green, pre-chorus orange, bridge purple.
+    static func section(_ name: String?) -> Color {
+        let n = name?.lowercased() ?? ""
+        if n.contains("pre") { return .orange }
+        if n.contains("chorus") { return .green }
+        if n.contains("bridge") { return .purple }
+        if n.contains("verse") { return .blue }
+        return .gray
+    }
 }
 
 struct Panel<Content: View, Trailing: View>: View {
