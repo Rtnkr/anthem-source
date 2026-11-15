@@ -477,6 +477,9 @@ final class AppState: ObservableObject {
         guard let best = scored.first, best.score >= 0.5, scored.count < 2 || best.score - scored[1].score >= 0.08 else { return }
         let ref = VerseRef(book: ctx.book, chapter: ctx.chapter, start: best.verse)
         if case .verse(let live)? = live, live.start <= ref.start, live.end >= ref.start, live.chapter == ref.chapter { return }
+        // Reading moves forward. Words shared by neighbouring verses flipped the screen back and forth (127:3 → 127:2 → 127:3);
+        // going back is the operator's call (←).
+        if case .verse(let live)? = live, live.book == ref.book, live.chapter == ref.chapter, ref.start < live.start { return }
         if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
         lastRef = (ref, Date())
         addDetection(Detection(kind: .quote, ref: ref, title: ref.label, subtitle: "Reading along", score: best.score))
@@ -801,7 +804,7 @@ final class AppState: ObservableObject {
         case 48: searchByTopic.toggle(); focusSearch += 1               // tab: reference ⇄ topic search
         default:
             if inField { return false }
-            if chars == "l" { outputsLive.toggle(); return true }
+            // A lone L used to switch to Preview, and the screens stopped following without anyone noticing. ⌘L only now.
             if tab == .songs, chars.count == 1, let c = chars.first, jumpToSection(c) { return true }
             if let d = Int(chars), chars.count == 1 { typeVerseDigit(d); return true }
             return false
