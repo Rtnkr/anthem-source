@@ -482,6 +482,8 @@ final class SpeechEngine: ObservableObject {
             pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
             if usePK { startParakeet() }
             try startEngine()
+            // Listening must never be slowed by App Nap (Euthus behind other windows, or launched without one).
+            napGuard = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Listening for scripture")
             isListening = true
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
             log("listening started (\(settings.localeID)) mode=\(activeMode.rawValue) device=\(settings.deviceUID ?? "default") input=\(engine.inputNode.outputFormat(forBus: 0))")
@@ -500,7 +502,10 @@ final class SpeechEngine: ObservableObject {
         status = "Idle"
     }
 
+    private var napGuard: NSObjectProtocol?
+
     private func teardown() async {
+        if let g = napGuard { ProcessInfo.processInfo.endActivity(g); napGuard = nil }
         pk.stop()
         stopEngine()
         continuation?.finish()
@@ -533,6 +538,8 @@ final class SpeechEngine: ObservableObject {
         }
         pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
         if usePK { try await pk.load(); startParakeet() }
+        let guardNap = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Test run")
+        defer { ProcessInfo.processInfo.endActivity(guardNap) }
         let file = try AVAudioFile(forReading: url)
         let proc = file.processingFormat
         let frames: AVAudioFrameCount = 4096
