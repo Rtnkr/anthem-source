@@ -174,7 +174,9 @@ final class AppState: ObservableObject {
     @Published var licence: Licence? = Licence.saved.flatMap { Licence.verify($0) } {
         didSet { applyOutputs(); if DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() } }
     }
-    var isPro: Bool { licence != nil }
+    /// Pro is built but not switched on yet: everything is free until there is a way to buy it (then set to true).
+    static let proEnforced = false
+    var isPro: Bool { !Self.proEnforced || licence != nil }
 
     /// Saves and applies a pasted key; false if it isn't a valid Euthus Pro key.
     func enterLicence(_ key: String) -> Bool {
