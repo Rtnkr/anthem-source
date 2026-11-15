@@ -155,6 +155,7 @@ final class TeluguListener {
     private var asr: TeluguASR?
     private var loop: Task<Void, Never>?
     private var committedUntil = 0.0
+    private var recent: [String] = []     // the last words passed on
     private var lastWordAt = 0.0
     private var paused = true
 
@@ -166,7 +167,7 @@ final class TeluguListener {
     }
 
     func start() {
-        ring.reset(); committedUntil = 0; lastWordAt = 0; paused = true
+        ring.reset(); committedUntil = 0; lastWordAt = 0; paused = true; recent = []
         loop?.cancel()
         loop = Task { [weak self] in await self?.run() }
     }
@@ -187,9 +188,15 @@ final class TeluguListener {
             let ms = Date().timeIntervalSince(began) * 1000
             decodeMs = decodeMs == 0 ? ms : decodeMs * 0.8 + ms * 0.2
             // Settled: ends a second before the window does, and starts clear of the window's cut-off beginning.
-            let settled = words.map { (text: $0.text, start: windowStart + $0.start, end: windowStart + $0.end) }
+            var settled = words.map { (text: $0.text, start: windowStart + $0.start, end: windowStart + $0.end) }
                 .filter { $0.end <= windowEnd - 1.0 && $0.start > committedUntil - 0.04 && ($0.start >= windowStart + 1.0 || windowStart == 0) }
+            // Word times shift a little between decodes, so a word can come round again ("నాలుగు | నాలుగు ఇరవై" read as
+            // Romans 4:4 and 4:20 by turns): drop a leading run that repeats the end of what was already passed on.
+            var overlap = min(recent.count, settled.count)
+            while overlap > 0, Array(recent.suffix(overlap)) != settled.prefix(overlap).map(\.text) { overlap -= 1 }
+            settled.removeFirst(overlap)
             if let last = settled.last {
+                recent = Array((recent + settled.map(\.text)).suffix(12))
                 committedUntil = last.end
                 lastWordAt = last.end
                 paused = false
