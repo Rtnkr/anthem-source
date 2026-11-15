@@ -705,10 +705,12 @@ final class AppState: ObservableObject {
     }
     /// The replay harness runs on caption time; the app on the wall clock.
     var clock: () -> Date = Date.init
+    /// A bare Telugu chapter never goes on screen by itself: preachers name the passage in passing ("హోషియా రెండవ
+    /// అధ్యాయం") and verse 1 was wrong far more often than right. It stays the context for 30 s, for a verse number or
+    /// a verse read aloud from it; the browser already shows the chapter for the operator.
     func flushHeldChapter() {
-        guard let h = heldChapter, clock().timeIntervalSince(h.at) >= 4 else { return }
+        guard let h = heldChapter, clock().timeIntervalSince(h.at) >= 30 else { return }
         heldChapter = nil
-        if settings.verseMode == .auto { show(h.ref) }
     }
 
     private func handleSpoken(_ ref: VerseRef, tokenStart: Int, chapterOnly: Bool = false) {
@@ -728,7 +730,6 @@ final class AppState: ObservableObject {
         if chapterOnly, speech.settings.speaksIndian, settings.verseMode == .auto {
             heardLog = []
             heldChapter = (ref, clock())
-            Task { [weak self] in try? await Task.sleep(for: .seconds(4.1)); self?.flushHeldChapter() }
             return
         }
         heldChapter = nil
