@@ -85,7 +85,7 @@ struct MainView: View {
             }
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 6)
-            .help(state.outputsLive ? "On Air: whatever goes to Program shows on every screen (L)." : "Preview: click anything to see it on Program here; the screens keep their last picture until you go On Air (L).")
+            .help(state.outputsLive ? "On Air: whatever goes to Program shows on every screen (⌘L)." : "Preview: click anything to see it on Program here; the screens keep their last picture until you go On Air (⌘L).")
         }
         ToolbarItem(id: "clear", placement: .primaryAction) {
             Button { state.clear() } label: { Label("Clear text", systemImage: "xmark.rectangle") }
