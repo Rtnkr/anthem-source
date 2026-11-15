@@ -196,7 +196,12 @@ enum IndicSpeech {
                     emit(["verse", "\(n)", "to", "\(m)"], j + l2); i = j + l2 + 1; continue
                 }
                 // "103va keerthana": Psalm 103.
-                if j < t.count, bookMatch(key(t[j]), lex) == ["psalms"] { emit(["psalms", "\(n)"], j); i = j + 1; continue }
+                if j < t.count, bookMatch(key(t[j]), lex) == ["psalms"] {
+                    emit(["psalms", "\(n)"], j); i = j + 1
+                    // "ముప్పై ఏడు కీర్తనలు ముప్పై ఏడు, ఏడు": the psalm number said again is not its verse.
+                    if let (again, l2) = number(i), again == n { i += l2 }
+                    continue
+                }
                 // "rendu vachanaalu chupistaa" (I'll show two verses), "enimidi vachanaallo" (in its eight verses): a count.
                 if isKey(i + len, [norm("vachanaal")]) { emit(["\(n)"], i + len); i += len + 1; continue }
                 // IndicConformer hears వచనం (verse) as వచ్చిన (came); after an ordinal ("పంతొమ్మిదో", 19th) it is the verse.
@@ -328,6 +333,7 @@ enum IndicSpeech {
             ("వాళ్ళు మనకు ఒక త్రోవ", "వాళ్ళు మనకు 1 త్రోవ"),
             ("ఆ తర్వాత భార్య", "ఆ తర్వాత భార్య"),
             ("మూడవ మాట 18వ వచనం", "3 మాట verse 18"),
+            ("ముప్పై ఏడు కీర్తనలు ముప్పై ఏడు చూడండి ఏడు", "psalms 37 చూడండి 7"),
             ("ఒకటి వ అధ్యాయం ఇరవై తొమ్మిది నుంచి ముప్పై ఒకటి వచనాలు", "chapter 1 verse 29 to 31"),
             // IndicConformer on real sermons: rough book spellings with numbers after them.
             ("మత్తేశ వార్త ఆరు ముప్పై మూడులో ఒక మాట", "matthew 6 33 1 మాట"),
