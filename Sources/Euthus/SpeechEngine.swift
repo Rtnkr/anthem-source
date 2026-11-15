@@ -488,7 +488,8 @@ final class SpeechEngine: ObservableObject {
             do { try await te.load() }
             catch { problem = "The Telugu model couldn't load (\(error.localizedDescription))."; log("telugu load failed: \(error)"); useTE = false }
         }
-        var useApple = settings.engine != .parakeet || (settings.speaksIndian && !useTE)
+        // The Telugu model replaces Apple for Telugu; both feeding the reference reader at once made them interfere.
+        var useApple = useTE ? false : (settings.engine != .parakeet || settings.speaksIndian)
         var usePK = settings.engine != .apple
         if usePK {
             status = "Loading Parakeet…"
@@ -522,6 +523,8 @@ final class SpeechEngine: ObservableObject {
             if usePK { startParakeet() }
             if useTE { startTelugu() }
             try startEngine()
+            // Listening must never be slowed by App Nap (Euthus behind other windows, or launched without one).
+            napGuard = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Listening for scripture")
             isListening = true
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
             log("listening started (\(settings.localeID)) mode=\(activeMode.rawValue) device=\(settings.deviceUID ?? "default") input=\(engine.inputNode.outputFormat(forBus: 0))")
@@ -540,7 +543,10 @@ final class SpeechEngine: ObservableObject {
         status = "Idle"
     }
 
+    private var napGuard: NSObjectProtocol?
+
     private func teardown() async {
+        if let g = napGuard { ProcessInfo.processInfo.endActivity(g); napGuard = nil }
         pk.stop()
         te.stop()
         stopEngine()
@@ -559,7 +565,7 @@ final class SpeechEngine: ObservableObject {
     func transcribeThroughPipe(file url: URL, mode: EngineMode = .apple, speed: Double = 8) async throws {
         var useTE = teluguOn
         if useTE { useTE = (try? await te.load()) != nil }
-        let useApple = mode != .parakeet || (settings.speaksIndian && !useTE), usePK = mode != .apple
+        let useApple = useTE ? false : (mode != .parakeet || settings.speaksIndian), usePK = mode != .apple
         activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
         var format: AVAudioFormat?
         var cont: AsyncStream<AnalyzerInput>.Continuation?
@@ -578,6 +584,8 @@ final class SpeechEngine: ObservableObject {
         sinkPK = usePK; sinkTE = useTE
         if usePK { try await pk.load(); startParakeet() }
         if useTE { startTelugu() }
+        let guardNap = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Test run")
+        defer { ProcessInfo.processInfo.endActivity(guardNap) }
         let file = try AVAudioFile(forReading: url)
         let proc = file.processingFormat
         let frames: AVAudioFrameCount = 4096
