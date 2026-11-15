@@ -48,7 +48,7 @@ struct EuthusApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater.updater)
-                Button(state.isPro ? "Euthus Pro" : "Enter Pro Licence…") { state.sheet = .licence }
+                if AppState.proEnforced { Button(state.isPro ? "Euthus Pro" : "Enter Pro Licence…") { state.sheet = .licence } }
             }
             CommandMenu("Output") {
                 Button("Show Selected") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil && state.takePreviewSlide == nil)
