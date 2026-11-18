@@ -196,7 +196,11 @@ enum DebugSnapshot {
                   C       G
             But now am found
             """)
-            state.present(slides: ChordPro.slides(text, title: "Amazing Grace"), at: 0)
+            state.present(slides: ChordPro.slides(text, title: "Amazing Grace", split: 22), at: 0)
+            // `VC_DECKSLIDE=1` with it renders a designed (welcome) slide, which the stage shows as the audience sees it.
+            if ProcessInfo.processInfo.environment["VC_DECKSLIDE"] != nil {
+                state.present(slides: [Slide(kind: .title, title: "Welcome", body: "We're glad you're here"), Slide(kind: .text, title: "This week", body: "Prayer night Friday")], at: 0)
+            }
             // `VC_COUNTDOWN=1` with it renders a countdown slide (4:59 to go) instead.
             if ProcessInfo.processInfo.environment["VC_COUNTDOWN"] != nil {
                 state.present(slides: [Slide(kind: .countdown, title: "Service starts in", until: Date().addingTimeInterval(299))], at: 0)
@@ -205,6 +209,7 @@ enum DebugSnapshot {
                 ("audience", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets[0], animated: false))),
                 ("lowerthird", AnyView(OutputCanvas(content: state.live, translation: nil, theme: Theme.presets.first { $0.id == "greenkey" }!, animated: false))),
                 ("stage", AnyView(ConfidenceView(output: "main").environmentObject(state).frame(width: 1920, height: 1080))),
+                ("stageboxes", AnyView(ConfidenceView(output: "main", editBoxes: true).environmentObject(state).frame(width: 1920, height: 1080))),
             ]
             for (name, view) in views {
                 let r = ImageRenderer(content: view); r.scale = 0.5

@@ -267,7 +267,8 @@ enum ChordPro {
     /// `lines`: lyric lines per slide (2 by default, as churches project songs); 0 keeps each blank-line block whole.
     /// A section with no words (Intro, Interlude, Outro played on instruments) still gets one empty slide, so the operator
     /// can step onto it and the stage screen shows its chords.
-    static func slides(_ text: String, title: String, lines: Int = 2) -> [Slide] {
+    /// `split`: lyric lines longer than this many letters are broken in two (0 = never), so the words can be big on screen.
+    static func slides(_ text: String, title: String, lines: Int = 2, split: Int = 0) -> [Slide] {
         let text = dropPreamble(decodeEntities(text))
         var slides: [Slide] = []
         var section: String?
@@ -304,10 +305,40 @@ enum ChordPro {
             if t.isEmpty { flush(); continue }
             if let label = sectionLabel(t) { closeSection(); section = label; continue }
             if directive(t) != nil || isInfoLine(t) { continue }   // {title:}, {key:}, "Artist: …", {eoc} and the like are not lyrics
-            block.append(trimEnd(raw))
+            block += isLyric(t) ? splitLong(trimEnd(raw), limit: split) : [trimEnd(raw)]
         }
         closeSection()
         return slides
+    }
+
+    /// A lyric line over `limit` letters, split where it reads best: after a comma near the middle, else at the space nearest
+    /// the middle. Chords stay on their syllables; a chord just before the break moves to the start of the second half.
+    static func splitLong(_ raw: String, limit: Int) -> [String] {
+        let total = lyric(raw).count
+        guard limit > 0, total > limit else { return [raw] }
+        let chars = Array(raw)
+        var depth = 0, count = 0, lastLetter: Character = " "
+        var best: (at: Int, score: Double)?
+        for (i, c) in chars.enumerated() {
+            if c == "[" { depth += 1; continue }
+            if c == "]" { depth = max(0, depth - 1); continue }
+            if depth > 0 { continue }
+            if c == " " {
+                if count >= 6, total - count >= 6, lastLetter != " " {
+                    let score = abs(Double(count) - Double(total) / 2) - ([",", ";", "!", "?"].contains(lastLetter) ? Double(total) * 0.2 : 0)
+                    if best == nil || score < best!.score { best = (i, score) }
+                }
+            } else { lastLetter = c }
+            if c != " " || lastLetter != " " { count += 1 }
+        }
+        guard let at = best?.at else { return [raw] }
+        var left = String(chars[..<at]), right = String(chars[(at + 1)...]).trimmingCharacters(in: .whitespaces)
+        while let r = left.range(of: #"\[[^\]]*\]\s*$"#, options: .regularExpression) {   // trailing chord → next half
+            right = left[r].trimmingCharacters(in: .whitespaces) + right; left.removeSubrange(r)
+        }
+        left = trimEnd(left)
+        guard !lyric(left).isEmpty, !lyric(right).isEmpty else { return [raw] }
+        return splitLong(left, limit: limit) + splitLong(right, limit: limit)
     }
 
     private static func trimEnd(_ s: String) -> String {
@@ -381,6 +412,14 @@ enum ChordPro {
         check("chords-over-lyrics detected", isChordPro(ug), false)
         let header = "Artist: Chris Tomlin\nAlbum: Always\n\nSong: Holy Forever\nKey: Db | Capo: 1st fret\n\nIntro\n[F] [Am] [G]\n\nVerse 1\n[F]A thousand generations"
         check("info lines are not slides", slides(header, title: "x").map { "\($0.section ?? "")=\($0.body)" }, ["Intro=", "Verse 1=A thousand generations"])
+        check("long line split in the middle", splitLong("When I start remembering how good You've been", limit: 32),
+              ["When I start remembering", "how good You've been"])
+        check("long line split after a comma, chords kept", splitLong("Fear turns to [G]worship, tears turn to [D]praise", limit: 32),
+              ["Fear turns to [G]worship,", "tears turn to [D]praise"])
+        check("chord before the break moves on", splitLong("Yeah, You've been so so[Bm] so so so so good to me", limit: 32).last?.hasPrefix("[Bm]") ?? false, true)
+        check("short line kept", splitLong("Oh yeah", limit: 32), ["Oh yeah"])
+        check("split lines make two-line slides", slides("Verse 1\nWhen I start remembering how good You've been", title: "x", split: 32).first?.body ?? "",
+              "When I start remembering\nhow good You've been")
         check("info lines read as details", [meta(header).title ?? "", meta(header).artist ?? "", meta(header).key ?? ""], ["Holy Forever", "Chris Tomlin", "Db"])
         return ok
     }

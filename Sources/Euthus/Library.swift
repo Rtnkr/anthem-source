@@ -13,10 +13,12 @@ struct Song: Identifiable, Codable, Equatable {
     var useArrangement: Bool?
     /// Lyric lines per slide: nil = 2, 0 = each blank-line block as one slide.
     var linesPerSlide: Int?
+    /// Long lyric lines are split in two so the words can be big (nil = on).
+    var splitLongLines: Bool?
 
     /// The slides as they go on screen: in song order when one is set and ticked, else as written.
     var slides: [Slide] {
-        let written = ChordPro.slides(lyrics, title: title, lines: linesPerSlide ?? 2)
+        let written = ChordPro.slides(lyrics, title: title, lines: linesPerSlide ?? 2, split: splitLongLines == false ? 0 : 32)
         let order = (arrangement ?? "").split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
         guard useArrangement == true, !order.isEmpty else { return written }
         // Each section is its first run of slides, so a chorus written out twice is not doubled.
@@ -68,12 +70,15 @@ final class LibraryStore: ObservableObject {
     @Published var songs: [Song] = [] { didSet { save(songs, "songs.json") } }
     @Published var decks: [Deck] = [] { didSet { save(decks, "decks.json") } }
     @Published var plans: [String: [ServiceItem]] = [:] { didSet { save(plans, "plans.json") } }
+    /// The operator's name for a service ("Guided prayer and worship"), keyed like `plans`.
+    @Published var planNames: [String: String] = [:] { didSet { save(planNames, "plan-names.json") } }
     private var loaded = false
 
     init() {
         songs = load("songs.json") ?? []
         decks = load("decks.json") ?? []
         plans = load("plans.json") ?? [:]
+        planNames = load("plan-names.json") ?? [:]
         loaded = true
         if decks.isEmpty {
             decks = [Deck(title: "Announcements", slides: [

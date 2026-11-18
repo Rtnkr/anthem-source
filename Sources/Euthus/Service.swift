@@ -3,16 +3,20 @@ import Foundation
 /// One step of a service, as in Proclaim's service order. Songs and decks point into the library, so editing a song
 /// edits it in every plan that uses it.
 struct ServiceItem: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case section, song, deck, scripture, sermon, countdown }
+    enum Kind: String, Codable { case section, song, deck, scripture, sermon, countdown, media }
     var id = UUID()
     var kind: Kind
     var title: String
     var refID: UUID? = nil
     var verses: VerseRef? = nil
-    /// Decks only: seconds per slide. While live the deck advances on its own and loops (an announcement loop).
+    /// Decks: seconds per slide. While live the deck advances on its own and loops (an announcement loop).
+    /// Sections: seconds per picture or slide for the whole section ("Pre-service loop"): its pictures, videos and decks play
+    /// one after another and start again from the top.
     var seconds: Int? = nil
     /// Countdowns only: the start time it counts down to.
     var until: Date? = nil
+    /// Media only: the picture or video file (dragged in from the Media panel).
+    var media: String? = nil
 }
 
 /// Plans are kept per service date, keyed "yyyy-MM-dd".
@@ -44,6 +48,27 @@ enum ServicePlan {
             j += delta
         }
         return nil
+    }
+
+    /// The section header an item sits under.
+    static func sectionIndex(of index: Int, in items: [ServiceItem]) -> Int? {
+        guard items.indices.contains(index) else { return nil }
+        return stride(from: index, through: 0, by: -1).first { items[$0].kind == .section }
+    }
+
+    /// The pictures, videos and decks of a looping section (header has seconds), in order.
+    static func loopMembers(ofSection h: Int, in items: [ServiceItem]) -> [Int] {
+        guard items.indices.contains(h), items[h].kind == .section, (items[h].seconds ?? 0) > 0 else { return [] }
+        let end = items[(h + 1)...].firstIndex { $0.kind == .section } ?? items.endIndex
+        return Array((h + 1)..<end).filter { [.media, .deck].contains(items[$0].kind) }
+    }
+
+    /// In a looping section: the item after `index`, wrapping back to the section's first.
+    static func loopNext(after index: Int, in items: [ServiceItem]) -> Int? {
+        guard let h = sectionIndex(of: index, in: items) else { return nil }
+        let m = loopMembers(ofSection: h, in: items)
+        guard let k = m.firstIndex(of: index) else { return nil }
+        return m[(k + 1) % m.count]
     }
 
     /// "4:59" to go, "1:04:59" past an hour, "0:00" once it is time.
@@ -80,6 +105,13 @@ enum ServicePlan {
         check(countdown(to: time(10, 0, on: now), now: now) == "5:00", "countdown five minutes")
         check(countdown(to: time(11, 0, on: now), now: now.addingTimeInterval(-0.5)) == "1:05:01", "countdown past an hour, rounds up")
         check(countdown(to: time(9, 0, on: now), now: now) == "0:00", "countdown never negative")
+        var loop = ServiceItem(kind: .section, title: "Pre-service loop"); loop.seconds = 8
+        let p1 = ServiceItem(kind: .media, title: "p1"), d1 = ServiceItem(kind: .deck, title: "d1"), sg = ServiceItem(kind: .song, title: "s")
+        let looped = [loop, p1, sg, d1, ServiceItem(kind: .section, title: "Worship"), b]
+        check(loopNext(after: 1, in: looped) == 3, "loop skips a song")
+        check(loopNext(after: 3, in: looped) == 1, "loop wraps to the section's first")
+        check(loopNext(after: 5, in: looped) == nil, "a section without seconds does not loop")
+        check(loopNext(after: 1, in: [s, p1]) == nil, "seconds off: no loop")
         return ok
     }
 }

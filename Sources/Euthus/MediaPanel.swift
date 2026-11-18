@@ -8,13 +8,25 @@ import SwiftUI
 struct MediaPanel: View {
     @EnvironmentObject var state: AppState
     @State private var files: [URL] = []
+    /// On Scriptures the Media panel folds away (the transcript matters more there); the arrow opens it.
+    var collapsible = false
+    @AppStorage("mediaCollapsed") private var collapsed = true
 
     private var folder: URL? { state.settings.mediaFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } }
     private static let kinds: Set<String> = ["png", "jpg", "jpeg", "heic", "gif", "webp", "mp4", "mov", "m4v"]
 
     var body: some View {
-        Panel("Media", trailing: { EmptyView() }) {
-            if folder == nil {
+        Panel("Media", trailing: {
+            if collapsible {
+                Button { withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() } } label: {
+                    Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
+                }
+                .buttonStyle(.plain).foregroundStyle(UI.dim).help(collapsed ? "Show media" : "Hide media")
+            }
+        }) {
+            if collapsible && collapsed {
+                EmptyView()
+            } else if folder == nil {
                 VStack(spacing: 10) {
                     Text("Pictures and videos from a folder you choose, ready to put behind the verse.").font(.callout).foregroundStyle(UI.dim)
                     Button("Choose folder…") { if let f = Self.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
@@ -29,7 +41,8 @@ struct MediaPanel: View {
                         .help("The theme's own background")
                         ForEach(files, id: \.self) { url in
                             tile(selected: state.backgroundOverride == url) { state.backgroundOverride = url } content: { MediaThumb(url: url) }
-                                .help(url.lastPathComponent)
+                                .help(url.lastPathComponent + " — click for a background, drag into the plan to show it")
+                                .draggable("media:" + url.path)
                         }
                     }
                     .padding(8)

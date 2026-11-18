@@ -83,6 +83,7 @@ struct SlidesView: View {
     @State private var importError: String?
     @State private var renaming: UUID?
     @State private var editing: UUID?
+    @FocusState private var nameFocused: Bool
 
     private var deckID: UUID? { state.deckID }
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
@@ -134,8 +135,12 @@ struct SlidesView: View {
     private func deckRow(_ d: Deck) -> some View {
         Group {
             if renaming == d.id, let i = state.library.decks.firstIndex(where: { $0.id == d.id }) {
+                // Focused straight away so typing renames it; Return, Esc or clicking elsewhere finishes.
                 TextField("Deck name", text: $state.library.decks[i].title)
-                    .textFieldStyle(.roundedBorder).onSubmit { renaming = nil }
+                    .textFieldStyle(.roundedBorder).focused($nameFocused)
+                    .onSubmit { renaming = nil }
+                    .onAppear { DispatchQueue.main.async { nameFocused = true } }
+                    .onChange(of: nameFocused) { _, f in if !f { renaming = nil } }
             } else {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(d.title).font(.body.weight(.medium)).lineLimit(1)
@@ -145,10 +150,10 @@ struct SlidesView: View {
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                 .onTapGesture(count: 2) { renaming = d.id }
                 .onTapGesture { state.deckID = d.id; renaming = nil }
+                .draggable("deck:\(d.id.uuidString)")   // not on the name field, or it eats the clicks and typing
             }
         }
         .modifier(UI.SelectedRow(on: d.id == deckID))
-        .draggable("deck:\(d.id.uuidString)")
         .contextMenu {
             Button("Rename") { state.deckID = d.id; renaming = d.id }
             Button("Add to Plan") { addToPlan(d) }
@@ -388,10 +393,11 @@ struct SongsView: View {
         HStack(spacing: 8) {
             Panel("Songs", trailing: {
                 Menu {
-                    Button { newSong() } label: { Label("New Song", systemImage: "square.and.pencil") }
-                    Button { importSong() } label: { Label("Import ChordPro File…", systemImage: "square.and.arrow.down") }
+                    // Most songs come from Ultimate Guitar, so it is first.
                     Button { showUG = true } label: { Label(state.isPro ? "Find on Ultimate Guitar…" : "Find on Ultimate Guitar… (Pro)", systemImage: "globe") }
                         .disabled(!state.isPro)
+                    Button { newSong() } label: { Label("New Song", systemImage: "square.and.pencil") }
+                    Button { importSong() } label: { Label("Import ChordPro File…", systemImage: "square.and.arrow.down") }
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
                 .help("Add a song")
@@ -600,6 +606,13 @@ struct SongEditor: View {
                         Text("Whole section").tag(0)
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 420)
+                }
+                GridRow {
+                    Text("")
+                    Toggle("Split long lines in two so the words stay big", isOn: Binding(get: { state.library.songs[i].splitLongLines != false },
+                                                                                       set: { state.library.songs[i].splitLongLines = $0 ? nil : false }))
+                        .toggleStyle(.checkbox)
+                        .help("A line over about 32 letters breaks after a comma or near the middle")
                 }
             }
             arrangement(i)
