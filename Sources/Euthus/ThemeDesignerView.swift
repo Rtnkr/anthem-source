@@ -383,9 +383,10 @@ struct StageDesigner: View {
     var body: some View {
         HStack(spacing: 0) {
             VStack(spacing: 10) {
-                ConfidenceView(output: "stage-designer", monitor: true)
+                ConfidenceView(output: "stage-designer", monitor: true, editBoxes: true)
                     .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
-                Text(state.live == nil ? "Put a song or verse on Program to see it here." : "Showing what is on Program now.")
+                Text((state.live == nil ? "Put a song or verse on Program to see it here. " : "Showing what is on Program now. ")
+                     + "Drag the boxes to place the current and next slide; drag a corner to resize.")
                     .font(.subheadline).foregroundStyle(UI.dim)
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -397,16 +398,27 @@ struct StageDesigner: View {
                     ColorPicker("Chords", selection: color(\.chords))
                     ColorPicker("Title", selection: color(\.title))
                 }
+                Section("Text") {
+                    Picker("Font", selection: $state.settings.stage.fontName) {
+                        ForEach(["SF Pro", "SF Rounded", "New York"] + NSFontManager.shared.availableFontFamilies, id: \.self) { Text($0).tag($0) }
+                    }
+                    Picker("Alignment", selection: $state.settings.stage.centered) {
+                        Text("Left").tag(false); Text("Centre").tag(true)
+                    }
+                    .pickerStyle(.segmented)
+                }
                 Section("Size") {
                     LabeledContent("Words") { Slider(value: $state.settings.stage.textScale, in: 0.6...1.4) }
                     LabeledContent("Chords") { Slider(value: $state.settings.stage.chordScale, in: 0.5...1.2) }
+                    LabeledContent("Next slide") { Slider(value: $state.settings.stage.nextScale, in: 0.7...1.6) }
                 }
                 Section("Show") {
                     Toggle("Song or verse title", isOn: $state.settings.stage.showTitle)
                     Toggle("Timer", isOn: $state.settings.stage.showTimer)
-                    Toggle("Next line", isOn: $state.settings.stage.showNext)
+                    Toggle("Next slide", isOn: $state.settings.stage.showNext)
                     Toggle("Clock", isOn: $state.settings.stage.showClock)
                 }
+                Button("Reset box positions") { state.settings.stage.currentBox = StageStyle().currentBox; state.settings.stage.nextBox = StageStyle().nextBox }
                 Button("Reset to default") { state.settings.stage = StageStyle() }
             }
             .formStyle(.grouped).frame(width: 340)

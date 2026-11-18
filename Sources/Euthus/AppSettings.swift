@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 
 struct OutputFormat: Hashable, Codable, Identifiable {
     var width: Int
@@ -87,6 +88,23 @@ struct StageStyle: Codable, Equatable {
     var showTimer = true
     var showNext = true
     var showClock = true
+    /// Formatting: the font family ("SF Pro" = the system font), centred words, and the size of the next-slide line.
+    var fontName = "SF Pro"
+    var centered = false
+    var nextScale = 1.0
+    /// Where the current slide and the next slide sit, as fractions of the screen (dragged in Theme Designer › Stage screen).
+    var currentBox = Box(x: 0.02, y: 0.13, w: 0.96, h: 0.62)
+    var nextBox = Box(x: 0.02, y: 0.78, w: 0.72, h: 0.19)
+
+    struct Box: Codable, Equatable {
+        var x, y, w, h: Double
+        func rect(in size: CGSize) -> CGRect { CGRect(x: x * size.width, y: y * size.height, width: w * size.width, height: h * size.height) }
+        /// Kept on screen and at least a tenth of it in each direction.
+        func clamped() -> Box {
+            let w = min(max(self.w, 0.1), 1), h = min(max(self.h, 0.1), 1)
+            return Box(x: min(max(x, 0), 1 - w), y: min(max(y, 0), 1 - h), w: w, h: h)
+        }
+    }
 
     init() {}
     init(from decoder: Decoder) throws {
@@ -102,8 +120,22 @@ struct StageStyle: Codable, Equatable {
         showTimer = try c.decodeIfPresent(Bool.self, forKey: .showTimer) ?? true
         showNext = try c.decodeIfPresent(Bool.self, forKey: .showNext) ?? true
         showClock = try c.decodeIfPresent(Bool.self, forKey: .showClock) ?? true
+        fontName = try c.decodeIfPresent(String.self, forKey: .fontName) ?? d.fontName
+        centered = try c.decodeIfPresent(Bool.self, forKey: .centered) ?? false
+        nextScale = try c.decodeIfPresent(Double.self, forKey: .nextScale) ?? d.nextScale
+        currentBox = try c.decodeIfPresent(Box.self, forKey: .currentBox) ?? d.currentBox
+        nextBox = try c.decodeIfPresent(Box.self, forKey: .nextBox) ?? d.nextBox
     }
-    private enum Keys: String, CodingKey { case background, text, chords, title, textScale, chordScale, showTitle, showTimer, showNext, showClock }
+
+    func font(_ size: CGFloat, _ weight: Font.Weight = .bold) -> Font {
+        switch fontName {
+        case "SF Pro": .system(size: size, weight: weight)
+        case "SF Rounded": .system(size: size, weight: weight, design: .rounded)
+        case "New York": .system(size: size, weight: weight, design: .serif)
+        default: .custom(fontName, size: size).weight(weight)
+        }
+    }
+    private enum Keys: String, CodingKey { case background, text, chords, title, textScale, chordScale, showTitle, showTimer, showNext, showClock, fontName, centered, nextScale, currentBox, nextBox }
 }
 
 struct OutputConfig: Codable, Equatable {

@@ -88,9 +88,9 @@ struct MainView: View {
             .help(state.outputsLive ? "On Air: whatever goes to Program shows on every screen (⌘L)." : "Preview: click anything to see it on Program here; the screens keep their last picture until you go On Air (⌘L).")
         }
         ToolbarItem(id: "clear", placement: .primaryAction) {
-            Button { state.clear() } label: { Label("Clear text", systemImage: "xmark.rectangle") }
-                .labelStyle(.titleAndIcon).disabled(state.cleared || state.live == nil)
-                .help("Take the words off the audience screens; the confidence screen keeps them (⌘K)")
+            Button { state.toggleClear() } label: { Label(state.cleared ? "Show text" : "Clear text", systemImage: state.cleared ? "text.badge.checkmark" : "xmark.rectangle") }
+                .labelStyle(.titleAndIcon).disabled(state.live == nil)
+                .help("Take the words off the audience screens (the confidence screen keeps them); press again to bring them back (⌘C)")
         }
         ToolbarItem(id: "logo", placement: .primaryAction) {
             Button { state.showLogo() } label: { Label("Logo", systemImage: "seal") }
@@ -140,7 +140,7 @@ struct InspectorColumn: View {
                 SuggestionsPanel()
                 QueuePanel()
             }
-            MediaPanel().frame(maxHeight: state.tab == .scriptures ? 240 : .infinity)
+            MediaPanel(collapsible: state.tab == .scriptures).frame(maxHeight: state.tab == .scriptures ? 240 : .infinity)
             TranscriptBar()
         }
         .padding(8)
@@ -347,7 +347,7 @@ struct SuggestionsPanel: View {
 /// Mic control and status in one row; the transcript itself unfolds on demand.
 struct TranscriptBar: View {
     @EnvironmentObject var state: AppState
-    @State private var expanded = false
+    @AppStorage("transcriptOpen") private var expanded = true
 
     var body: some View {
         PanelBox {

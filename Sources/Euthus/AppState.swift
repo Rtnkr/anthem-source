@@ -75,24 +75,46 @@ final class AppState: ObservableObject {
         case .deck: deckID = item.refID; tab = .slides
         case .scripture: if let v = item.verses { goTo(v) }; tab = .scriptures
         case .sermon: tab = .scriptures
-        case .section, .countdown: break
+        case .section, .countdown, .media: break
         }
     }
 
     /// Double-click: open the item and put it straight on Program (its first slide, or the passage).
+    /// A section header starts its first item (and, if the section loops, the loop).
     func goLive(_ item: ServiceItem) {
+        if item.kind == .section {
+            guard let h = plan.firstIndex(where: { $0.id == item.id }) else { return }
+            let first = ServicePlan.loopMembers(ofSection: h, in: plan).first ?? ServicePlan.neighbour(of: h, 1, in: plan)
+            if let f = first, ServicePlan.sectionIndex(of: f, in: plan) == h { goLive(plan[f]) }
+            return
+        }
         open(item)
+        if case .scripture = item.kind, let v = item.verses { show(v); return }
+        if let s = slides(for: item) { present(slides: s, at: 0, owner: item.id) }
+    }
+
+    /// What a plan item puts on screen (nil for scripture, the sermon and section headers).
+    func slides(for item: ServiceItem) -> [Slide]? {
         switch item.kind {
-        case .song: if let s = library.songs.first(where: { $0.id == item.refID }) { present(slides: s.slides, at: 0) }
-        case .deck: if let d = library.decks.first(where: { $0.id == item.refID }) { present(slides: d.slides, at: 0) }
-        case .scripture: if let v = item.verses { show(v) }
+        case .song: return library.songs.first { $0.id == item.refID }?.slides
+        case .deck: return library.decks.first { $0.id == item.refID }?.slides
         case .countdown:
             // Only the time of day counts: a plan copied from last week still counts down to this service.
             let c = Calendar.current.dateComponents([.hour, .minute], from: item.until ?? Date())
             let until = ServicePlan.time(c.hour ?? 10, c.minute ?? 0, on: planDate)
-            present(slides: [Slide(kind: .countdown, title: item.title, until: until)], at: 0)
-        case .sermon, .section: break
+            return [Slide(kind: .countdown, title: item.title, until: until)]
+        case .media: return item.media.map { [Slide(kind: .media, title: item.title, media: $0)] }
+        case .scripture, .sermon, .section: return nil
         }
+    }
+
+    /// Plan rows picked with ⌘/⇧-click; Delete removes them all.
+    @Published var planSelection: Set<UUID> = []
+    func removeSelectedPlanItems() {
+        let gone = planSelection.union(planItemID.map { [$0] } ?? [])
+        plan.removeAll { gone.contains($0.id) }
+        planSelection = []
+        if let id = planItemID, gone.contains(id) { planItemID = nil }
     }
 
     /// The item after (or before) the selected one, for "Up next".
@@ -244,6 +266,8 @@ final class AppState: ObservableObject {
         if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) {
             outputs = Self.defaultOutputs.merging(o) { $1 }      // outputs added in a later version start switched off
         }
+        // A floating test window never pops up on its own at launch; pick it again in Outputs to see it.
+        for (id, c) in outputs where c.target == "window" { outputs[id]?.target = "none" }
         selectedID = settings.primaryTranslation
         speech.settings = settings.speech
         ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
@@ -886,7 +910,8 @@ final class AppState: ObservableObject {
     /// Set while the Songs or Slides tab is open: Return and the toolbar's Live take that tab's Preview instead of the verse.
     @Published var takePreviewSlide: (() -> Void)?
     func showPreview() {
-        if let take = takePreviewSlide { take(); return }
+        // On Scriptures, Show / Return / double-click always mean the verse, even with a song still on Program.
+        if tab != .scriptures, let take = takePreviewSlide { take(); return }
         if let p = preview { show(p) }
     }
 
@@ -898,6 +923,8 @@ final class AppState: ObservableObject {
     }
 
     func clear() { cleared = true; blackout = false }
+    /// ⌘C and the toolbar button: a second press puts the words back.
+    func toggleClear() { if cleared { cleared = false } else { clear() } }
 
     /// Puts a word-study card on screen.
     func showWord(_ e: LexiconEntry) {
@@ -938,6 +965,8 @@ final class AppState: ObservableObject {
         case 36, 76: if textEditing { return false }; showPreview()    // return
         case 53: clear()                                               // escape
         case 48: searchByTopic.toggle(); focusSearch += 1               // tab: reference ⇄ topic search
+        case 51, 117:                                                  // delete: the plan rows picked in the sidebar
+            if inField || planSelection.isEmpty { return false }; removeSelectedPlanItems()
         default:
             if inField { return false }
             // A lone L used to switch to Preview, and the screens stopped following without anyone noticing. ⌘L only now.
@@ -1008,7 +1037,7 @@ final class AppState: ObservableObject {
             // ⌘C clears the words (background stays) unless a text field or editor has focus, where it copies as usual.
             if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command, event.charactersIgnoringModifiers == "c",
                !(window.firstResponder is NSText) {
-                MainActor.assumeIsolated { self.clear() }
+                MainActor.assumeIsolated { self.toggleClear() }
                 return nil
             }
             guard event.modifierFlags.intersection([.command, .option, .control]).isEmpty else { return event }
@@ -1032,16 +1061,26 @@ final class AppState: ObservableObject {
 
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
-    func present(slides: [Slide], at index: Int) {
+    /// `owner`: the plan item these slides come from, when the caller knows it (double-click, the section loop).
+    func present(slides: [Slide], at index: Int, owner: UUID? = nil) {
         // New slides belong to the selected plan item only if its song or deck is the one open; stepping keeps the owner.
-        if slides != activeSlides {
+        if let owner {
+            if slides.map(\.body) != activeSlides.map(\.body) || owner != livePlanItemID { itemStart = Date() }
+            livePlanItemID = owner
+        } else if slides != activeSlides {
             if slides.map(\.body) != activeSlides.map(\.body) { itemStart = Date() }   // song order copies get new ids; same words = same item
             let item = plan.first { $0.id == planItemID }
             livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID)
-                || ($0.kind == .countdown && slides.first?.kind == .countdown) ? $0.id : nil }
+                || ($0.kind == .countdown && slides.first?.kind == .countdown)
+                || ($0.kind == .media && slides.count == 1 && slides.first?.media == $0.media) ? $0.id : nil }
         }
         loopTask?.cancel()
-        if let s = plan.first(where: { $0.id == livePlanItemID })?.seconds, s > 0, slides.count > 1 { scheduleLoop(s) }
+        if let i = plan.firstIndex(where: { $0.id == livePlanItemID }) {
+            let sectionLoop = ServicePlan.loopNext(after: i, in: plan) != nil
+            let section = ServicePlan.sectionIndex(of: i, in: plan).flatMap { plan[$0].seconds }
+            // A deck keeps its own pace; inside a looping section everything else takes the section's.
+            if let s = plan[i].seconds ?? (sectionLoop ? section : nil), s > 0, slides.count > 1 || sectionLoop { scheduleLoop(s) }
+        }
         activeSlides = slides
         activeSlideIndex = min(max(index, 0), max(slides.count - 1, 0))
         guard slides.indices.contains(activeSlideIndex) else { return }
@@ -1055,7 +1094,9 @@ final class AppState: ObservableObject {
         let n = activeSlideIndex + delta
         // Past the end of a live plan item: open the next one, its first slide waiting in Next. The following → puts it on.
         if !activeSlides.indices.contains(n), livePlanItemID != nil, livePlanItemID == planItemID, let next = planNeighbour(delta) {
-            open(next); return
+            // A picture or video has nothing to preview: it goes straight on.
+            if next.kind == .media { goLive(next) } else { open(next) }
+            return
         }
         if delta > 0, livePlanItemID != nil, livePlanItemID != planItemID, let take = takePreviewSlide,
            let item = plan.first(where: { $0.id == planItemID }), item.kind == .song || item.kind == .deck {
@@ -1072,7 +1113,15 @@ final class AppState: ObservableObject {
                   live == .slide(activeSlides[activeSlideIndex]) else { return }
             if blackout || cleared { scheduleLoop(seconds); return }   // hold while blanked, carry on after
             if MediaPlayer.shared.playing { scheduleLoop(1); return }    // a video in the loop plays to its end first
-            present(slides: activeSlides, at: (activeSlideIndex + 1) % activeSlides.count)
+            let n = activeSlideIndex + 1
+            // Last slide of an item in a looping section: on to the section's next picture, video or deck.
+            if n >= activeSlides.count, let i = plan.firstIndex(where: { $0.id == self.livePlanItemID }),
+               let j = ServicePlan.loopNext(after: i, in: plan), let next = slides(for: plan[j]), !next.isEmpty {
+                planItemID = plan[j].id
+                present(slides: next, at: 0, owner: plan[j].id)
+                return
+            }
+            present(slides: activeSlides, at: n % activeSlides.count)
         }
     }
 

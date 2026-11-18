@@ -9,6 +9,8 @@ struct ConfidenceView: View {
     let output: String
     /// A monitor inside Euthus (always current); the real stage screen holds its picture while in Preview.
     var monitor = false
+    /// Theme Designer: show the current/next boxes with handles to move and resize them.
+    var editBoxes = false
 
     private var style: StageStyle { state.settings.stage }
     private var shown: LiveContent? { monitor ? state.live : state.stageContent }
@@ -21,20 +23,32 @@ struct ConfidenceView: View {
         GeometryReader { geo in
             let s = min(geo.size.width / 1920, geo.size.height / 1080)
             let pad = 40 * s
-            VStack(alignment: .leading, spacing: 14 * s) {
-                header(s)
-                current(s)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isMedia ? .center : .leading)
-                footer(s)
-                if let alert = state.alert, !alert.isEmpty {
-                    Text(alert).font(.system(size: 40 * s, weight: .semibold)).foregroundStyle(.black)
-                        .padding(.horizontal, 28 * s).padding(.vertical, 16 * s)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(Color.yellow, in: RoundedRectangle(cornerRadius: 14 * s))
+            let size = geo.size
+            ZStack(alignment: .topLeading) {
+                VStack(alignment: .leading, spacing: 14 * s) {
+                    header(s)
+                    Spacer(minLength: 0)
+                    if let alert = state.alert, !alert.isEmpty {
+                        Text(alert).font(.system(size: 40 * s, weight: .semibold)).foregroundStyle(.black)
+                            .padding(.horizontal, 28 * s).padding(.vertical, 16 * s)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .background(Color.yellow, in: RoundedRectangle(cornerRadius: 14 * s))
+                    }
+                    HStack { Spacer(); clock(s) }
+                }
+                .padding(pad)
+                .frame(width: size.width, height: size.height, alignment: .topLeading)
+                place(style.currentBox, size) {
+                    current(s).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isMedia || style.centered ? .center : .leading)
+                }
+                if style.showNext && current {
+                    place(style.nextBox, size) { upNext(s, height: style.nextBox.h * size.height).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading) }
+                }
+                if editBoxes {
+                    StageBoxHandle(box: $state.settings.stage.currentBox, label: "Current slide", size: size)
+                    StageBoxHandle(box: $state.settings.stage.nextBox, label: "Next slide", size: size)
                 }
             }
-            .padding(pad)
-            .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
         }
         .background(style.background.color)
         .foregroundStyle(style.text.color)
@@ -42,7 +56,9 @@ struct ConfidenceView: View {
 
     private var translation: Translation? { state.outputTranslation(output) }
     private var liveSlide: Slide? { if case .slide(let s)? = shown { return s } else { return nil } }
-    private var isMedia: Bool { liveSlide?.kind == .media }
+    /// Pictures, videos and designed slides (announcements, welcome) are shown as the audience sees them.
+    private var isMedia: Bool { liveSlide.map { $0.kind == .media || Self.isDesigned($0) } ?? false }
+    static func isDesigned(_ s: Slide) -> Bool { [.title, .point, .text].contains(s.kind) && s.chords == nil }
 
     // MARK: Top: title · audience state · timer
 
@@ -98,6 +114,9 @@ struct ConfidenceView: View {
             } else if let image = BackgroundImages.image(path) {
                 Image(nsImage: image).resizable().scaledToFit()
             }
+        } else if let slide = liveSlide, Self.isDesigned(slide) {
+            ScaledCanvas(content: .slide(slide), translation: translation, theme: state.outputTheme("main"), animated: false)
+                .aspectRatio(16 / 9, contentMode: .fit)
         } else if let slide = liveSlide, slide.kind == .countdown {
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(ServicePlan.countdown(to: slide.until, now: ctx.date)).font(.system(size: 260 * s, weight: .bold).monospacedDigit())
@@ -106,18 +125,19 @@ struct ConfidenceView: View {
             GeometryReader { box in
                 let lines = chords.components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
                 let size = ChordLineView.fitSize(lines, width: box.size.width, height: box.size.height, max: 150 * s * style.textScale)
-                VStack(alignment: .leading, spacing: size * 0.18) {
+                VStack(alignment: style.centered ? .center : .leading, spacing: size * 0.18) {
                     ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
-                        ChordLineView(line: line, size: size, chordColor: style.chords.color, chordScale: style.chordScale)
+                        ChordLineView(line: line, size: size, chordColor: style.chords.color, chordScale: style.chordScale, style: style)
                     }
                 }
-                .frame(width: box.size.width, height: box.size.height, alignment: .leading)
+                .frame(width: box.size.width, height: box.size.height, alignment: style.centered ? .center : .leading)
             }
         } else if let text = currentText {
             GeometryReader { box in
                 let size = TextFitter.fit(text: text, theme: Self.fit, width: box.size.width, height: box.size.height * 0.94, maxSize: 170 * s * style.textScale)
-                Text(text).font(.system(size: size, weight: .bold)).lineSpacing(size * 0.08).minimumScaleFactor(0.7)
-                    .frame(width: box.size.width, height: box.size.height, alignment: .leading)
+                Text(text).font(style.font(size)).lineSpacing(size * 0.08).minimumScaleFactor(0.7)
+                    .multilineTextAlignment(style.centered ? .center : .leading)
+                    .frame(width: box.size.width, height: box.size.height, alignment: style.centered ? .center : .leading)
             }
         } else {
             Text(liveSlide != nil ? (liveSlide?.section ?? "") : "Nothing on screen")
@@ -133,38 +153,47 @@ struct ConfidenceView: View {
         }
     }
 
-    // MARK: Bottom: next line · clock
-
-    private func footer(_ s: CGFloat) -> some View {
-        HStack(alignment: .bottom, spacing: 24 * s) {
-            Group { if style.showNext && current { upNext(s) } }.frame(maxWidth: .infinity, alignment: .leading)
-            if style.showClock {
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    Text(ctx.date.formatted(date: .omitted, time: .shortened))
-                        .font(.system(size: 56 * s, weight: .semibold).monospacedDigit())
-                }
-            }
-        }
-        .frame(height: 120 * s, alignment: .bottom)
+    private func place<C: View>(_ box: StageStyle.Box, _ size: CGSize, @ViewBuilder _ content: () -> C) -> some View {
+        let r = box.rect(in: size)
+        return content().frame(width: r.width, height: r.height).clipped().offset(x: r.minX, y: r.minY)
     }
 
-    /// The next verse, or the first line of the next slide (with its chords for a song).
+    // MARK: Bottom: clock
+
     @ViewBuilder
-    private func upNext(_ s: CGFloat) -> some View {
+    private func clock(_ s: CGFloat) -> some View {
+        if style.showClock {
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(ctx.date.formatted(date: .omitted, time: .shortened))
+                    .font(.system(size: 56 * s, weight: .semibold).monospacedDigit())
+            }
+        }
+    }
+
+    /// The next verse, or the whole next slide (every line, with its chords for a song).
+    @ViewBuilder
+    private func upNext(_ s: CGFloat, height: CGFloat) -> some View {
+        let size = height / 5 * style.nextScale   // a bigger box, bigger words (two chord lines fit at 1×)
         switch shown {
         case .verse(let r)?:
             if let tr = translation, let n = tr.step(r, by: 1) {
-                Text(tr.label(n) + "  " + tr.text(for: n)).font(.system(size: 34 * s)).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
+                Text(tr.label(n) + "  " + tr.text(for: n)).font(style.font(size, .regular)).foregroundStyle(.white.opacity(0.55)).lineLimit(2)
             }
         case .slide?:
             let i = state.activeSlideIndex + 1
             if state.activeSlides.indices.contains(i) {
                 let n = state.activeSlides[i]
-                if let first = n.chords?.components(separatedBy: "\n").first(where: { !$0.trimmingCharacters(in: .whitespaces).isEmpty }), first.contains("[") {
-                    ChordLineView(line: first, size: 34 * s, chordColor: style.chords.color, chordScale: style.chordScale).opacity(0.75)
+                let lines = (n.chords ?? "").components(separatedBy: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
+                if lines.contains(where: { $0.contains("[") }) {
+                    VStack(alignment: .leading, spacing: 2 * s) {
+                        ForEach(Array(lines.prefix(3).enumerated()), id: \.offset) { _, line in
+                            ChordLineView(line: line, size: size, chordColor: style.chords.color, chordScale: style.chordScale, style: style)
+                        }
+                    }
+                    .opacity(0.75).minimumScaleFactor(0.5)
                 } else {
-                    Text(n.kind == .media ? "Next: \(n.title)" : (n.body.components(separatedBy: "\n").first ?? n.section ?? n.title))
-                        .font(.system(size: 34 * s)).foregroundStyle(.white.opacity(0.55)).lineLimit(1)
+                    Text(n.kind == .media || Self.isDesigned(n) ? "Next: \(n.body.isEmpty ? n.title : n.title + " · " + n.body)" : (n.body.isEmpty ? n.section ?? n.title : n.body))
+                        .font(style.font(size, .regular)).foregroundStyle(.white.opacity(0.55)).lineLimit(3)
                 }
             }
         case nil: EmptyView()
@@ -178,6 +207,7 @@ struct ChordLineView: View {
     let size: CGFloat
     var chordColor: Color = .yellow
     var chordScale = 0.8
+    var style = StageStyle()
 
     /// "[A]Lord, I [D]come" → [("A", "Lord, I "), ("D", "come")]; text before the first chord has no chord.
     static func segments(_ line: String) -> [(chord: String, text: String)] {
@@ -208,12 +238,52 @@ struct ChordLineView: View {
             ForEach(Array(segs.enumerated()), id: \.offset) { _, seg in
                 VStack(alignment: .leading, spacing: 0) {
                     if hasChords {
-                        Text(seg.chord.isEmpty ? " " : seg.chord + " ").font(.system(size: size * chordScale, weight: .heavy)).foregroundStyle(chordColor)
+                        Text(seg.chord.isEmpty ? " " : seg.chord + " ").font(style.font(size * chordScale, .heavy)).foregroundStyle(chordColor)
                     }
-                    Text(seg.text.isEmpty ? " " : seg.text).font(.system(size: size, weight: .bold))
+                    Text(seg.text.isEmpty ? " " : seg.text).font(style.font(size))
                 }
             }
         }
         .lineLimit(1).fixedSize()
+    }
+}
+
+/// A dashed box in the stage designer: drag it to move, drag the corner square to resize.
+struct StageBoxHandle: View {
+    @Binding var box: StageStyle.Box
+    let label: String
+    let size: CGSize
+    @State private var start: StageStyle.Box?
+
+    var body: some View {
+        let r = box.rect(in: size)
+        Rectangle()
+            .strokeBorder(UI.accent, style: StrokeStyle(lineWidth: 2, dash: [7, 4]))
+            .background(UI.accent.opacity(0.08))
+            .overlay(alignment: .topLeading) {
+                Text(label).font(.caption.weight(.bold)).foregroundStyle(.white)
+                    .padding(.horizontal, 6).padding(.vertical, 2).background(UI.accent)
+            }
+            .contentShape(Rectangle())
+            .gesture(drag { b, t in StageStyle.Box(x: b.x + t.width, y: b.y + t.height, w: b.w, h: b.h) })
+            .overlay(alignment: .bottomTrailing) {
+                Rectangle().fill(UI.accent).frame(width: 16, height: 16)
+                    .gesture(drag { b, t in StageStyle.Box(x: b.x, y: b.y, w: b.w + t.width, h: b.h + t.height) })
+                    .help("Drag to resize")
+            }
+            .frame(width: r.width, height: r.height)
+            .offset(x: r.minX, y: r.minY)
+            .help("Drag to move the \(label.lowercased())")
+    }
+
+    /// `change` gets the box at the start of the drag and the drag distance as fractions of the screen.
+    private func drag(_ change: @escaping (StageStyle.Box, CGSize) -> StageStyle.Box) -> some Gesture {
+        DragGesture(minimumDistance: 1)
+            .onChanged { g in
+                let b = start ?? box
+                start = b
+                box = change(b, CGSize(width: g.translation.width / size.width, height: g.translation.height / size.height)).clamped()
+            }
+            .onEnded { _ in start = nil }
     }
 }
