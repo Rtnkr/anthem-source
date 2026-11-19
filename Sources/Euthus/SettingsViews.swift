@@ -15,6 +15,7 @@ struct SettingsView: View {
             tab("Audio", "speaker.wave.2.fill") { AudioSettings() }
             tab("Language", "globe") { LanguageSettings() }
             tab("Linked Macs", "link") { LinkSettings() }
+            tab("Sync", "arrow.triangle.2.circlepath") { SyncSettings() }
             tab("Remote control", "dot.radiowaves.left.and.right") { RemoteSettings() }
             tab("Data", "externaldrive") { DataSettings() }
         }

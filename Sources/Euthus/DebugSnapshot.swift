@@ -48,6 +48,11 @@ enum DebugSnapshot {
 
     static func run(state: AppState) async {
         guard let path else { return }
+        // `VC_SHARETEST=1` checks .euthus export/import and folder sync in a scratch folder.
+        if ProcessInfo.processInfo.environment["VC_SHARETEST"] != nil {
+            print(SharingSelfTest.run() ? "sharetest: all pass" : "sharetest: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
         var waited = 0
         while state.translations.isEmpty || state.index == nil {
             try? await Task.sleep(for: .milliseconds(300))

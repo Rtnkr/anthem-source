@@ -240,7 +240,7 @@ final class ThemeStore: ObservableObject {
         custom.append(t); persist(); return t
     }
 
-    private func persist() {
+    func persist() {
         if let data = try? JSONEncoder().encode(custom) { try? data.write(to: file, options: .atomic) }
     }
 }
