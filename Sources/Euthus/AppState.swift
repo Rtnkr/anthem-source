@@ -293,7 +293,7 @@ final class AppState: ObservableObject {
         }
         remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
         remote.data = { [weak self] path, query in self?.remoteData(path, query) }
-        remote.picture = { [weak self] which in self?.remoteScreen(which) }
+        remote.picture = { [weak self] path, query in self?.remotePicture(path, query) }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
@@ -1209,10 +1209,13 @@ final class AppState: ObservableObject {
             planItemID = item.id; goLive(item)
         case "slide":
             // "<song or deck id>:<slide number from 0>"
+            // "<song or deck id>:<slide number from 0>[:<service item id>]" — the item, when opened from the service.
             let parts = v.split(separator: ":"), id = parts.first.map(String.init) ?? "", i = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
             guard let slides = library.songs.first(where: { $0.id.uuidString == id })?.slides ?? library.decks.first(where: { $0.id.uuidString == id })?.slides
             else { return "no song or deck with that id" }
-            present(slides: slides, at: i)
+            let item = parts.count > 2 ? plan.first { $0.id.uuidString == parts[2] } : nil
+            if let item { planItemID = item.id }
+            present(slides: slides, at: i, owner: item?.id)
         case "browse": if !goToTyped(v) { return "not a reference: “\(v)”" }
         case "select":
             let ns = v.split(separator: "-").compactMap { Int($0) }
