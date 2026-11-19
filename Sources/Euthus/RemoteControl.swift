@@ -12,8 +12,9 @@ final class RemoteControl: ObservableObject {
     var status: () -> [String: Any] = { [:] }
     /// The phone remote's lists: `/api/library`, `/api/slides?id=`, `/api/chapter` (nil = not found).
     var data: (String, [String: String]) -> [String: Any]? = { _, _ in nil }
-    /// What the screen shows, as a JPEG: "program" (the audience screen) or "preview" (the verse picked on the phone).
-    var picture: (String) -> Data? = { _ in nil }
+    /// JPEGs for the phone: `/api/screen.jpg?which=program|preview` (what the screen shows / the picked verse) and
+    /// `/api/thumb.jpg?id=&i=` or `?item=` (a slide or service item as it would look).
+    var picture: (String, [String: String]) -> Data? = { _, _ in nil }
 
     @Published private(set) var summary = "Off"
     private var osc: NWListener?
@@ -152,8 +153,8 @@ final class RemoteControl: ObservableObject {
             else { body = json(["ok": true]) }
         case ("GET", "/api/library"), ("GET", "/api/slides"), ("GET", "/api/chapter"):
             if let obj = data(req.path, req.query) { body = json(obj) } else { code = 404; body = json(["ok": false, "error": "not found"]) }
-        case ("GET", "/api/screen.jpg"):
-            if let jpg = picture(req.query["which"] ?? "program") { type = "image/jpeg"; body = jpg }
+        case ("GET", "/api/screen.jpg"), ("GET", "/api/thumb.jpg"):
+            if let jpg = picture(req.path, req.query) { type = "image/jpeg"; body = jpg }
             else { code = 404; body = json(["ok": false, "error": "nothing to draw"]) }
         default:
             code = 404; body = json(["ok": false, "error": "not found"])
@@ -161,7 +162,7 @@ final class RemoteControl: ObservableObject {
         // No Access-Control-Allow-Origin: a web page open on this network must not be able to drive the screen.
         let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
         let head = "HTTP/1.1 \(code) \(reason)\r\n"
-            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
+            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: \(req.path == "/api/thumb.jpg" && req.query["v"] != nil ? "private, max-age=86400" : "no-store")\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
     }
 
