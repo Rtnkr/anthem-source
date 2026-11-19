@@ -233,7 +233,8 @@ enum PhoneRemote {
     // Only the red "on screen" outline moves; lists aren't rebuilt (their pictures stay put).
     function mark(){
       document.querySelectorAll('[data-item]').forEach(e=>e.classList.toggle('live',e.dataset.item==S.livePlanItem));
-      document.querySelectorAll('[data-text]').forEach(e=>e.classList.toggle('live',S.liveSlide!=null&&S.liveSlide!==''&&e.dataset.text==S.liveSlide));
+      // Same words can repeat in a song (a chorus): the slide's place decides which one is on screen.
+      document.querySelectorAll('[data-text]').forEach(e=>e.classList.toggle('live',S.liveSlide!=null&&e.dataset.text==S.liveSlide&&e.dataset.i==String(S.liveIndex)));
     }
     async function library(){try{L=await api('/api/library')}catch(e){}}
     async function loadChapter(){try{C=await api('/api/chapter')}catch(e){};drawBible()}
@@ -304,7 +305,7 @@ enum PhoneRemote {
         let d;
         if(mode=='pictures'){d=el('div','cell');const i=thumb('id='+open.id+'&i='+s.i,s.v);i.className='';d.append(i,el('div','cap',(s.i+1)+'  '+(s.label.split('\n')[0]||'')))}
         else{d=el('div');d.append(el('span','n',String(s.i+1)),el('span','slide',s.label||' '))}
-        d.dataset.text=s.text;d.onclick=()=>send(s.i);box.append(d)});
+        d.dataset.text=s.text;d.dataset.i=s.i;d.onclick=()=>send(s.i);box.append(d)});
       v.append(box);mark();
     }
     function drawBible(){
@@ -341,6 +342,15 @@ enum PhoneRemote {
         d.append(el('span','n',String(x.n)),el('span',null,x.text));
         d.onclick=()=>d.classList.contains('sel')?act('showselected'):act('select',x.n);list.append(d)});
     }
+    // On a laptop: arrows (and a presentation clicker's Page Up/Down) step back and forth, like the app; never while typing.
+    document.addEventListener('keydown',e=>{
+      const typing=/^(INPUT|SELECT|TEXTAREA)$/.test(document.activeElement.tagName);
+      if(e.key=='Escape'&&typing){document.activeElement.blur();return}
+      if(typing||e.metaKey||e.ctrlKey||e.altKey||e.repeat)return;
+      if(['ArrowRight','ArrowDown','PageDown'].includes(e.key)){e.preventDefault();act('next')}
+      else if(['ArrowLeft','ArrowUp','PageUp'].includes(e.key)){e.preventDefault();act('prev')}
+      else if(e.key=='Enter'&&tab=='bible'&&S.selected){e.preventDefault();act('showselected')}
+    });
     status().then(()=>go(tab));setInterval(status,1200);setInterval(library,15000);
     </script></body></html>
     """#

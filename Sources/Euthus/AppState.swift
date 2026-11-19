@@ -1248,7 +1248,8 @@ final class AppState: ObservableObject {
                 "previewKey": "\(preview?.label ?? "none")|\(outputTheme("main").id)|\(selectedID)",
                 "cleared": cleared, "selected": preview?.label ?? NSNull(),
                 "browse": "\(Canon.name(browseBook)) \(browseChapter)", "livePlanItem": livePlanItemID?.uuidString ?? NSNull(),
-                "liveSlide": { if case .slide(let s)? = live { return s.body } else { return NSNull() } }() as Any]
+                "liveSlide": { if case .slide(let s)? = live { return s.body } else { return NSNull() } }() as Any,
+                "liveIndex": activeSlideIndex]
     }
 
     // MARK: Linked Macs
