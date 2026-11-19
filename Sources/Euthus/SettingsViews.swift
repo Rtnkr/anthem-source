@@ -254,6 +254,7 @@ struct LinkSettings: View {
 
 struct RemoteSettings: View {
     @EnvironmentObject var state: AppState
+    private var phoneLink: String { "http://\(RemoteControl.hostName):\(String(state.settings.httpPort))/?key=\(state.settings.remoteKey)" }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -270,14 +271,22 @@ struct RemoteSettings: View {
             }
             VStack(alignment: .leading, spacing: 12) {
                 Text("Phone remote").font(.headline)
-                Text("On a phone or tablet on the same Wi-Fi, open this link for Next, Previous, Show, Clear, LIVE, Black and a box to type a reference. The key in it is what lets the phone in:")
-                    .font(.body).foregroundStyle(UI.dim)
-                Text("http://\(RemoteControl.hostName):\(String(state.settings.httpPort))/?key=\(state.settings.remoteKey)")
-                    .font(.callout.monospaced()).textSelection(.enabled)
+                HStack(alignment: .top, spacing: 18) {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Scan this with a phone or tablet on the same Wi-Fi (or open the link). It shows what the screen shows, and lets you run the service, type or pick verses, change the translation, and put songs and slides up. The key in the link is what lets the phone in.")
+                            .font(.body).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
+                        Text(phoneLink).font(.callout.monospaced()).textSelection(.enabled)
+                        if !state.settings.remoteControl { Text("Switch on “Allow remote control” above first.").font(.callout).foregroundStyle(.orange) }
+                    }
+                    if let qr = QRCode.image(phoneLink) {
+                        Image(nsImage: qr).interpolation(.none).resizable().frame(width: 132, height: 132)
+                            .padding(8).background(.white, in: RoundedRectangle(cornerRadius: 8))
+                    }
+                }
                 Button("Make a new key (old phone links stop working)") { state.settings.remoteKey = AppSettings.newKey() }
                     .buttonStyle(.link).font(.callout)
                 Text("Stream Deck / Companion (OSC)").font(.headline).padding(.top, 6)
-                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/euthus/next · /euthus/prev · /euthus/show · /euthus/hide · /euthus/black · /euthus/live\n/euthus/goto \"John 3:16\" · /euthus/theme \"Azure\" · /euthus/mode \"auto\" · /euthus/translation \"NIV\"\n/euthus/nextslide · /euthus/prevslide · /euthus/alert \"text\" · /euthus/hidealert\nBlack and live toggle; send 1 or 0 to set them on or off.")
+                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/euthus/next · /euthus/prev · /euthus/show · /euthus/hide · /euthus/black · /euthus/live\n/euthus/goto \"John 3:16\" · /euthus/theme \"Azure\" · /euthus/mode \"auto\" · /euthus/translation \"NIV\"\n/euthus/nextslide · /euthus/prevslide · /euthus/alert \"text\" · /euthus/hidealert · /euthus/toggleclear\nBlack and live toggle; send 1 or 0 to set them on or off.")
                     .font(.callout.monospaced()).foregroundStyle(UI.dim).textSelection(.enabled)
                 Text("Web API").font(.headline).padding(.top, 6)
                 Text("Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
@@ -490,7 +499,7 @@ struct HelpSheet: View {
                     block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen (in the search box, Esc just leaves the box) · ⌘↩ go live · 0–9 jump to that verse of the open chapter (type 1 then 2 quickly for verse 12) · L turn LIVE on or off · Tab switch the search box between reference and topic search · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
                     block("Searching", "Reference search (book icon): type “john 3:16” or just “jo” to pick a book; the chapter follows as you type. Topic search (quote icon, or press Tab): type a phrase or theme — “do not worry about tomorrow”, “God's love” — and matching verses appear as you type, by meaning and by exact words.")
                     block("Outputs & NDI", "Outputs (top right) lets you send up to four outputs to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
-                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run Euthus over the church network: next/previous, show, clear, LIVE, black, Auto/Manual, theme, and going to a reference. Open the address shown there on a phone for a ready-made remote.")
+                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run Euthus over the church network. Scan the QR code shown there with a phone: it shows what the screen shows and runs the whole service (service items, typed or picked verses, translation, songs and slides, clear, blank, on air).")
                     block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background — colour, gradient, image or a looping video — panel and transition. Built-in themes duplicate automatically when you edit them. Use Export and Import to move themes between Macs.")
                 }
                 .padding(24)
@@ -616,5 +625,16 @@ struct TeluguModelRow: View {
             else if let p = dl.progress { ProgressView(value: p).frame(width: 160) }
             else { Button("Download") { dl.start() }.buttonStyle(PillButtonStyle()) }
         }
+    }
+}
+
+/// A QR code for the phone remote's link (Core Image's built-in generator).
+enum QRCode {
+    static func image(_ text: String) -> NSImage? {
+        guard let f = CIFilter(name: "CIQRCodeGenerator") else { return nil }
+        f.setValue(Data(text.utf8), forKey: "inputMessage"); f.setValue("M", forKey: "inputCorrectionLevel")
+        guard let out = f.outputImage?.transformed(by: CGAffineTransform(scaleX: 8, y: 8)) else { return nil }
+        let rep = NSCIImageRep(ciImage: out)
+        let img = NSImage(size: rep.size); img.addRepresentation(rep); return img
     }
 }

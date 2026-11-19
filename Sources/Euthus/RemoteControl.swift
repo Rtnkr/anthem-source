@@ -10,6 +10,10 @@ final class RemoteControl: ObservableObject {
     var perform: (String, String?) -> String? = { _, _ in "not ready" }
     /// The current state, as JSON for `/api/status`.
     var status: () -> [String: Any] = { [:] }
+    /// The phone remote's lists: `/api/library`, `/api/slides?id=`, `/api/chapter` (nil = not found).
+    var data: (String, [String: String]) -> [String: Any]? = { _, _ in nil }
+    /// What the screen shows, as a JPEG: "program" (the audience screen) or "preview" (the verse picked on the phone).
+    var picture: (String) -> Data? = { _ in nil }
 
     @Published private(set) var summary = "Off"
     private var osc: NWListener?
@@ -19,7 +23,8 @@ final class RemoteControl: ObservableObject {
     private var openHTTP = 0
 
     static let actions = ["next", "prev", "show", "hide", "black", "live", "theme", "mode", "goto", "translation",
-                          "nextslide", "prevslide", "alert", "hidealert"]
+                          "nextslide", "prevslide", "alert", "hidealert",
+                          "plan", "slide", "browse", "select", "chapter", "showselected", "toggleclear"]
 
     func configure(enabled: Bool, oscPort: Int, httpPort: Int, key: String) {
         self.key = key     // a changed key applies at once, without restarting the listeners
@@ -145,13 +150,18 @@ final class RemoteControl: ObservableObject {
             let value = (params["value"] ?? params["mode"] ?? params["theme"] ?? params["ref"]).map { String($0.prefix(200)) }
             if let err = perform(action.lowercased(), value) { code = 400; body = json(["ok": false, "error": err]) }
             else { body = json(["ok": true]) }
+        case ("GET", "/api/library"), ("GET", "/api/slides"), ("GET", "/api/chapter"):
+            if let obj = data(req.path, req.query) { body = json(obj) } else { code = 404; body = json(["ok": false, "error": "not found"]) }
+        case ("GET", "/api/screen.jpg"):
+            if let jpg = picture(req.query["which"] ?? "program") { type = "image/jpeg"; body = jpg }
+            else { code = 404; body = json(["ok": false, "error": "nothing to draw"]) }
         default:
             code = 404; body = json(["ok": false, "error": "not found"])
         }
         // No Access-Control-Allow-Origin: a web page open on this network must not be able to drive the screen.
         let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
         let head = "HTTP/1.1 \(code) \(reason)\r\n"
-            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
+            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
     }
 
@@ -159,31 +169,7 @@ final class RemoteControl: ObservableObject {
         (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys])) ?? Data("{}".utf8)
     }
 
-    /// A phone-sized remote: open http://<this Mac>.local:8080 on any device on the church network.
-    static let remotePage = """
-    <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-    <title>Euthus Remote</title><style>
-    body{margin:0;font:16px -apple-system,system-ui,sans-serif;background:#111;color:#eee;padding:16px}
-    h1{font-size:18px;margin:0 0 4px} #st{color:#999;font-size:13px;min-height:36px;margin-bottom:12px}
-    .g{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
-    button{font:600 17px -apple-system,system-ui;border:0;border-radius:12px;padding:20px 8px;background:#2a2a2a;color:#fff}
-    button:active{opacity:.6} .a{background:#e8743b} .r{background:#d64541} .w{background:#eee;color:#111}
-    form{display:flex;gap:8px;margin-top:6px} input{flex:1;font-size:17px;padding:12px;border-radius:10px;border:1px solid #444;background:#1c1c1c;color:#fff}
-    </style></head><body><h1>Euthus</h1><div id="st">Connecting…</div>
-    <div class="g"><button onclick="c('prev')">◀ Previous</button><button onclick="c('next')">Next ▶</button></div>
-    <div class="g"><button class="a" onclick="c('show')">Show</button><button onclick="c('hide')">Clear</button>
-    <button class="r" onclick="c('live')">LIVE on/off</button><button class="w" onclick="c('black')">Black</button></div>
-    <div class="g"><button onclick="c('mode','auto')">Auto mode</button><button onclick="c('mode','manual')">Manual mode</button></div>
-    <form onsubmit="c('goto',document.getElementById('r').value);return false"><input id="r" placeholder="John 3:16"><button class="a">Go</button></form>
-    <script>
-    var K=new URLSearchParams(location.search).get('key')||'',H={'Content-Type':'application/json','X-Euthus-Key':K};
-    function m(t){document.getElementById('st').textContent=t}
-    function c(a,v){fetch('/api/control',{method:'POST',headers:H,body:JSON.stringify({action:a,value:v})}).then(r=>r.json()).then(j=>{if(j.ok)s();else m(j.error)}).catch(()=>m('No connection'))}
-    function s(){fetch('/api/status',{headers:H}).then(r=>r.status==401?Promise.reject('Open this page from the link in Euthus Settings (it includes the key)'):r.json()).then(j=>{m(
-      (j.live||'Nothing on screen')+' · '+j.translation+' · '+j.mode+(j.outputsLive?'':' · LIVE off')+(j.blackout?' · BLACK':''))}).catch(e=>{if(typeof e=='string')m(e)})}
-    s();setInterval(s,1500)
-    </script></body></html>
-    """
+    static var remotePage: String { PhoneRemote.page }
 }
 
 /// The parts of an OSC 1.0 message Euthus needs: the address and its arguments as text.
