@@ -165,6 +165,9 @@ final class AppState: ObservableObject {
     let ndi = NDIBroadcaster()
     let link = LinkService()
     let remote = RemoteControl()
+    let sync = SyncService()
+    /// A .euthus file opened and waiting for the operator to pick what to bring in (the Import sheet).
+    @Published var importing: EuthusPackage?
     /// A linked Mac switched to a translation this Mac doesn't have; keep reporting it rather than overriding theirs.
     private var linkedTranslationMissing: String?
     private let windows = OutputWindows()
@@ -270,11 +273,17 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
 
-        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange, remote.objectWillChange] {
+        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange, remote.objectWillChange, sync.objectWillChange] {
             cancellables.append(pub.sink { [weak self] _ in self?.objectWillChange.send() })
         }
         cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI(); self?.publishLink() } })
         link.onReceive = { [weak self] s in self?.applyLinked(s) }
+        sync.snapshot = { [weak self] in self?.syncSnapshot() }
+        sync.apply = { [weak self] in self?.applySync($0) }
+        if DebugSnapshot.path == nil { sync.start() }            // test runs never touch the shared folder
+        NotificationCenter.default.addObserver(forName: AppDelegate.openFiles, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.openPendingFiles() }
+        }
         if settings.link, isPro, DebugSnapshot.path == nil { link.start() }      // test runs never join the real Macs
         remote.perform = { [weak self] action, value in
             guard let self else { return "not ready" }
@@ -298,6 +307,7 @@ final class AppState: ObservableObject {
         if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
         reload()
         applyOutputs()
+        openPendingFiles()      // a .euthus file double-clicked while Euthus wasn't running
     }
 
     static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }

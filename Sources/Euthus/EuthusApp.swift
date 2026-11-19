@@ -8,6 +8,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
     }
 
+    /// .euthus files Finder asked us to open; AppState takes them (it may not exist yet at launch).
+    static let openFiles = Notification.Name("EuthusOpenFiles")
+    @MainActor static var pendingFiles: [URL] = []
+    func application(_ application: NSApplication, open urls: [URL]) {
+        MainActor.assumeIsolated { Self.pendingFiles += urls.filter { $0.pathExtension.lowercased() == "euthus" } }
+        NotificationCenter.default.post(name: Self.openFiles, object: nil)
+    }
+
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
 
     func applicationShouldSaveApplicationState(_ sender: NSApplication) -> Bool { false }
@@ -65,6 +73,10 @@ struct EuthusApp: App {
                 Button("Alerts…") { state.sheet = .alerts }.keyboardShortcut("e", modifiers: [.command, .shift])
                 Button("Output Settings…") { state.sheet = .outputs }
                 Button("Lexicon…") { state.sheet = .lexicon }.disabled(!state.settings.wordStudy)
+            }
+            CommandGroup(after: .saveItem) {
+                Button("Export…") { state.sheet = .export }
+                Button("Import…") { state.chooseImport() }
             }
             CommandGroup(after: .sidebar) {
                 Button(state.showInspector ? "Hide Inspector" : "Show Inspector") { state.showInspector.toggle() }

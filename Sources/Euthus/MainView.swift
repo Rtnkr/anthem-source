@@ -1,7 +1,7 @@
 import SwiftUI
 
 enum Tab: String, CaseIterable, Identifiable { case scriptures = "Scriptures", slides = "Slides", songs = "Songs"; var id: String { rawValue } }
-enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon, licence; var id: String { rawValue } }
+enum Sheet: String, Identifiable { case outputs, alerts, help, lexicon, licence, export, importPackage; var id: String { rawValue } }
 
 struct MainView: View {
     @EnvironmentObject var state: AppState
@@ -51,6 +51,8 @@ struct MainView: View {
             case .help: HelpSheet(close: { state.sheet = nil }).frame(width: 760, height: 640)
             case .lexicon: LexiconSheet(close: { state.sheet = nil }).frame(width: 680, height: 560)
             case .licence: LicenceSheet(close: { state.sheet = nil }).frame(width: 560, height: 420)
+            case .export: ExportSheet(close: { state.sheet = nil }).frame(width: 520)
+            case .importPackage: ImportSheet(close: { state.sheet = nil; state.importing = nil }).frame(width: 520)
             } }
         }
     }
