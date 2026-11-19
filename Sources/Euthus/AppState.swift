@@ -59,7 +59,7 @@ final class AppState: ObservableObject {
     /// When the song or deck on Program first went up: the stage screen's item timer.
     @Published var itemStart = Date()
     /// The plan item whose slides are on air; → past its last slide opens the next item in Preview.
-    private var livePlanItemID: UUID?
+    private(set) var livePlanItemID: UUID?
     private var loopTask: Task<Void, Never>?
 
     var plan: [ServiceItem] {
@@ -290,6 +290,8 @@ final class AppState: ObservableObject {
             return self.remoteAction(action, value)
         }
         remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
+        remote.data = { [weak self] path, query in self?.remoteData(path, query) }
+        remote.picture = { [weak self] which in self?.remoteScreen(which) }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
@@ -1066,6 +1068,25 @@ final class AppState: ObservableObject {
         case "translation":
             guard let tr = translations.first(where: { $0.id.lowercased() == v.lowercased() }) else { return "no translation “\(v)”" }
             selectedID = tr.id
+        case "plan":
+            guard let item = plan.first(where: { $0.id.uuidString == v }) else { return "that item isn't in this service" }
+            planItemID = item.id; goLive(item)
+        case "slide":
+            // "<song or deck id>:<slide number from 0>"
+            let parts = v.split(separator: ":"), id = parts.first.map(String.init) ?? "", i = parts.count > 1 ? Int(parts[1]) ?? 0 : 0
+            guard let slides = library.songs.first(where: { $0.id.uuidString == id })?.slides ?? library.decks.first(where: { $0.id.uuidString == id })?.slides
+            else { return "no song or deck with that id" }
+            present(slides: slides, at: i)
+        case "browse": if !goToTyped(v) { return "not a reference: “\(v)”" }
+        case "select":
+            let ns = v.split(separator: "-").compactMap { Int($0) }
+            guard let a = ns.first else { return "select needs a verse number" }
+            selStart = min(a, ns.last ?? a); selEnd = max(a, ns.last ?? a)
+        case "chapter": stepChapter(Int(v) ?? 1)
+        case "showselected":
+            guard let p = preview else { return "pick a verse first" }
+            show(p)
+        case "toggleclear": toggleClear()
         case "alert": if v.isEmpty { hideAlert() } else { showAlert(v) }
         case "hidealert": hideAlert()
         default: return "unknown action “\(action)” — try: " + RemoteControl.actions.joined(separator: ", ")
@@ -1082,7 +1103,13 @@ final class AppState: ObservableObject {
         }
         return ["live": label ?? NSNull(), "outputsLive": outputsLive, "blackout": blackout, "mode": settings.verseMode.rawValue,
                 "translation": selectedID, "theme": outputTheme("main").name, "listening": speech.isListening,
-                "themes": themes.all.map(\.name), "translations": translations.map(\.id)]
+                "themes": themes.all.map(\.name), "translations": translations.map(\.id),
+                // For the phone remote: when these change, it reloads the pictures and highlights.
+                "screenKey": "\(displayed?.key ?? "none")|\(blackout)|\(outputTheme("main").id)|\(selectedID)",
+                "previewKey": "\(preview?.label ?? "none")|\(outputTheme("main").id)|\(selectedID)",
+                "cleared": cleared, "selected": preview?.label ?? NSNull(),
+                "browse": "\(Canon.name(browseBook)) \(browseChapter)", "livePlanItem": livePlanItemID?.uuidString ?? NSNull(),
+                "liveSlide": { if case .slide(let s)? = live { return s.body } else { return NSNull() } }() as Any]
     }
 
     // MARK: Linked Macs

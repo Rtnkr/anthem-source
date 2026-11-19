@@ -58,6 +58,14 @@ enum DebugSnapshot {
             waited += 1
             if waited % 10 == 0 { print("waiting: translations=\(state.translations.count) loading=\(state.loading) index=\(state.index != nil) building=\(state.indexBuilding) \(Int(state.indexProgress * 100))%"); fflush(stdout) }
         }
+        // `VC_REMOTE=<web port>` switches the phone remote on for this test run (never saved) and keeps the app open 60 s.
+        if let port = ProcessInfo.processInfo.environment["VC_REMOTE"].flatMap(Int.init) {
+            state.settings.remoteControl = false; state.settings.httpPort = port; state.settings.oscPort = port + 1
+            try? await Task.sleep(for: .milliseconds(300)); state.settings.remoteControl = true
+            try? await Task.sleep(for: .seconds(1))
+            print("remote: \(state.remote.summary) key=\(state.settings.remoteKey)"); fflush(stdout)
+            try? await Task.sleep(for: .seconds(60)); NSApp.terminate(nil); return
+        }
         // `VC_TYPED="joh 3 16|ps 2"` prints where each typed string lands (the type-ahead path).
         if let lines = ProcessInfo.processInfo.environment["VC_TYPED"] {
             for q in lines.split(separator: "|") {
