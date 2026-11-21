@@ -16,3 +16,4 @@ tools/asr-lab/*.wav
 tools/asr-lab/*.log
 tools/asr-lab/whisper_te.txt
 .emc-licence-key.txt
+Euthus-AI-Test.app

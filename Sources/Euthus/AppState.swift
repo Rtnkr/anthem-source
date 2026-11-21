@@ -292,6 +292,10 @@ final class AppState: ObservableObject {
         remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
         remote.data = { [weak self] path, query in self?.remoteData(path, query) }
         remote.picture = { [weak self] path, query in self?.remotePicture(path, query) }
+        remote.ai = { [weak self] body, done in
+            guard let self else { return done(["ok": false, "error": "not ready"]) }
+            self.aiRequest(body, done: done)
+        }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }

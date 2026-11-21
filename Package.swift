@@ -13,6 +13,8 @@ let package = Package(
     targets: [
         .executableTarget(name: "Euthus",
                           dependencies: [.product(name: "FluidAudio", package: "FluidAudio"), .product(name: "Sparkle", package: "Sparkle")],
-                          path: "Sources/Euthus")
+                          path: "Sources/Euthus"),
+        // The AI assistant connector (MCP over stdio); ships inside Euthus.app/Contents/MacOS.
+        .executableTarget(name: "euthus-mcp", path: "Sources/EuthusMCP")
     ]
 )
