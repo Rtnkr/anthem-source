@@ -16,6 +16,8 @@ let package = Package(
         .executableTarget(name: "Euthus",
                           dependencies: [.product(name: "FluidAudio", package: "FluidAudio"), .product(name: "Sparkle", package: "Sparkle"),
                                          .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager")],
-                          path: "Sources/Euthus")
+                          path: "Sources/Euthus"),
+        // The AI assistant connector (MCP over stdio); ships inside Euthus.app/Contents/MacOS.
+        .executableTarget(name: "euthus-mcp", path: "Sources/EuthusMCP")
     ]
 )

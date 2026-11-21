@@ -27,6 +27,13 @@ enum UltimateGuitar {
         }
     }
 
+    /// A sheet as a library song, the way the Import button makes it.
+    static func song(_ sheet: Sheet) -> Song {
+        let meta = ChordPro.meta(ChordPro.decodeEntities(sheet.content))
+        return Song(title: sheet.song.isEmpty ? "Imported song" : sheet.song, author: sheet.artist,
+                    key: sheet.key.isEmpty ? meta.key : sheet.key, ccli: meta.ccli, lyrics: ChordPro.normalize(sheet.content))
+    }
+
     static func search(_ query: String) async throws -> [Result] {
         var c = URLComponents(string: "https://www.ultimate-guitar.com/search.php")!
         c.queryItems = [URLQueryItem(name: "search_type", value: "title"), URLQueryItem(name: "value", value: query)]

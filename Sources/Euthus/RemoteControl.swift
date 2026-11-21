@@ -15,6 +15,8 @@ final class RemoteControl: ObservableObject {
     /// JPEGs for the phone: `/api/screen.jpg?which=program|preview` (what the screen shows / the picked verse) and
     /// `/api/thumb.jpg?id=&i=` or `?item=` (a slide or service item as it would look).
     var picture: (String, [String: String]) -> Data? = { _, _ in nil }
+    /// The AI assistant's reads and edits (`POST /api/ai`, see AIControl.swift); answers later when it draws a graphic.
+    var ai: (Data, @escaping ([String: Any]) -> Void) -> Void = { _, done in done(["ok": false, "error": "not ready"]) }
 
     @Published private(set) var summary = "Off"
     private var osc: NWListener?
@@ -22,6 +24,8 @@ final class RemoteControl: ObservableObject {
     private var oscPort: UInt16 = 0, httpPort: UInt16 = 0
     private var key = ""
     private var openHTTP = 0
+    /// Connections waiting on a slow AI request (a graphic takes a few seconds), spared the 5-second cut-off.
+    private var slow = Set<ObjectIdentifier>()
 
     static let actions = ["next", "prev", "show", "hide", "black", "live", "theme", "mode", "goto", "translation",
                           "nextslide", "prevslide", "alert", "hidealert",
@@ -93,11 +97,14 @@ final class RemoteControl: ObservableObject {
         conn.stateUpdateHandler = { [weak self] state in
             if case .cancelled = state { MainActor.assumeIsolated { self?.openHTTP -= 1 } }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { conn.cancel() }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
+            MainActor.assumeIsolated { if self?.slow.contains(ObjectIdentifier(conn)) != true { conn.cancel() } }
+        }
         receiveHTTP(conn, buffer: Data())
     }
 
-    private static let headerLimit = 8_192, requestLimit = 8_192 + 16_384
+    // An AI graphic's HTML or a long song can be a few hundred KB.
+    private static let headerLimit = 8_192, requestLimit = 8_192 + 1_048_576
 
     private func receiveHTTP(_ conn: NWConnection, buffer: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -153,16 +160,31 @@ final class RemoteControl: ObservableObject {
             else { body = json(["ok": true]) }
         case ("GET", "/api/library"), ("GET", "/api/slides"), ("GET", "/api/chapter"):
             if let obj = data(req.path, req.query) { body = json(obj) } else { code = 404; body = json(["ok": false, "error": "not found"]) }
+        case ("POST", "/api/ai"):
+            let id = ObjectIdentifier(conn)
+            slow.insert(id)
+            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.slow.remove(id); conn.cancel() } }
+            ai(req.body) { [weak self] obj in
+                guard let self else { return }
+                self.slow.remove(id)
+                self.send(conn, code: obj["ok"] as? Bool == false ? 400 : 200, type: "application/json", body: self.json(obj), cache: "no-store")
+            }
+            return
         case ("GET", "/api/screen.jpg"), ("GET", "/api/thumb.jpg"):
             if let jpg = picture(req.path, req.query) { type = "image/jpeg"; body = jpg }
             else { code = 404; body = json(["ok": false, "error": "nothing to draw"]) }
         default:
             code = 404; body = json(["ok": false, "error": "not found"])
         }
+        send(conn, code: code, type: type, body: body,
+             cache: req.path == "/api/thumb.jpg" && req.query["v"] != nil ? "private, max-age=86400" : "no-store")
+    }
+
+    private func send(_ conn: NWConnection, code: Int, type: String, body: Data, cache: String) {
         // No Access-Control-Allow-Origin: a web page open on this network must not be able to drive the screen.
         let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
         let head = "HTTP/1.1 \(code) \(reason)\r\n"
-            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: \(req.path == "/api/thumb.jpg" && req.query["v"] != nil ? "private, max-age=86400" : "no-store")\r\nConnection: close\r\n\r\n"
+            + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: \(cache)\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
     }
 

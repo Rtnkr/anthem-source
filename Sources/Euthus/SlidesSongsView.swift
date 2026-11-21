@@ -763,9 +763,7 @@ struct UltimateGuitarSheet: View {
         defer { busy = false }
         do {
             let sheet = try await UltimateGuitar.sheet(url)
-            let meta = ChordPro.meta(ChordPro.decodeEntities(sheet.content))
-            onImport(Song(title: sheet.song.isEmpty ? "Imported song" : sheet.song, author: sheet.artist,
-                          key: sheet.key.isEmpty ? meta.key : sheet.key, ccli: meta.ccli, lyrics: ChordPro.normalize(sheet.content)))
+            onImport(UltimateGuitar.song(sheet))
             dismiss()
         } catch { self.error = error.localizedDescription }
     }
