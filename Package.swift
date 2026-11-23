@@ -3,7 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "Euthus",
-    platforms: [.macOS("26.0")],
+    platforms: [.macOS(.v14)],
     dependencies: [
         // Parakeet speech recognition (Core ML, runs on the Neural Engine). Apache-2.0.
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.7"),

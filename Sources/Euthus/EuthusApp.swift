@@ -25,7 +25,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @MainActor static func dropSystemItems(_ menu: NSMenu) {
-        menu.automaticallyInsertsWritingToolsItems = false
+        if #available(macOS 15.2, *) { menu.automaticallyInsertsWritingToolsItems = false }
         let found = menu.items.filter(isSystemItem)
         guard !found.isEmpty else { return }
         Log.write("context menu: removed \(found.map { "\($0.title) [\($0.action.map(NSStringFromSelector) ?? "-")]" })")

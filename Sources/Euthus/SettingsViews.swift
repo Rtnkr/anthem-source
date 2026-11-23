@@ -205,7 +205,7 @@ struct LanguageSettings: View {
             }
         }
         .task {
-            let supported = await SpeechTranscriber.supportedLocales
+            let supported = if #available(macOS 26, *) { await SpeechTranscriber.supportedLocales } else { Array(SFSpeechRecognizer.supportedLocales()) }
             locales = supported.sorted { ($0.identifier) < ($1.identifier) }
         }
     }

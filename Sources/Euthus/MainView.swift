@@ -30,10 +30,7 @@ struct MainView: View {
             .padding(8)
             .inspector(isPresented: $state.showInspector) {
                 InspectorColumn().inspectorColumnWidth(min: 280, ideal: 330, max: 440)
-                    .toolbar {
-                        ToolbarSpacer(.flexible)
-                        ToolbarItem(placement: .automatic) { LiveControls() }
-                    }
+                    .modifier(LiveControlsBar())
             }
         }
         .toolbar { toolbarItems }
@@ -368,6 +365,21 @@ struct SuggestionsPanel: View {
         .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture { if let r = d.ref { state.goTo(r) } }
+    }
+}
+
+/// The live controls in the right-hand column's part of the bar, pushed to its right end (the spacer is macOS 26+;
+/// older systems show them at the column's left edge).
+struct LiveControlsBar: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.toolbar {
+                ToolbarSpacer(.flexible)
+                ToolbarItem(placement: .automatic) { LiveControls() }
+            }
+        } else {
+            content.toolbar { ToolbarItem(placement: .automatic) { LiveControls() } }
+        }
     }
 }
 

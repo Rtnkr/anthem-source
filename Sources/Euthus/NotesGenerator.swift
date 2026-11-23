@@ -2,6 +2,7 @@ import Foundation
 import FoundationModels
 import NaturalLanguage
 
+@available(macOS 26, *)
 @Generable
 struct ChunkDigest {
     @Guide(description: "What this part of the sermon is about, as a short phrase")
@@ -12,6 +13,7 @@ struct ChunkDigest {
     var quote: String
 }
 
+@available(macOS 26, *)
 @Generable
 struct KeyPoint {
     @Guide(description: "A short heading of 2 to 6 words")
@@ -20,6 +22,7 @@ struct KeyPoint {
     var explanation: String
 }
 
+@available(macOS 26, *)
 @Generable
 struct NotesDraft {
     @Guide(description: "The big idea of the whole sermon in one or two sentences")
@@ -35,7 +38,11 @@ struct NotesDraft {
 }
 
 enum NotesGenerator {
-    static var aiAvailable: Bool { SystemLanguageModel.default.availability == .available }
+    /// Apple's on-device model: macOS 26 with Apple Intelligence. Older Macs get the basic summary.
+    static var aiAvailable: Bool {
+        if #available(macOS 26, *) { return SystemLanguageModel.default.availability == .available }
+        return false
+    }
 
     /// Builds sermon notes from the transcript: on-device AI when available, extractive fallback otherwise.
     /// `progress` reports a short status line.
@@ -57,7 +64,7 @@ enum NotesGenerator {
                 : "Not enough transcript yet to summarise."
             return notes
         }
-        if aiAvailable {
+        if #available(macOS 26, *), aiAvailable {
             do {
                 try await aiDraft(sentences, transcript: transcript, passages: passages, into: &notes, progress: progress)
                 notes.generatedByAI = true
@@ -103,6 +110,7 @@ enum NotesGenerator {
 
     // MARK: AI (map-reduce: the on-device model reads ~4k tokens per session, a sermon is 5–60k characters)
 
+    @available(macOS 26, *)
     private static func aiDraft(_ sentences: [String], transcript: String, passages: [Passage], into notes: inout SermonNotes,
                                 progress: @escaping @Sendable (String) -> Void) async throws {
         let chunks = chunk(sentences, maxChars: 3500)
@@ -163,6 +171,7 @@ enum NotesGenerator {
         notes.keyPoints = parts.map { "\($0.topic): \($0.points.joined(separator: " "))" }
     }
 
+    @available(macOS 26, *)
     private static func digest(_ text: String) async throws -> ChunkDigest {
         let session = LanguageModelSession(instructions: """
             You help a church write notes on a sermon. The text is an automatic speech transcript with recognition \

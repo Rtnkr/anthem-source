@@ -8,7 +8,7 @@ final class AudioPipe: @unchecked Sendable {
     private let lock = NSLock()
     private var converter: AVAudioConverter?            // → Apple's analyzer format
     private var target: AVAudioFormat?
-    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
+    private var feed: (@Sendable (AVAudioPCMBuffer) -> Void)?
     private var pkConverter: AVAudioConverter?          // → 16 kHz mono Float32 for Parakeet
     private let pkFormat = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: 16000, channels: 1, interleaved: false)!
     private var sink: (@Sendable ([Float]) -> Void)?
@@ -24,10 +24,10 @@ final class AudioPipe: @unchecked Sendable {
     /// Seconds of audio received since `configure` — the clock both recognisers' events are timed against.
     var clock: Double { lock.lock(); defer { lock.unlock() }; return secondsFed }
 
-    func configure(target: AVAudioFormat?, continuation: AsyncStream<AnalyzerInput>.Continuation?, gainDB: Double) {
+    func configure(target: AVAudioFormat?, feed: (@Sendable (AVAudioPCMBuffer) -> Void)?, gainDB: Double) {
         lock.lock()
         self.target = target
-        self.continuation = continuation
+        self.feed = feed
         converter = nil
         pkConverter = nil
         gain = Float(pow(10, gainDB / 20))
@@ -110,7 +110,7 @@ final class AudioPipe: @unchecked Sendable {
         // Apple branch.
         inCount += 1
         lock.lock()
-        guard let target, let continuation else { lock.unlock(); return }
+        guard let target, let feed else { lock.unlock(); return }
         if converter == nil || converter?.inputFormat != buffer.format {
             converter = AVAudioConverter(from: buffer.format, to: target)
         }
@@ -119,7 +119,7 @@ final class AudioPipe: @unchecked Sendable {
         guard let appleConv else { return }
 
         if let out = convert(buffer, using: appleConv, to: target) {
-            continuation.yield(AnalyzerInput(buffer: out))
+            feed(out)
             outCount += 1
             if let ch = out.floatChannelData {
                 var sum: Float = 0
@@ -215,9 +215,9 @@ final class SpeechEngine: ObservableObject {
 
     private var engine = AVAudioEngine()
     private let pipe = AudioPipe()
-    private var analyzer: SpeechAnalyzer?
     private var resultsTask: Task<Void, Never>?
-    private var continuation: AsyncStream<AnalyzerInput>.Continuation?
+    /// Ends Apple's recogniser (SpeechAnalyzer or the older SFSpeechRecognizer) after its last audio.
+    private var appleFinish: (() async -> Void)?
     private var meterTimer: Task<Void, Never>?
     private var pkCommittedUntil = -1.0
     private var activeMode = EngineMode.apple
@@ -313,7 +313,7 @@ final class SpeechEngine: ObservableObject {
     private func stopEngine() {
         engine.stop()
         engine.inputNode.removeTap(onBus: 0)
-        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        pipe.configure(target: nil, feed: nil, gainDB: settings.gainDB)
         pipe.setSink(nil)
         meter.value = 0
     }
@@ -325,7 +325,7 @@ final class SpeechEngine: ObservableObject {
     func startMeter() async {
         guard !isListening, !meterRunning, await ensureMicAccess() else { return }
         problem = nil
-        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        pipe.configure(target: nil, feed: nil, gainDB: settings.gainDB)
         do { try startEngine(); meterRunning = true } catch { problem = error.localizedDescription; return }
         meterTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(20))
@@ -344,14 +344,17 @@ final class SpeechEngine: ObservableObject {
 
     /// Fetches the speech model at launch, so the first Listen (often mid-service, on a new Mac) doesn't wait for a download.
     func prepareModel() async {
-        do { _ = try await makeTranscriber(); if status == "Downloading speech model…" { status = "Idle" } }
+        if #available(macOS 26, *) {
+            do { _ = try await makeTranscriber(); if status == "Downloading speech model…" { status = "Idle" } }
         catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model download failed. Check your internet connection." } }
+        }
         // Parakeet (~450 MB the first time) too, so the first Listen of a service starts at once.
         guard settings.engine != .apple else { return }
         do { try await pk.load(); log(String(format: "parakeet ready (warm-up decode %.0f ms)", pk.warmupMs)) }
         catch { log("parakeet preload failed: \(error)") }
     }
 
+    @available(macOS 26, *)
     private func makeTranscriber() async throws -> SpeechTranscriber {
         let locale = Locale(identifier: settings.localeID)
         let transcriber = SpeechTranscriber(locale: locale, preset: .progressiveTranscription)
@@ -362,6 +365,7 @@ final class SpeechEngine: ObservableObject {
         return transcriber
     }
 
+    @available(macOS 26, *)
     private func makeContext() -> AnalysisContext {
         let c = AnalysisContext()
         c.contextualStrings[.general] = vocabulary
@@ -395,20 +399,45 @@ final class SpeechEngine: ObservableObject {
         return Array(Set(words)).sorted()
     }
 
+    /// Starts Apple's recogniser: SpeechAnalyzer on macOS 26, the older SFSpeechRecognizer before that.
+    /// Returns the audio format it wants, where converted audio goes, and how to finish it.
+    private func startApple() async throws -> (format: AVAudioFormat?, feed: @Sendable (AVAudioPCMBuffer) -> Void, finish: () async -> Void) {
+        // VC_LEGACY=1 tries the pre-macOS 26 path on a newer Mac.
+        if #available(macOS 26, *), ProcessInfo.processInfo.environment["VC_LEGACY"] == nil {
+            let transcriber = try await makeTranscriber()
+            let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
+            let analyzer = SpeechAnalyzer(modules: [transcriber])
+            try await analyzer.setContext(makeContext())
+            consume(transcriber)
+            try await analyzer.start(inputSequence: stream)
+            return (format, { c.yield(AnalyzerInput(buffer: $0)) }, { c.finish(); try? await analyzer.finalizeAndFinishThroughEndOfInput() })
+        }
+        let legacy = try await LegacyAppleSpeech(localeID: settings.localeID, vocabulary: vocabulary)
+        legacy.onPhrase = { [weak self] text, isFinal in self?.appleResult(text, isFinal) }
+        legacy.onProblem = { [weak self] p in self?.problem = p; self?.log(p) }
+        legacy.start()
+        return (LegacyAppleSpeech.format, legacy.feed, { await legacy.stop() })
+    }
+
+    private func appleResult(_ text: String, _ isFinal: Bool) {
+        if isFinal {
+            if !text.isEmpty { committed += (committed.isEmpty ? "" : " ") + text }
+            volatile = ""
+        } else {
+            volatile = text
+        }
+        log((isFinal ? "final: " : "partial: ") + text)
+        onUpdate?(text, isFinal)
+    }
+
+    @available(macOS 26, *)
     private func consume(_ transcriber: SpeechTranscriber) {
         resultsTask = Task { [weak self] in
             do {
                 for try await result in transcriber.results {
                     guard let self else { return }
-                    let text = String(result.text.characters).trimmingCharacters(in: .whitespaces)
-                    if result.isFinal {
-                        if !text.isEmpty { self.committed += (self.committed.isEmpty ? "" : " ") + text }
-                        self.volatile = ""
-                    } else {
-                        self.volatile = text
-                    }
-                    self.log((result.isFinal ? "final: " : "partial: ") + text)
-                    self.onUpdate?(text, result.isFinal)
+                    self.appleResult(String(result.text.characters).trimmingCharacters(in: .whitespaces), result.isFinal)
                 }
             } catch {
                 self?.problem = "Transcription stopped. \(error.localizedDescription)"
@@ -504,21 +533,18 @@ final class SpeechEngine: ObservableObject {
 
         do {
             status = "Preparing…"
-            var format: AVAudioFormat?
-            var cont: AsyncStream<AnalyzerInput>.Continuation?
+            var apple: (format: AVAudioFormat?, feed: @Sendable (AVAudioPCMBuffer) -> Void, finish: () async -> Void)?
             if useApple {
-                let transcriber = try await makeTranscriber()
-                format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
-                let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
-                cont = c
-                continuation = c
-                let analyzer = SpeechAnalyzer(modules: [transcriber])
-                self.analyzer = analyzer
-                try await analyzer.setContext(makeContext())
-                consume(transcriber)
-                try await analyzer.start(inputSequence: stream)
+                do { apple = try await startApple() }
+                catch where usePK {
+                    // e.g. a language Apple can't do on-device before macOS 26: Parakeet still hears references in English.
+                    problem = "Apple's recogniser isn't available (\(error.localizedDescription)) — listening with Parakeet only."
+                    log("apple start failed: \(error)")
+                    activeMode = .parakeet
+                }
+                appleFinish = apple?.finish
             }
-            pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+            pipe.configure(target: apple?.format, feed: apple?.feed, gainDB: settings.gainDB)
             sinkPK = usePK; sinkTE = useTE
             if usePK { startParakeet() }
             if useTE { startTelugu() }
@@ -550,10 +576,8 @@ final class SpeechEngine: ObservableObject {
         pk.stop()
         te.stop()
         stopEngine()
-        continuation?.finish()
-        continuation = nil
-        try? await analyzer?.finalizeAndFinishThroughEndOfInput()
-        analyzer = nil
+        await appleFinish?()
+        appleFinish = nil
         resultsTask?.cancel()
         resultsTask = nil
         isListening = false
@@ -567,20 +591,8 @@ final class SpeechEngine: ObservableObject {
         if useTE { useTE = (try? await te.load()) != nil }
         let useApple = useTE ? false : (mode != .parakeet || settings.speaksIndian), usePK = mode != .apple
         activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
-        var format: AVAudioFormat?
-        var cont: AsyncStream<AnalyzerInput>.Continuation?
-        var analyzer: SpeechAnalyzer?
-        if useApple {
-            let transcriber = try await makeTranscriber()
-            format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
-            let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
-            cont = c
-            analyzer = SpeechAnalyzer(modules: [transcriber])
-            try await analyzer!.setContext(makeContext())
-            consume(transcriber)
-            try await analyzer!.start(inputSequence: stream)
-        }
-        pipe.configure(target: format, continuation: cont, gainDB: settings.gainDB)
+        let apple = useApple ? try await startApple() : nil
+        pipe.configure(target: apple?.format, feed: apple?.feed, gainDB: settings.gainDB)
         sinkPK = usePK; sinkTE = useTE
         if usePK { try await pk.load(); startParakeet() }
         if useTE { startTelugu() }
@@ -597,10 +609,9 @@ final class SpeechEngine: ObservableObject {
             try? await Task.sleep(for: .milliseconds(Int(Double(buf.frameLength) / proc.sampleRate * 1000 / speed)))
         }
         if usePK || useTE { try? await Task.sleep(for: .seconds(3)); pk.stop(); te.stop() }
-        cont?.finish()
-        try await analyzer?.finalizeAndFinishThroughEndOfInput()
+        await apple?.finish()
         await resultsTask?.value
-        pipe.configure(target: nil, continuation: nil, gainDB: settings.gainDB)
+        pipe.configure(target: nil, feed: nil, gainDB: settings.gainDB)
         pipe.setSink(nil)
     }
 }
