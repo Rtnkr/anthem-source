@@ -3,6 +3,9 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.0.1
+- Licence and acknowledgements: Anthem is licensed under PolyForm Strict 1.0.0; see Help › Licence & Acknowledgements.
+
 ## 1.0
 - Shows Bible verses as they are preached: Anthem listens on this Mac and puts the verse up, in English or Telugu.
 - Runs on Apple silicon and Intel Macs with macOS 14 Sonoma or later.

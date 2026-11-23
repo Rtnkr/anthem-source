@@ -23,7 +23,6 @@
 	<string>Anthem</string>
 	<key>CFBundleIconFile</key>
 	<string>AppIcon</string>
-	<!-- Kept from before the rename: saved settings, Microphone/Speech permissions and Sparkle updates are tied to this id. -->
 	<key>CFBundleIdentifier</key>
 	<string>com.ratnakar.euthus</string>
 	<key>CFBundleName</key>
@@ -31,9 +30,9 @@
 	<key>CFBundlePackageType</key>
 	<string>APPL</string>
 	<key>CFBundleShortVersionString</key>
-	<string>1.0</string>
+	<string>1.0.1</string>
 	<key>CFBundleVersion</key>
-	<string>18</string>
+	<string>19</string>
 	<key>LSMinimumSystemVersion</key>
 	<string>14.0</string>
 	<key>NSAppleEventsUsageDescription</key>
@@ -79,7 +78,6 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>anthem</string>
-					<!-- Files exported before the rename still open. -->
 					<string>euthus</string>
 				</array>
 			</dict>
