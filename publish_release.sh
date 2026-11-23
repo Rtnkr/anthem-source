@@ -5,7 +5,8 @@
 set -e
 cd "$(dirname "$0")"
 # "Euthus" is the executable of a copy built before the rename.
-if pgrep -f "Contents/MacOS/(Anthem|Euthus)$" >/dev/null; then echo "Quit Anthem first: the build replaces the app under it."; exit 1; fi
+# Only the copy built here is replaced (./Anthem.app); an installed copy in /Applications can keep running.
+if pgrep -f "$PWD/Anthem.app/Contents/MacOS/" >/dev/null; then echo "Quit the Anthem.app in this folder first: the build replaces it."; exit 1; fi
 REPO=${REPO:-Rtnkr/anthem}
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
 TOOLS=.build/sparkle-tools
