@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=alerts|outputs|help|lexicon] [VC_LIGHT=1] [VC_DEMO=1] open -n Anthem.app`
+/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=alerts|outputs|help|lexicon|legal] [VC_LIGHT=1] [VC_DEMO=1] open -n Anthem.app`
 /// makes the app render its own window to a PNG and quit. No effect unless VC_SNAP is set.
 @MainActor
 enum DebugSnapshot {

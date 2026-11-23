@@ -613,6 +613,34 @@ struct HelpSheet: View {
     }
 }
 
+// MARK: - Licence & Acknowledgements
+
+/// Shows LICENSE.md and THIRD-PARTY-NOTICES.md, which build_app.sh copies into Contents/Resources.
+struct LegalSheet: View {
+    let close: () -> Void
+    @State private var file = "LICENSE"
+
+    private var text: String {
+        Bundle.main.url(forResource: file, withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            ?? "\(file).md is missing from this build."
+    }
+
+    var body: some View {
+        ModalFrame(title: "Licence & Acknowledgements", close: close) {
+            VStack(alignment: .leading, spacing: 12) {
+                Picker("", selection: $file) {
+                    Text("Licence").tag("LICENSE")
+                    Text("Acknowledgements").tag("THIRD-PARTY-NOTICES")
+                }
+                .pickerStyle(.segmented).labelsHidden().frame(width: 320)
+                // TextEditor (NSTextView) copes with the ~400 KB notices file; a plain Text would not.
+                TextEditor(text: .constant(text)).font(.callout.monospaced()).scrollContentBackground(.hidden)
+            }
+            .padding(24)
+        }
+    }
+}
+
 // MARK: - Lexicon
 
 struct LexiconSheet: View {

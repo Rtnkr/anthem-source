@@ -111,7 +111,10 @@ struct AnthemApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
             CommandGroup(before: .windowList) { ToolWindowCommands() }
-            CommandGroup(replacing: .help) { Button("Anthem Help") { state.sheet = .help }.keyboardShortcut("?", modifiers: .command) }
+            CommandGroup(replacing: .help) {
+                Button("Anthem Help") { state.sheet = .help }.keyboardShortcut("?", modifiers: .command)
+                Button("Licence & Acknowledgements") { state.sheet = .legal }
+            }
         }
 
         Settings { SettingsView().environmentObject(state) }
