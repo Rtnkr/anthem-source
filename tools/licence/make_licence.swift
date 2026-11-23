@@ -1,4 +1,4 @@
-// Makes Euthus Pro licence keys, signed with the private key in this Mac's login keychain ("Euthus licence signing").
+// Makes Anthem Pro licence keys, signed with the private key in this Mac's login keychain ("Euthus licence signing").
 //   swift tools/licence/make_licence.swift --init                    # once: create the key pair, print the public key
 //   swift tools/licence/make_licence.swift "Church name" email [YYYY-MM-DD]   # a key; no date = lifetime
 import CryptoKit
@@ -13,12 +13,12 @@ func keychain(_ args: [String]) -> (out: String, ok: Bool) {
 }
 func b64url(_ d: Data) -> String { d.base64EncodedString().replacingOccurrences(of: "+", with: "-").replacingOccurrences(of: "/", with: "_").replacingOccurrences(of: "=", with: "") }
 
-let service = "Euthus licence signing"
+let service = "Euthus licence signing"   // keychain item created before the rename; renaming it would lose the signing key
 let args = Array(CommandLine.arguments.dropFirst())
 if args.first == "--init" {
     if keychain(["find-generic-password", "-s", service, "-w"]).ok { print("A signing key already exists; not replacing it."); exit(1) }
     let key = Curve25519.Signing.PrivateKey()
-    guard keychain(["add-generic-password", "-s", service, "-a", "euthus", "-w", key.rawRepresentation.base64EncodedString()]).ok else { print("keychain write failed"); exit(1) }
+    guard keychain(["add-generic-password", "-s", service, "-a", "anthem", "-w", key.rawRepresentation.base64EncodedString()]).ok else { print("keychain write failed"); exit(1) }
     print("public key (put in Licence.swift):", key.publicKey.rawRepresentation.base64EncodedString())
     exit(0)
 }

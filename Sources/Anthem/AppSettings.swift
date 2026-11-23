@@ -27,7 +27,7 @@ struct AppSettings: Codable, Equatable {
     var speech = SpeechSettings()
     var voiceCommands = true
     var custom: [CustomCommand] = []
-    var link = true                     // share the live picture with other Euthus Macs on this network
+    var link = true                     // share the live picture with other Anthem Macs on this network
     var remoteControl = false           // OSC + web remote on the local network
     var oscPort = 8000
     var httpPort = 8080
@@ -36,7 +36,7 @@ struct AppSettings: Codable, Equatable {
     static func newKey() -> String { String((0..<16).map { _ in "abcdefghjkmnpqrstuvwxyz23456789".randomElement()! }) }
     var mediaFolder: String?           // images and videos offered as live backgrounds (Media panel)
     var stage = StageStyle()           // how the confidence (stage) screen looks
-    var logoFile: String?              // the Logo quick screen (a copy in Application Support/Euthus/Media)
+    var logoFile: String?              // the Logo quick screen (a copy in Application Support/Anthem/Media)
     var quickScreens: [Slide] = []
     var watchedOutputs: [String]?      // which outputs are watched beside Program; nil = the ones in use     // Proclaim-style quick screens: one click puts them on Program (text, picture or video)
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]

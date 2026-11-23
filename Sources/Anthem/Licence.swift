@@ -1,7 +1,7 @@
 import CryptoKit
 import Foundation
 
-/// Euthus Pro, checked offline: the key is `base64url(json).base64url(Ed25519 signature)`, made by
+/// Anthem Pro, checked offline: the key is `base64url(json).base64url(Ed25519 signature)`, made by
 /// tools/licence/make_licence.swift with the private key in the maker's keychain. No server, works without internet.
 struct Licence: Codable, Equatable {
     var name: String

@@ -1,6 +1,5 @@
 .build/
 VerseCast.app
-Euthus.app
 Anthem.app
 Anthem-Test.app
 dist/
@@ -17,4 +16,6 @@ tools/asr-lab/whisper_te.txt
 tools/asr-lab/clips/
 tools/asr-lab/runs/
 tools/asr-lab/models/
+# App bundles built before the rename
+Euthus.app
 Euthus-AI-Test.app

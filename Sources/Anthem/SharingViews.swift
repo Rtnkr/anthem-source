@@ -2,14 +2,14 @@ import AppKit
 import SwiftUI
 import UniformTypeIdentifiers
 
-extension UTType { static let euthus = UTType(exportedAs: "com.ratnakar.euthus.package") }
+extension UTType { static let anthem = UTType(exportedAs: "com.ratnakar.anthem.package") }
 
 // MARK: - AppState: export, import, sync
 
 extension AppState {
     func chooseImport() {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.euthus]
+        panel.allowedContentTypes = [.anthem]
         panel.message = "Choose an .anthem file to import."
         if panel.runModal() == .OK, let url = panel.url { openPackage(url) }
     }
@@ -23,7 +23,7 @@ extension AppState {
     func openPackage(_ url: URL) {
         Task {
             do {
-                importing = try await Task.detached { try EuthusPackage.read(url) }.value
+                importing = try await Task.detached { try AnthemPackage.read(url) }.value
                 sheet = .importPackage
             } catch { NSAlert(error: error).runModal() }
         }
@@ -31,7 +31,7 @@ extension AppState {
 
     /// Brings in the parts the operator ticked. Songs, decks and themes with the same id are replaced by the incoming copy;
     /// an incoming service replaces this Mac's service on that date. Nothing else is removed.
-    func importPackage(_ p: EuthusPackage, content: Bool, formatting: Bool, settings takeSettings: Bool) {
+    func importPackage(_ p: AnthemPackage, content: Bool, formatting: Bool, settings takeSettings: Bool) {
         if content {
             library.songs = Self.applying(Dictionary(p.songs.map { ($0.id.uuidString, Optional($0)) }) { $1 }, to: library.songs) { $0.id.uuidString }
             library.decks = Self.applying(Dictionary(p.decks.map { ($0.id.uuidString, Optional($0)) }) { $1 }, to: library.decks) { $0.id.uuidString }
@@ -107,7 +107,7 @@ struct ExportSheet: View {
             ?? state.planDate.formatted(date: .complete, time: .omitted)
     }
     private var summary: String {
-        let p = EuthusPackage.make(state, date: everything ? nil : key, formatting: false, settings: false)
+        let p = AnthemPackage.make(state, date: everything ? nil : key, formatting: false, settings: false)
         let items = p.plans.values.reduce(0) { $0 + $1.count }
         func n(_ c: Int, _ w: String) -> String { "\(c) \(w)\(c == 1 ? "" : "s")" }
         return everything ? "\(n(p.plans.count, "service")) · \(n(p.songs.count, "song")) · \(n(p.decks.count, "slide deck"))"
@@ -139,9 +139,9 @@ struct ExportSheet: View {
     }
 
     private func export() {
-        let p = EuthusPackage.make(state, date: everything ? nil : key, formatting: formatting, settings: settings)
+        let p = AnthemPackage.make(state, date: everything ? nil : key, formatting: formatting, settings: settings)
         let panel = NSSavePanel()
-        panel.allowedContentTypes = [.euthus]
+        panel.allowedContentTypes = [.anthem]
         let name = everything ? "Anthem library" : (state.library.planNames[key] ?? "Service") + " " + key
         panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-") + ".anthem"
         guard panel.runModal() == .OK, let url = panel.url else { return }
@@ -214,7 +214,7 @@ struct ImportSheet: View {
         }
     }
 
-    private func contentDetail(_ p: EuthusPackage) -> String {
+    private func contentDetail(_ p: AnthemPackage) -> String {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"
         let services = p.plans.keys.sorted().map { k in
             p.planNames[k] ?? f.date(from: k).map { $0.formatted(date: .abbreviated, time: .omitted) } ?? k

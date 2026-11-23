@@ -4,14 +4,14 @@ import OnnxRuntimeBindings
 
 /// Telugu speech recognition on this Mac: AI4Bharat IndicConformer (600M, MIT), its encoder quantised to 8-bit
 /// (650 MB), run with ONNX Runtime on the CPU (~35× real time). Writes Telugu script, numbers as words.
-/// Files live in Application Support/Euthus/Models/euthus-te (tools/asr-lab/euthus_te.py is the same pipeline in Python).
+/// Files live in Application Support/Anthem/Models/anthem-te (tools/asr-lab/anthem_te.py is the same pipeline in Python).
 final class TeluguASR: @unchecked Sendable {
     struct Word { let text: String; let start: Double; let end: Double }
 
-    static var folder: URL { AppPaths.supportDir.appendingPathComponent("Models/euthus-te", isDirectory: true) }
+    static var folder: URL { AppPaths.supportDir.appendingPathComponent("Models/anthem-te", isDirectory: true) }
     static var available: Bool { FileManager.default.fileExists(atPath: folder.appendingPathComponent("encoder.int8.onnx").path) }
     /// The model as one zip (tools/asr-lab/make_model_zip.sh), attached to a GitHub release of the public repo.
-    static let downloadURL = URL(string: "https://github.com/Rtnkr/euthus/releases/download/telugu-model-1/euthus-te-1.zip")!
+    static let downloadURL = URL(string: "https://github.com/Rtnkr/anthem/releases/download/telugu-model-1/anthem-te-1.zip")!
     static let downloadMB = 710
 
     private struct Config: Decodable {
@@ -231,7 +231,7 @@ final class TeluguModelDownload: NSObject, ObservableObject, URLSessionDownloadD
 
     nonisolated func urlSession(_ session: URLSession, downloadTask: URLSessionDownloadTask, didFinishDownloadingTo location: URL) {
         // The temp file vanishes when this returns: move it first, unpack after.
-        let zip = FileManager.default.temporaryDirectory.appendingPathComponent("euthus-te.zip")
+        let zip = FileManager.default.temporaryDirectory.appendingPathComponent("anthem-te.zip")
         try? FileManager.default.removeItem(at: zip)
         let moved = (try? FileManager.default.moveItem(at: location, to: zip)) != nil
         let ok = (downloadTask.response as? HTTPURLResponse)?.statusCode == 200

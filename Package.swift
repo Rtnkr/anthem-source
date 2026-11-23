@@ -2,7 +2,7 @@
 import PackageDescription
 
 let package = Package(
-    name: "Euthus",
+    name: "Anthem",
     platforms: [.macOS(.v14)],
     dependencies: [
         // Parakeet speech recognition (Core ML, runs on the Neural Engine). Apache-2.0.
@@ -13,11 +13,11 @@ let package = Package(
         .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", exact: "1.19.2")
     ],
     targets: [
-        .executableTarget(name: "Euthus",
+        .executableTarget(name: "Anthem",
                           dependencies: [.product(name: "FluidAudio", package: "FluidAudio"), .product(name: "Sparkle", package: "Sparkle"),
                                          .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager")],
-                          path: "Sources/Euthus"),
-        // The AI assistant connector (MCP over stdio); ships inside Euthus.app/Contents/MacOS.
-        .executableTarget(name: "euthus-mcp", path: "Sources/EuthusMCP")
+                          path: "Sources/Anthem"),
+        // The AI assistant connector (MCP over stdio); ships inside Anthem.app/Contents/MacOS.
+        .executableTarget(name: "anthem-mcp", path: "Sources/AnthemMCP")
     ]
 )

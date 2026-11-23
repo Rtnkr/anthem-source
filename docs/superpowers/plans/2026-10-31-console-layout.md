@@ -4,9 +4,9 @@
 
 **Goal:** Rebuild the Scriptures screen as Preview + Program monitors with one TAKE, red for on-air only, orange for Take only, tools in one menu.
 
-**Architecture:** All UI lives in `Sources/Euthus/MainView.swift` (screen) and `Sources/Euthus/Style.swift` (tokens, shared controls). `AppState` is not changed: Suggestions filters `state.detections` by kind; the toast watches the newest command/word detection. Old panels that the new ones replace are deleted, not kept.
+**Architecture:** All UI lives in `Sources/Anthem/MainView.swift` (screen) and `Sources/Anthem/Style.swift` (tokens, shared controls). `AppState` is not changed: Suggestions filters `state.detections` by kind; the toast watches the newest command/word detection. Old panels that the new ones replace are deleted, not kept.
 
-**Tech Stack:** SwiftUI, macOS 26, SwiftPM. No test target exists; verification is `swift build` and a self-snapshot (`VC_SNAP=<png> VC_DEMO=1 .build/debug/Euthus`), which never links to the real running app.
+**Tech Stack:** SwiftUI, macOS 26, SwiftPM. No test target exists; verification is `swift build` and a self-snapshot (`VC_SNAP=<png> VC_DEMO=1 .build/debug/Anthem`), which never links to the real running app.
 
 **Spec:** `docs/superpowers/specs/2026-10-31-console-layout-design.md`
 
@@ -30,14 +30,14 @@
 
 ### Task 1: Tokens and dead control removal (Style.swift)
 
-**Files:** Modify `Sources/Euthus/Style.swift`
+**Files:** Modify `Sources/Anthem/Style.swift`
 
 - [ ] Add `static let selected = Color.white.opacity(0.14)` to `UI`.
 - [ ] Delete `struct TopIcon` (replaced by the Tools menu in Task 2). Task 2 removes its only callers in the same commit series; build will fail between tasks, so commit Tasks 1+2 together.
 
 ### Task 2: Top bar (MainView.swift `topBar`)
 
-**Files:** Modify `Sources/Euthus/MainView.swift` (`topBar`)
+**Files:** Modify `Sources/Anthem/MainView.swift` (`topBar`)
 
 - [ ] Tabs: selected background `UI.selected`, not `UI.accent`.
 - [ ] Replace LIVE button with ON AIR: `PillButtonStyle(fill: state.outputsLive ? UI.live : UI.raised)`, label `Text(state.outputsLive ? "ON AIR" : "PAUSED")` with the dot; width 92, height 38. Same `.help` text.
@@ -47,7 +47,7 @@
 
 ### Task 3: Monitors row (MainView.swift)
 
-**Files:** Modify `Sources/Euthus/MainView.swift`: delete `LiveDisplayPanel`, `MainOutputPanel`, `PreviewPanel`; add `PreviewMonitor`, `ProgramMonitor`.
+**Files:** Modify `Sources/Anthem/MainView.swift`: delete `LiveDisplayPanel`, `MainOutputPanel`, `PreviewPanel`; add `PreviewMonitor`, `ProgramMonitor`.
 
 **Interfaces:** `struct PreviewMonitor: View` (no params). `struct ProgramMonitor: View { let openLexicon: () -> Void }`, keeps `@State which = "main"`.
 
@@ -59,7 +59,7 @@
 
 ### Task 4: Right column (MainView.swift)
 
-**Files:** Modify `Sources/Euthus/MainView.swift`: rename `DetectionsPanel` → `SuggestionsPanel`, replace `TranscriptPanel` with `TranscriptBar`; `QueuePanel` unchanged.
+**Files:** Modify `Sources/Anthem/MainView.swift`: rename `DetectionsPanel` → `SuggestionsPanel`, replace `TranscriptPanel` with `TranscriptBar`; `QueuePanel` unchanged.
 
 **Interfaces:** `struct SuggestionsPanel: View` (no params; lexicon handled by toast). `struct TranscriptBar: View` with `@State private var expanded = false`.
 
@@ -77,7 +77,7 @@
 
 ### Task 6: Toast for commands and word studies (new file)
 
-**Files:** Create `Sources/Euthus/DetectionToast.swift`; modify `ProgramMonitor` to overlay it at `.bottom`.
+**Files:** Create `Sources/Anthem/DetectionToast.swift`; modify `ProgramMonitor` to overlay it at `.bottom`.
 
 **Interfaces:** `struct DetectionToast: View { let openLexicon: () -> Void }`.
 
@@ -86,6 +86,6 @@
 
 ### Task 7: Snapshot verification
 
-- [ ] `swift build` (debug). Run `VC_SNAP=/private/tmp/claude-501/-Users-ratnakarb/6f0e7f8d-0e61-42f2-bea3-440d685c513d/scratchpad/console.png VC_DEMO=1 .build/debug/Euthus &` then wait for the file, kill the process. Read the PNG.
+- [ ] `swift build` (debug). Run `VC_SNAP=/private/tmp/claude-501/-Users-ratnakarb/6f0e7f8d-0e61-42f2-bea3-440d685c513d/scratchpad/console.png VC_DEMO=1 .build/debug/Anthem &` then wait for the file, kill the process. Read the PNG.
 - [ ] Check against Review Focus 1–4 by eye: ON AIR red, Program red border, John 3:16 marked in list, three suggestions, transcript collapsed, no duplicate canvas beyond Preview+Program.
 - [ ] Commit any proportion tweaks: "Console: tune proportions from snapshot".

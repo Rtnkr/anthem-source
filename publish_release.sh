@@ -4,8 +4,9 @@
 # Usage: bump CFBundleShortVersionString + CFBundleVersion in Info.plist, add its section to CHANGELOG.md, quit Anthem, then ./publish_release.sh
 set -e
 cd "$(dirname "$0")"
-if pgrep -f "Contents/MacOS/Euthus$" >/dev/null; then echo "Quit Anthem first: the build replaces the app under it."; exit 1; fi
-REPO=${REPO:-Rtnkr/euthus}
+# "Euthus" is the executable of a copy built before the rename.
+if pgrep -f "Contents/MacOS/(Anthem|Euthus)$" >/dev/null; then echo "Quit Anthem first: the build replaces the app under it."; exit 1; fi
+REPO=${REPO:-Rtnkr/anthem}
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
 TOOLS=.build/sparkle-tools
 if [[ ! -x $TOOLS/bin/generate_appcast ]]; then

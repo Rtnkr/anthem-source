@@ -2,7 +2,7 @@ import AppKit
 import AVFoundation
 import SwiftUI
 
-/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=alerts|outputs|help|lexicon] [VC_LIGHT=1] [VC_DEMO=1] open -n Euthus.app`
+/// Developer aid: `VC_SNAP=/tmp/x.png [VC_TAB=slides] [VC_SHEET=alerts|outputs|help|lexicon] [VC_LIGHT=1] [VC_DEMO=1] open -n Anthem.app`
 /// makes the app render its own window to a PNG and quit. No effect unless VC_SNAP is set.
 @MainActor
 enum DebugSnapshot {
@@ -48,7 +48,7 @@ enum DebugSnapshot {
 
     static func run(state: AppState) async {
         guard let path else { return }
-        // `VC_SHARETEST=1` checks .euthus export/import and folder sync in a scratch folder.
+        // `VC_SHARETEST=1` checks .anthem export/import and folder sync in a scratch folder.
         if ProcessInfo.processInfo.environment["VC_SHARETEST"] != nil {
             print(SharingSelfTest.run() ? "sharetest: all pass" : "sharetest: FAILURES"); fflush(stdout)
             NSApp.terminate(nil); return

@@ -254,16 +254,20 @@ final class ThemeStore: ObservableObject {
 }
 
 enum AppPaths {
-    /// The app's data folder. It used to be called "VerseCast": the first time, the old one is copied across (and left alone).
+    /// The app's data folder. It used to be called "Euthus" (and before that "VerseCast"): the first time, the newest old
+    /// one is copied across (and left alone, so a copy of the old version still finds its data).
     static let supportDir: URL = {
         let fm = FileManager.default
         let base = fm.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-        let dir = base.appendingPathComponent("Euthus", isDirectory: true)
-        let old = base.appendingPathComponent("VerseCast", isDirectory: true)
-        if !fm.fileExists(atPath: dir.path), fm.fileExists(atPath: old.path) {
-            do { try fm.copyItem(at: old, to: dir); Log.write("copied the old VerseCast data folder to Anthem") }
-            catch { Log.write("couldn't copy the old VerseCast data folder: \(error.localizedDescription)") }
+        let dir = base.appendingPathComponent("Anthem", isDirectory: true)
+        if !fm.fileExists(atPath: dir.path),
+           let old = ["Euthus", "VerseCast"].map({ base.appendingPathComponent($0, isDirectory: true) }).first(where: { fm.fileExists(atPath: $0.path) }) {
+            do { try fm.copyItem(at: old, to: dir); Log.write("copied the old \(old.lastPathComponent) data folder to Anthem") }
+            catch { Log.write("couldn't copy the old \(old.lastPathComponent) data folder: \(error.localizedDescription)") }
         }
+        // The Telugu model's folder had the old name too.
+        let model = dir.appendingPathComponent("Models/anthem-te"), oldModel = dir.appendingPathComponent("Models/euthus-te")
+        if !fm.fileExists(atPath: model.path), fm.fileExists(atPath: oldModel.path) { try? fm.moveItem(at: oldModel, to: model) }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)
         return dir
     }()

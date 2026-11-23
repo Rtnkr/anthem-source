@@ -200,7 +200,7 @@ enum PhoneRemote {
     <script>
     window.onerror=(m)=>toast('Remote page error: '+m);window.onunhandledrejection=e=>toast('Remote page error: '+e.reason);
     const K=new URLSearchParams(location.search).get('key')||'';
-    const H={'Content-Type':'application/json','X-Euthus-Key':K};
+    const H={'Content-Type':'application/json','X-Anthem-Key':K};
     let S={},L=null,C=null,tab='service',open=null,filter='',typing=null,mode='pictures';
     try{tab=location.hash.slice(1)||localStorage.getItem('tab')||'service';mode=localStorage.getItem('mode')||'pictures'}catch(e){}
     const $=id=>document.getElementById(id);

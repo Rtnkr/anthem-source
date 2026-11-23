@@ -1,4 +1,4 @@
-"""Local Telugu speech helper for Euthus. POST raw 16 kHz mono float32 bytes to /transcribe -> {"text","words":[{"w","t"}],"ms"}.
+"""Local Telugu speech helper for Anthem. POST raw 16 kHz mono float32 bytes to /transcribe -> {"text","words":[{"w","t"}],"ms"}.
 Run: .venv/bin/python te_server.py [port]   (loads the model once; ~6 GB RAM)"""
 import json, sys, time, threading
 import numpy as np, torch

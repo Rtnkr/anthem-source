@@ -1,4 +1,4 @@
-"""Score what Euthus showed against truth/refs.tsv.
+"""Score what Anthem showed against truth/refs.tsv.
 Usage: score.py <clip> <shown.txt> [--kind full|all]
 A reference is hit when a verse from it (or, for a chapter, any verse of it) is shown from 5 s before to 40 s after it
 was said. A shown verse that matches no reference said around then is a false show.  Exits non-zero below target."""

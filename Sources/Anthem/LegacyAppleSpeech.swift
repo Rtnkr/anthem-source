@@ -19,7 +19,7 @@ final class LegacyAppleSpeech {
     private var stopping = false
 
     init(localeID: String, vocabulary: [String]) async throws {
-        func fail(_ s: String) -> NSError { NSError(domain: "Euthus", code: 3, userInfo: [NSLocalizedDescriptionKey: s]) }
+        func fail(_ s: String) -> NSError { NSError(domain: "Anthem", code: 3, userInfo: [NSLocalizedDescriptionKey: s]) }
         guard let r = SFSpeechRecognizer(locale: Locale(identifier: localeID)) else { throw fail("Apple's recogniser doesn't support \(localeID).") }
         // Nothing leaves the room: no server fallback.
         guard r.supportsOnDeviceRecognition else { throw fail("Apple's on-device recogniser for \(localeID) needs macOS 26; use Parakeet.") }
@@ -27,7 +27,7 @@ final class LegacyAppleSpeech {
             await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { _ in c.resume() } }
         }
         guard SFSpeechRecognizer.authorizationStatus() == .authorized else {
-            throw fail("Speech Recognition is off for Euthus. Open System Settings → Privacy & Security → Speech Recognition and switch it on.")
+            throw fail("Speech Recognition is off for Anthem. Open System Settings → Privacy & Security → Speech Recognition and switch it on.")
         }
         recognizer = r
         self.vocabulary = vocabulary

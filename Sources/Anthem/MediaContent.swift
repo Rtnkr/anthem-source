@@ -142,7 +142,7 @@ enum SlideImport {
         return (slides, failed)
     }
 
-    /// Pictures and videos are copied into Application Support/Euthus/Media, so moving or renaming the original never
+    /// Pictures and videos are copied into Application Support/Anthem/Media, so moving or renaming the original never
     /// breaks a slide. On the same disk APFS clones the file, so even a 4K video takes no extra space.
     nonisolated static func adopt(_ url: URL) -> URL {
         let fm = FileManager.default
@@ -155,7 +155,7 @@ enum SlideImport {
         return (try? fm.copyItem(at: url, to: out)) != nil ? out : url   // a failed copy keeps the original path
     }
 
-    /// Where imported pages live (Application Support/Euthus/Slides).
+    /// Where imported pages live (Application Support/Anthem/Slides).
     static var dir: URL {
         let d = AppPaths.supportDir.appendingPathComponent("Slides", isDirectory: true)
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)

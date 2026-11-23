@@ -6,9 +6,10 @@ import SwiftUI
 @MainActor
 final class AppState: ObservableObject {
     /// Where to look for Bibles before the operator picks a folder: the original toolkit folder, or the
-    /// "Euthus Bibles" folder the release zip carries (copied into Documents on a second Mac).
+    /// "Anthem Bibles" folder the release zip carries (copied into Documents on a second Mac).
     static var defaultFolder: String {
         let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
+        // "Euthus Bibles" and "VerseCast Bibles": folders copied into Documents under the app's older names.
         let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "Anthem Bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[1]
     }
@@ -25,7 +26,7 @@ final class AppState: ObservableObject {
     @Published var selectedID = "NKJV" { didSet { if selectedID != oldValue { linkedTranslationMissing = nil } } }
     @Published var folder = URL(fileURLWithPath: UserDefaults.standard.string(forKey: "folder") ?? AppState.defaultFolder)
     @Published var loading = false
-    @Published var unreadableBibles: [String] = []     // files in the Bible folder that are not a Bible Euthus can read
+    @Published var unreadableBibles: [String] = []     // files in the Bible folder that are not a Bible Anthem can read
 
     // Settings + outputs
     @Published var settings = AppSettings() { didSet { settingsChanged(old: oldValue) } }
@@ -208,8 +209,8 @@ final class AppState: ObservableObject {
     let link = LinkService()
     let remote = RemoteControl()
     let sync = SyncService()
-    /// A .euthus file opened and waiting for the operator to pick what to bring in (the Import sheet).
-    @Published var importing: EuthusPackage?
+    /// A .anthem file opened and waiting for the operator to pick what to bring in (the Import sheet).
+    @Published var importing: AnthemPackage?
     /// A linked Mac switched to a translation this Mac doesn't have; keep reporting it rather than overriding theirs.
     private var linkedTranslationMissing: String?
     private let windows = OutputWindows()
@@ -245,7 +246,7 @@ final class AppState: ObservableObject {
     static let proEnforced = false
     var isPro: Bool { !Self.proEnforced || licence != nil }
 
-    /// Saves and applies a pasted key; false if it isn't a valid Euthus Pro key.
+    /// Saves and applies a pasted key; false if it isn't a valid Anthem Pro key.
     func enterLicence(_ key: String) -> Bool {
         guard let l = Licence.verify(key) else { return false }
         Licence.saved = key.trimmingCharacters(in: .whitespacesAndNewlines); licence = l
@@ -413,7 +414,7 @@ final class AppState: ObservableObject {
         if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
         reload()
         applyOutputs()
-        openPendingFiles()      // a .euthus file double-clicked while Euthus wasn't running
+        openPendingFiles()      // a .anthem file double-clicked while Anthem wasn't running
     }
 
     static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }

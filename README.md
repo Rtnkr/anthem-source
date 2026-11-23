@@ -16,7 +16,7 @@ model needs macOS 26). Parakeet, the default, is unchanged; on Intel Macs it run
 
 ## Install
 
-Download the latest DMG from [Releases](https://github.com/Rtnkr/euthus/releases), drag Anthem to Applications and open it.
+Download the latest DMG from [Releases](https://github.com/Rtnkr/anthem/releases), drag Anthem to Applications and open it.
 macOS will say it cannot verify the developer: open System Settings → Privacy & Security and click **Open Anyway**.
 That happens once; later versions arrive through **Anthem → Check for Updates…**.
 
@@ -28,7 +28,7 @@ in Documents › Anthem Bibles, or choose a folder in Settings → Scripture. Us
 Open `Package.swift` in Xcode, or:
 
 ```
-swift build            # debug binary in .build/debug/Euthus (the target keeps its old name)
+swift build            # debug binary in .build/debug/Anthem
 ./build_app.sh         # Anthem.app (ad-hoc signed)
 ```
 

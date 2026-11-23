@@ -3,12 +3,12 @@
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:executing-plans. Steps use checkbox syntax.
 
 **Goal:** Replace the hand-drawn chrome with NavigationSplitView, toolbar, inspector, menu commands, a Settings scene and two windows, following the system appearance.
-**Architecture:** Tokens in Style.swift become semantic so every file adapts. MainView becomes the split view + toolbar + inspector; the top bar is deleted. EuthusApp owns the scenes and commands; `AppState` gains `sheet` and `showInspector` so menus can drive them. SettingsSheet becomes a `SettingsView` for the Settings scene. ThemeDesignerView loses its `close` parameter.
+**Architecture:** Tokens in Style.swift become semantic so every file adapts. MainView becomes the split view + toolbar + inspector; the top bar is deleted. AnthemApp owns the scenes and commands; `AppState` gains `sheet` and `showInspector` so menus can drive them. SettingsSheet becomes a `SettingsView` for the Settings scene. ThemeDesignerView loses its `close` parameter.
 **Tech Stack:** SwiftUI, macOS 26 SDK (27.0 installed). No test target: `swift build` + VC_SNAP snapshot.
 **Spec:** docs/superpowers/specs/2026-10-31-native-mac-design.md
 
 ## Global Constraints
-- Operator window title stays "Euthus" (DebugSnapshot finds it by title). `Tab` raw values unchanged.
+- Operator window title stays "Anthem" (DebugSnapshot finds it by title). `Tab` raw values unchanged.
 - No `.preferredColorScheme`, `.tint(UI.accent)`, `.focusEffectDisabled()` left in the app.
 - Never run build_app.sh or point a test copy at real outputs.
 
@@ -24,11 +24,11 @@
 - [ ] Prominent pills (5 sites: MainView:150,242; SlidesSongsView:60; SettingsViews:429; ThemeDesignerView:35) → `.buttonStyle(.borderedProminent)`.
 - [ ] `swift build`. Commit "Native: semantic colours and system text styles".
 
-### Task 2: App scenes and commands (EuthusApp.swift, AppState.swift, ThemeDesignerView.swift, SettingsViews.swift)
+### Task 2: App scenes and commands (AnthemApp.swift, AppState.swift, ThemeDesignerView.swift, SettingsViews.swift)
 - [ ] `AppState`: `@Published var sheet: Sheet?`, `@Published var showInspector = true`. `Sheet` enum → `outputs, alerts, help, lexicon`.
 - [ ] `ThemeDesignerView`: drop `close`, the Close button, `.background(UI.bg)`, `.preferredColorScheme`.
 - [ ] `SettingsSheet` → `struct SettingsView: View` = `TabView` of six pages, each `ScrollView { Page() }.tabItem { Label(name, systemImage:) }`, `.frame(width: 760, height: 560)`.
-- [ ] `EuthusApp.body`: `Window("Euthus", id: "operator")` unchanged content; `.commands { OutputCommands; View inspector; Window Studio/Themes; Help }`; `Settings { SettingsView().environmentObject(state) }`; `Window("Studio", id: "studio") { SermonsView() }` 1100×720 default; `Window("Theme Designer", id: "themes") { ThemeDesignerView() }` 1240×780 default.
+- [ ] `AnthemApp.body`: `Window("Anthem", id: "operator")` unchanged content; `.commands { OutputCommands; View inspector; Window Studio/Themes; Help }`; `Settings { SettingsView().environmentObject(state) }`; `Window("Studio", id: "studio") { SermonsView() }` 1100×720 default; `Window("Theme Designer", id: "themes") { ThemeDesignerView() }` 1240×780 default.
 - [ ] `swift build`. Commit "Native: Settings scene, Studio and Theme Designer windows, Output menu".
 
 ### Task 3: Split view, toolbar, inspector (MainView.swift)
@@ -41,4 +41,4 @@
 - [ ] `swift build`. Commit "Native: sidebar, toolbar, inspector and resizable split replace the custom chrome".
 
 ### Task 4: Snapshot
-- [ ] `VC_SNAP=… VC_DEMO=1 .build/debug/Euthus`; read PNG; check Review Focus 1 and 4 by eye; tune; commit "Native: tune from snapshot".
+- [ ] `VC_SNAP=… VC_DEMO=1 .build/debug/Anthem`; read PNG; check Review Focus 1 and 4 by eye; tune; commit "Native: tune from snapshot".

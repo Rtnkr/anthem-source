@@ -289,7 +289,7 @@ struct RemoteSettings: View {
                 }.padding(.top, 6)
                 HStack(spacing: 6) {
                     Text("Web API").font(.headline)
-                    InfoButton(text: "Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=…\nSame actions as OSC.", mono: true)
+                    InfoButton(text: "Add the key as the X-Anthem-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=…\nSame actions as OSC.", mono: true)
                 }
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
@@ -327,7 +327,7 @@ struct DataSettings: View {
             }
             SettingRow(title: "Diagnostic log", detail: "What the recognizer heard.") {
                 Button("Show in Finder") {
-                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Euthus.log")])
+                    NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Anthem.log")])
                 }.buttonStyle(PillButtonStyle())
             }
         }

@@ -46,7 +46,7 @@ final class OutputWindows {
     }
 
     func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
-        // The operator's screen: where the Euthus window is, or the main screen while that window is off-screen or closed.
+        // The operator's screen: where the Anthem window is, or the main screen while that window is off-screen or closed.
         let operatorScreen = (NSApp.windows.first { $0.title == "Anthem" }?.screen ?? NSScreen.main ?? NSScreen.screens.first)
             .flatMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }?.uint32Value
         for (id, title, cfg) in outputs {

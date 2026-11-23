@@ -1,9 +1,9 @@
 import Foundation
 
-// euthus-mcp: lets Claude (Desktop or Code), ChatGPT or any MCP client run Euthus.
+// anthem-mcp: lets Claude (Desktop or Code), ChatGPT or any MCP client run Anthem.
 // Speaks MCP over stdio (one JSON-RPC message per line) and passes each tool call to the running app's
-// web remote (Settings → Remote control must be on). Port and key come from Euthus's own settings;
-// EUTHUS_URL / EUTHUS_KEY override them (tests).
+// web remote (Settings → Remote control must be on). Port and key come from Anthem's own settings;
+// ANTHEM_URL / ANTHEM_KEY override them (tests).
 
 let lyricsHelp = """
 Lyrics: sections separated by a blank line; a section may start with a label line ending in ":" ("Verse 1:", "Chorus:"). \
@@ -16,29 +16,29 @@ func tool(_ name: String, _ desc: String, _ props: [String: Any], required: [Str
 }
 
 let tools: [[String: Any]] = [
-    tool("euthus_overview", """
-    Start here. Returns the service plan for a date (default: the one open in Euthus), the songs and decks in the library \
+    tool("anthem_overview", """
+    Start here. Returns the service plan for a date (default: the one open in Anthem), the songs and decks in the library \
     (with ids), themes, Bible translations, and what is on screen.
     """, ["date": str("Service date yyyy-MM-dd (optional)")]),
-    tool("euthus_get", "A song's full lyrics, or a deck's slides, by id.", ["id": str("Song or deck id")], required: ["id"]),
-    tool("euthus_save_song", "Add a song (title + lyrics), or change one when id is given (fields left out stay as they are). " + lyricsHelp, [
+    tool("anthem_get", "A song's full lyrics, or a deck's slides, by id.", ["id": str("Song or deck id")], required: ["id"]),
+    tool("anthem_save_song", "Add a song (title + lyrics), or change one when id is given (fields left out stay as they are). " + lyricsHelp, [
         "id": str("Existing song id to replace (omit for a new song)"), "title": str("Title"), "author": str("Author"),
         "key": str("Musical key, e.g. G"), "ccli": str("CCLI number"), "lyrics": str("Lyrics, see description"),
         "arrangement": str("Song order, comma separated section names"),
     ]),
-    tool("euthus_find_song", """
-    Search Ultimate Guitar for a worship song's chords and lyrics (the same search as Euthus's Import button). \
+    tool("anthem_find_song", """
+    Search Ultimate Guitar for a worship song's chords and lyrics (the same search as Anthem's Import button). \
     Returns up to 10 versions with rating and votes; pick the best-rated "Chords" match for the right artist.
     """, ["query": str("Song title only (Ultimate Guitar finds nothing when the artist is mixed in)"),
           "artist": str("Artist, to keep only their versions (optional)")], required: ["query"]),
-    tool("euthus_import_song", """
-    Import a song found with euthus_find_song into the library (chords and lyrics, sections labelled). Returns its id and \
-    section names; set a song order afterwards with euthus_save_song (id + arrangement) if the user asks for one. \
+    tool("anthem_import_song", """
+    Import a song found with anthem_find_song into the library (chords and lyrics, sections labelled). Returns its id and \
+    section names; set a song order afterwards with anthem_save_song (id + arrangement) if the user asks for one. \
     Use this for existing published songs rather than writing their lyrics out.
-    """, ["url": str("The url from euthus_find_song"), "title": str("Title to use (optional)")], required: ["url"]),
-    tool("euthus_save_deck", """
+    """, ["url": str("The url from anthem_find_song"), "title": str("Title to use (optional)")], required: ["url"]),
+    tool("anthem_save_deck", """
     Add a slide deck (announcements, sermon points…), or replace one when id is given. Each slide: kind is title, point, text, \
-    verse (needs ref like "Romans 8:28"), or media (needs media: a picture/video file path, e.g. one from euthus_make_graphic).
+    verse (needs ref like "Romans 8:28"), or media (needs media: a picture/video file path, e.g. one from anthem_make_graphic).
     """, [
         "id": str("Existing deck id to replace (omit for new)"), "title": str("Deck title"),
         "slides": ["type": "array", "items": ["type": "object", "properties": [
@@ -46,11 +46,11 @@ let tools: [[String: Any]] = [
             "ref": str("Bible reference for verse slides"), "media": str("File path for media slides"),
         ]]],
     ], required: ["title", "slides"]),
-    tool("euthus_set_service", """
-    Replace the whole service order for a date (read it first with euthus_overview to keep what should stay). Items in order; \
+    tool("anthem_set_service", """
+    Replace the whole service order for a date (read it first with anthem_overview to keep what should stay). Items in order; \
     kind is one of: section (a header like "Worship"; seconds>0 makes its pictures/decks loop), song (refID = song id), \
     deck (refID = deck id; seconds = auto-advance), scripture (ref like "Psalm 23"), sermon, countdown (at = "HH:mm"), \
-    media (media = file path). Keep an item's id to keep it. Euthus switches to this date so the operator sees it.
+    media (media = file path). Keep an item's id to keep it. Anthem switches to this date so the operator sees it.
     """, [
         "date": str("Service date yyyy-MM-dd"), "name": str("Service name, e.g. Christmas Sunday"),
         "items": ["type": "array", "items": ["type": "object", "properties": [
@@ -60,8 +60,8 @@ let tools: [[String: Any]] = [
             "at": str("Countdown target time HH:mm"), "media": str("File path"),
         ], "required": ["kind"]]],
     ], required: ["date", "items"]),
-    tool("euthus_make_graphic", """
-    Design a 1920×1080 slide graphic (announcement, sermon title, event promo) as one self-contained HTML page and Euthus \
+    tool("anthem_make_graphic", """
+    Design a 1920×1080 slide graphic (announcement, sermon title, event promo) as one self-contained HTML page and Anthem \
     draws it to a PNG. Use <body style="margin:0;width:1920px;height:1080px;overflow:hidden">, inline CSS; Google Fonts and \
     https images (e.g. images.unsplash.com photo URLs) load. Text must be large enough to read across a church (≥ 48px). \
     With deck, the picture is added as a slide to that deck (by id or title; created if missing). Returns the file path and \
@@ -69,26 +69,27 @@ let tools: [[String: Any]] = [
     """, [
         "html": str("Complete HTML page"), "title": str("Slide name"), "deck": str("Deck id or title to add it to (optional)"),
     ], required: ["html"]),
-    tool("euthus_delete", "Delete a song or deck from the library (the library is backed up first).", ["id": str("Song or deck id")], required: ["id"]),
-    tool("euthus_control", """
+    tool("anthem_delete", "Delete a song or deck from the library (the library is backed up first).", ["id": str("Song or deck id")], required: ["id"]),
+    tool("anthem_control", """
     Drive the live screens. Actions: plan (value = service item id: show it), slide (value = "<song or deck id>:<index from 0>"), \
     goto (value = Bible reference: show it), next, prev, nextslide, prevslide, show, hide, black (on/off), live (on/off), \
     theme (value = theme name), translation (value = id), alert (value = text; empty hides), mode (auto/manual).
     """, ["action": str("Action name"), "value": str("Value, when the action takes one")], required: ["action"]),
-    tool("euthus_look", """
+    tool("anthem_look", """
     See a picture: what the main screen shows now (default), or one slide of a song/deck (id + index), or a service item (item).
     """, ["id": str("Song or deck id"), "index": ["type": "integer", "description": "Slide index from 0"], "item": str("Service item id")]),
 ]
 
-// MARK: Talking to Euthus
+// MARK: Talking to Anthem
 
 struct Remote {
     let base: String, key: String
     static func find() -> Result<Remote, Failure> {
         let env = ProcessInfo.processInfo.environment
-        if let url = env["EUTHUS_URL"] { return .success(Remote(base: url, key: env["EUTHUS_KEY"] ?? "")) }
-        // CFPreferences, not UserDefaults(suiteName:): inside Euthus.app this helper shares the app's bundle id,
+        if let url = env["ANTHEM_URL"] { return .success(Remote(base: url, key: env["ANTHEM_KEY"] ?? "")) }
+        // CFPreferences, not UserDefaults(suiteName:): inside Anthem.app this helper shares the app's bundle id,
         // and UserDefaults refuses a suite named after its own bundle.
+        // The bundle id kept its pre-rename value (com.ratnakar.euthus), so the saved settings live there.
         guard let data = CFPreferencesCopyAppValue("settings-v2" as CFString, "com.ratnakar.euthus" as CFString) as? Data,
               let s = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
             return .failure(Failure("Anthem settings not found — open Anthem once on this Mac."))
@@ -101,7 +102,7 @@ struct Remote {
 
     func call(_ path: String, json: [String: Any]? = nil) -> Result<Data, Failure> {
         var req = URLRequest(url: URL(string: base + path)!, timeoutInterval: 40)
-        req.setValue(key, forHTTPHeaderField: "X-Euthus-Key")
+        req.setValue(key, forHTTPHeaderField: "X-Anthem-Key")
         if let json {
             req.httpMethod = "POST"
             req.httpBody = try? JSONSerialization.data(withJSONObject: json)
@@ -139,15 +140,15 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
     switch Remote.find() { case .success(let r): remote = r; case .failure(let e): return ([["type": "text", "text": e.text]], true) }
     func ai(_ body: [String: Any]) -> ([[String: Any]], Bool) { text(remote.call("/api/ai", json: body)) }
     switch name {
-    case "euthus_overview": return ai(["op": "overview", "date": args["date"] ?? NSNull()])
-    case "euthus_get": return ai(["op": "get", "id": args["id"] ?? ""])
-    case "euthus_save_song": return ai(["op": "song", "song": args])
-    case "euthus_save_deck": return ai(["op": "deck", "deck": args])
-    case "euthus_set_service": return ai(args.merging(["op": "service"]) { $1 })
-    case "euthus_find_song": return ai(args.merging(["op": "findsong"]) { $1 })
-    case "euthus_import_song": return ai(args.merging(["op": "importsong"]) { $1 })
-    case "euthus_delete": return ai(["op": "delete", "id": args["id"] ?? ""])
-    case "euthus_make_graphic":
+    case "anthem_overview": return ai(["op": "overview", "date": args["date"] ?? NSNull()])
+    case "anthem_get": return ai(["op": "get", "id": args["id"] ?? ""])
+    case "anthem_save_song": return ai(["op": "song", "song": args])
+    case "anthem_save_deck": return ai(["op": "deck", "deck": args])
+    case "anthem_set_service": return ai(args.merging(["op": "service"]) { $1 })
+    case "anthem_find_song": return ai(args.merging(["op": "findsong"]) { $1 })
+    case "anthem_import_song": return ai(args.merging(["op": "importsong"]) { $1 })
+    case "anthem_delete": return ai(["op": "delete", "id": args["id"] ?? ""])
+    case "anthem_make_graphic":
         let r = remote.call("/api/ai", json: args.merging(["op": "graphic"]) { $1 })
         var (content, err) = text(r)
         // Show the assistant its own work, so it can fix text that is cut off or hard to read.
@@ -158,9 +159,9 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
             content.append(["type": "text", "text": "(no preview: pass deck to see it)"]); err = false
         }
         return (content, err)
-    case "euthus_control":
+    case "anthem_control":
         return text(remote.call("/api/control", json: ["action": args["action"] ?? "", "value": args["value"].map { "\($0)" } ?? ""]))
-    case "euthus_look":
+    case "anthem_look":
         let path: String
         if let item = args["item"] as? String { path = "/api/thumb.jpg?item=\(item)" }
         else if let id = args["id"] as? String { path = "/api/thumb.jpg?id=\(id)&i=\(args["index"] as? Int ?? 0)" }
@@ -189,8 +190,8 @@ while let line = readLine(strippingNewline: true) {
     case "initialize":
         reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                            "capabilities": ["tools": [:]],
-                           "serverInfo": ["name": "euthus", "version": "1.0"],
-                           "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call euthus_overview first."])
+                           "serverInfo": ["name": "anthem", "version": "1.0"],
+                           "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call anthem_overview first."])
     case "ping": reply(id, result: [:])
     case "tools/list": reply(id, result: ["tools": tools])
     case "tools/call":

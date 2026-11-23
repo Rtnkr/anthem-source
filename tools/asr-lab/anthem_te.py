@@ -1,7 +1,7 @@
-"""The exact pipeline Euthus runs (models/euthus-te): numpy log-mel (no torch), int8 encoder + CTC head, greedy CTC.
-Same output as indic_tsv.py. Usage: euthus_te.py in.wav out.tsv [--check] (--check compares features with NeMo's)"""
+"""The exact pipeline Anthem runs (models/anthem-te): numpy log-mel (no torch), int8 encoder + CTC head, greedy CTC.
+Same output as indic_tsv.py. Usage: anthem_te.py in.wav out.tsv [--check] (--check compares features with NeMo's)"""
 import sys, json, time, numpy as np, librosa, onnxruntime as ort
-D = "models/euthus-te"
+D = "models/anthem-te"
 cfg = json.load(open(f"{D}/config.json"))
 window = np.fromfile(f"{D}/window.f32", dtype="<f4")
 mel = np.fromfile(f"{D}/mel.f32", dtype="<f4").reshape(257, 80)

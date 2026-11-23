@@ -150,7 +150,7 @@ struct SpeechSettings: Codable, Equatable {
     var gainDB = 0.0
     var noiseCancellation = false
     var localeID = SpeechSettings.defaultLocale()
-    /// The speaker's language is one Euthus reads through its own word lists (Telugu), not as English.
+    /// The speaker's language is one Anthem reads through its own word lists (Telugu), not as English.
     var speaksIndian: Bool { IndicSpeech.lexicon(for: localeID) != nil }
     var engine = EngineMode.parakeet
 
@@ -290,7 +290,7 @@ final class SpeechEngine: ObservableObject {
                 }
                 let format = engine.inputNode.outputFormat(forBus: 0)
                 guard format.sampleRate > 0, format.channelCount > 0 else {
-                    throw NSError(domain: "Euthus", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone isn't providing audio."])
+                    throw NSError(domain: "Anthem", code: 1, userInfo: [NSLocalizedDescriptionKey: "The selected microphone isn't providing audio."])
                 }
                 let pipe = self.pipe
                 engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: format) { buffer, _ in pipe.handle(buffer) }
@@ -307,7 +307,7 @@ final class SpeechEngine: ObservableObject {
                 log("audio start attempt \(n + 1) failed (vp=\(plan.voiceProcessing), device=\(plan.device?.name ?? "default")): \(error)")
             }
         }
-        throw lastError ?? NSError(domain: "Euthus", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone could not be started."])
+        throw lastError ?? NSError(domain: "Anthem", code: 2, userInfo: [NSLocalizedDescriptionKey: "The microphone could not be started."])
     }
 
     private func stopEngine() {
@@ -549,7 +549,7 @@ final class SpeechEngine: ObservableObject {
             if usePK { startParakeet() }
             if useTE { startTelugu() }
             try startEngine()
-            // Listening must never be slowed by App Nap (Euthus behind other windows, or launched without one).
+            // Listening must never be slowed by App Nap (Anthem behind other windows, or launched without one).
             napGuard = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Listening for scripture")
             isListening = true
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
@@ -616,11 +616,11 @@ final class SpeechEngine: ObservableObject {
     }
 }
 
-/// ~/Library/Logs/Euthus.log — what was heard, what was shown, and what the link did.
+/// ~/Library/Logs/Anthem.log — what was heard, what was shown, and what the link did.
 enum Log {
     static func write(_ s: String) {
         let line = "\(Date().formatted(date: .omitted, time: .standard)) \(s)\n"
-        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Euthus.log")
+        let url = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Anthem.log")
         if let h = try? FileHandle(forWritingTo: url) { h.seekToEndOfFile(); h.write(Data(line.utf8)); try? h.close() }
         else { try? line.write(to: url, atomically: true, encoding: .utf8) }
     }

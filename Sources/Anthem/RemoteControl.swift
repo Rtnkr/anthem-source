@@ -1,8 +1,8 @@
 import Foundation
 import Network
 
-/// Lets a Stream Deck, Bitfocus Companion, a lighting desk or a phone drive Euthus over the local network.
-/// OSC (UDP): `/euthus/next`, `/euthus/theme "Azure"` … · HTTP: `GET /api/status`, `POST /api/control`,
+/// Lets a Stream Deck, Bitfocus Companion, a lighting desk or a phone drive Anthem over the local network.
+/// OSC (UDP): `/anthem/next`, `/anthem/theme "Azure"` … · HTTP: `GET /api/status`, `POST /api/control`,
 /// and a small remote-control page at `/`. Off unless switched on in Settings → Remote control.
 @MainActor
 final class RemoteControl: ObservableObject {
@@ -80,9 +80,9 @@ final class RemoteControl: ObservableObject {
 
     private func handleOSC(_ address: String, _ args: [String]) {
         let parts = address.split(separator: "/").map { String($0).lowercased() }
-        // "/versecast/…" still works: Stream Deck and Companion buttons were set up under the old name.
+        // "/euthus/…" and "/versecast/…" still work: Stream Deck and Companion buttons were set up under the old names.
         guard parts.count >= 2, parts[0] == "anthem" || parts[0] == "euthus" || parts[0] == "versecast" else { return }
-        // "/euthus/theme Azure" or "/euthus/theme/azure" both work; so does a Companion button sending 1.
+        // "/anthem/theme Azure" or "/anthem/theme/azure" both work; so does a Companion button sending 1.
         let value = (args.first ?? (parts.count > 2 ? parts[2...].joined(separator: " ") : nil)).map { String($0.prefix(200)) }
         if let err = perform(parts[1], value) { Log.write("remote osc \(address): \(err)") }
     }
@@ -126,9 +126,9 @@ final class RemoteControl: ObservableObject {
         }
     }
 
-    /// The key from the `X-Euthus-Key` header or `?key=`, compared in constant time.
+    /// The key from the `X-Anthem-Key` header (`X-Euthus-Key` from controllers set up before the rename) or `?key=`, compared in constant time.
     private func authorised(_ req: HTTPRequest) -> Bool {
-        let given = Array((req.headers["x-euthus-key"] ?? req.query["key"] ?? "").utf8), want = Array(key.utf8)
+        let given = Array((req.headers["x-anthem-key"] ?? req.headers["x-euthus-key"] ?? req.query["key"] ?? "").utf8), want = Array(key.utf8)
         var diff = given.count ^ want.count
         for i in 0..<given.count { diff |= Int(given[i] ^ (i < want.count ? want[i] : 0)) }
         return !want.isEmpty && diff == 0
@@ -195,7 +195,7 @@ final class RemoteControl: ObservableObject {
     static var remotePage: String { PhoneRemote.page }
 }
 
-/// The parts of an OSC 1.0 message Euthus needs: the address and its arguments as text.
+/// The parts of an OSC 1.0 message Anthem needs: the address and its arguments as text.
 enum OSC {
     static func parse(_ data: Data) -> (String, [String])? {
         let bytes = [UInt8](data)

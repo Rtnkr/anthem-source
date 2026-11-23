@@ -7,7 +7,7 @@ struct ConfidenceView: View {
     @EnvironmentObject var state: AppState
     @ObservedObject private var media = MediaPlayer.shared
     let output: String
-    /// A monitor inside Euthus (always current); the real stage screen holds its picture while in Preview.
+    /// A monitor inside Anthem (always current); the real stage screen holds its picture while in Preview.
     var monitor = false
     /// Theme Designer: show the current/next boxes with handles to move and resize them.
     var editBoxes = false

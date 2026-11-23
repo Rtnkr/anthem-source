@@ -246,7 +246,7 @@ enum ChordPro {
         return (trimEnd(chords), trimEnd(lyric))
     }
 
-    /// A section label line: "Verse 1", "[Chorus]", "Chorus:" (the old Euthus format), or a {soc}/{c: Bridge} directive.
+    /// A section label line: "Verse 1", "[Chorus]", "Chorus:" (the app's older format), or a {soc}/{c: Bridge} directive.
     private static func sectionLabel(_ line: String) -> String? {
         let t = line.trimmingCharacters(in: .whitespaces)
         if isSectionLine(t) { return t.trimmingCharacters(in: CharacterSet(charactersIn: "[]:")).trimmingCharacters(in: .whitespaces) }

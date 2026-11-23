@@ -1,7 +1,7 @@
 import AppKit
 import WebKit
 
-/// What an AI assistant (Claude, ChatGPT…) does through the `euthus-mcp` helper: `POST /api/ai {"op": …}`.
+/// What an AI assistant (Claude, ChatGPT…) does through the `anthem-mcp` helper: `POST /api/ai {"op": …}`.
 /// It reads the library and service, writes songs, decks and services, and draws announcement graphics from HTML.
 /// Every change first backs up the library (Support/Backups/ai-…), at most once every ten minutes.
 extension AppState {
@@ -98,7 +98,7 @@ extension AppState {
             }
         case "importsong":
             guard let url = (req["url"] as? String).flatMap(URL.init(string:)), UltimateGuitar.isUG(url) else {
-                return done(["ok": false, "error": "url must be an Ultimate Guitar link from euthus_find_song"])
+                return done(["ok": false, "error": "url must be an Ultimate Guitar link from anthem_find_song"])
             }
             Task { @MainActor in
                 do {

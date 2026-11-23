@@ -1,4 +1,4 @@
-// Converts a meaning index the app built (~/Library/Application Support/Euthus/semantic-<ID>-<N>.f32)
+// Converts a meaning index the app built (~/Library/Application Support/Anthem/semantic-<ID>-<N>.f32)
 // into the half-precision copy shipped in Resources/Index, named with the embedding model revision.
 // Usage: swift tools/bundle_index.swift <path to .f32>
 import Foundation

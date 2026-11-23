@@ -3,7 +3,7 @@ stretch before it is scored against every Telugu book name with CTC (the model's
 the best-fitting name replaces what was written. Usage: book_spot.py <clip> <tag>  ->  runs/<clip>.<tag>bk.tsv"""
 import sys, json, re, numpy as np
 clip, tag = sys.argv[1], sys.argv[2]
-cfg = json.load(open("models/euthus-te/config.json")); vocab = cfg["vocab"]; BLANK = 256
+cfg = json.load(open("models/anthem-te/config.json")); vocab = cfg["vocab"]; BLANK = 256
 NAMES = {  # canonical spoken forms (what IndicSpeech reads) -> also the spellings scored
  "ఆదికాండము":["ఆదికాండము","ఆదికాండం"], "నిర్గమకాండము":["నిర్గమకాండము"], "లేవీయకాండము":["లేవీయకాండము"], "సంఖ్యాకాండము":["సంఖ్యాకాండము","సంఖ్యాకాండం"],
  "ద్వితీయోపదేశకాండము":["ద్వితీయోపదేశకాండము","ద్వితీయోపదేశకాండం"], "యెహోషువ":["యెహోషువ","యెహోషువా"], "న్యాయాధిపతులు":["న్యాయాధిపతులు"], "రూతు":["రూతు"],

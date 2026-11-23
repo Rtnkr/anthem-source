@@ -18,5 +18,5 @@ for VOICE in $VOICES; do
   done < "$PHRASES"
   rm -f "$OUT/raw.wav"
   echo "== $VOICE ($LOCALE)"
-  VC_SNAP=/tmp/none.png VC_SUITE="$OUT/suite.txt" VC_SUITE_MODE=${MODE:-apple} VC_SUITE_LOCALE=$LOCALE .build/debug/Euthus 2>/dev/null | grep -E "^[✓✗]|heard:|SUMMARY"
+  VC_SNAP=/tmp/none.png VC_SUITE="$OUT/suite.txt" VC_SUITE_MODE=${MODE:-apple} VC_SUITE_LOCALE=$LOCALE .build/debug/Anthem 2>/dev/null | grep -E "^[✓✗]|heard:|SUMMARY"
 done

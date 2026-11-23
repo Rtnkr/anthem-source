@@ -2,9 +2,10 @@ import Foundation
 
 // MARK: - Files that travel with services, decks and themes
 
-/// Pictures, videos and slide pages are absolute paths on this Mac. When they travel (in a .euthus file or the sync folder)
+/// Pictures, videos and slide pages are absolute paths on this Mac. When they travel (in a .anthem file or the sync folder)
 /// each path becomes "euthus-file:<name>" with the file beside it, and the receiving Mac keeps its copy in Media/Shared.
 enum SharedFiles {
+    // File format token kept from before the rename: shared with already-exported files, older Macs and Windows (@anthem/core).
     static let prefix = "euthus-file:"
     /// Where received files live. A var so the self-test can point it at a scratch folder.
     nonisolated(unsafe) static var localDir = AppPaths.supportDir.appendingPathComponent("Media/Shared", isDirectory: true)
@@ -80,10 +81,10 @@ extension HasFiles {
     }
 }
 
-// MARK: - .euthus package (export / import)
+// MARK: - .anthem package (export / import)
 
-/// What one Mac hands another in a .euthus file: services, songs and decks, and optionally the look and the settings.
-struct EuthusPackage: Codable {
+/// What one Mac hands another in a .anthem file: services, songs and decks, and optionally the look and the settings.
+struct AnthemPackage: Codable {
     var version = 1
     var from = Host.current().localizedName ?? "another Mac"
     var plans: [String: [ServiceItem]] = [:]
@@ -109,9 +110,9 @@ struct EuthusPackage: Codable {
     }
 
     /// The service on `date` with every song, deck and file it uses; or the whole library when `date` is nil.
-    @MainActor static func make(_ state: AppState, date: String?, formatting: Bool, settings: Bool) -> EuthusPackage {
+    @MainActor static func make(_ state: AppState, date: String?, formatting: Bool, settings: Bool) -> AnthemPackage {
         let library = state.library
-        var p = EuthusPackage()
+        var p = AnthemPackage()
         if let date {
             let items = library.plans[date] ?? []
             p.plans = [date: items]
@@ -137,7 +138,7 @@ struct EuthusPackage: Codable {
     // A zip of manifest.json + files/. ditto ships with every Mac.
     func write(to dest: URL) throws {
         let fm = FileManager.default
-        let tmp = fm.temporaryDirectory.appendingPathComponent("euthus-export-\(UUID().uuidString)")
+        let tmp = fm.temporaryDirectory.appendingPathComponent("anthem-export-\(UUID().uuidString)")
         let files = tmp.appendingPathComponent("files")
         try fm.createDirectory(at: files, withIntermediateDirectories: true)
         defer { try? fm.removeItem(at: tmp) }
@@ -145,24 +146,24 @@ struct EuthusPackage: Codable {
         p.mapFiles { SharedFiles.share($0, into: files) }
         let enc = JSONEncoder(); enc.outputFormatting = [.prettyPrinted, .sortedKeys]
         try enc.encode(p).write(to: tmp.appendingPathComponent("manifest.json"))
-        let out = fm.temporaryDirectory.appendingPathComponent("euthus-\(UUID().uuidString).zip")
+        let out = fm.temporaryDirectory.appendingPathComponent("anthem-\(UUID().uuidString).zip")
         try Self.run("/usr/bin/ditto", ["-c", "-k", tmp.path, out.path])
         _ = try fm.replaceItemAt(dest, withItemAt: out)       // the old file is only replaced once the new one is complete
     }
 
-    /// Opens a .euthus file. Its files are copied into Media/Shared; paths it names outside its own files are dropped.
-    static func read(_ url: URL) throws -> EuthusPackage {
+    /// Opens a .anthem (or older .euthus) file. Its files are copied into Media/Shared; paths it names outside its own files are dropped.
+    static func read(_ url: URL) throws -> AnthemPackage {
         let fm = FileManager.default
         // Refuse archives with entries that climb out of the folder they unpack into.
         let list = try run("/usr/bin/zipinfo", ["-1", url.path])
         guard !list.split(separator: "\n").contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) else {
             throw Failure("This file isn't an Anthem export.")
         }
-        let tmp = fm.temporaryDirectory.appendingPathComponent("euthus-import-\(UUID().uuidString)")
+        let tmp = fm.temporaryDirectory.appendingPathComponent("anthem-import-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         try run("/usr/bin/ditto", ["-x", "-k", url.path, tmp.path])
         guard let data = try? Data(contentsOf: tmp.appendingPathComponent("manifest.json")),
-              var p = try? JSONDecoder().decode(EuthusPackage.self, from: data) else { throw Failure("This file isn't an Anthem export, or needs a newer version of Anthem.") }
+              var p = try? JSONDecoder().decode(AnthemPackage.self, from: data) else { throw Failure("This file isn't an Anthem export, or needs a newer version of Anthem.") }
         let files = tmp.appendingPathComponent("files")
         p.mapFiles { SharedFiles.localize($0, from: files, keepPaths: false) }
         return p
@@ -274,11 +275,18 @@ final class SyncService: ObservableObject {
         }
     }
 
+    /// The shared folder inside the chosen one. A folder a Mac set up before the rename keeps its "Euthus Sync",
+    /// so two Macs mid-update still sync with each other.
+    nonisolated static func root(in folder: URL) -> URL {
+        let old = folder.appendingPathComponent("Euthus Sync"), new = folder.appendingPathComponent("Anthem Sync")
+        return !FileManager.default.fileExists(atPath: new.path) && FileManager.default.fileExists(atPath: old.path) ? old : new
+    }
+
     /// One round, off the main thread: record this Mac's changes, take newer ones from the others, write our file.
     nonisolated static func pass(folder: URL, device: String, book loaded: SyncBook?, current: SyncSnapshot, now: Date = Date())
         -> (book: SyncBook, changes: SyncChanges, status: String) {
         let fm = FileManager.default
-        let root = folder.appendingPathComponent("Euthus Sync")
+        let root = root(in: folder)
         let devices = root.appendingPathComponent("devices"), files = root.appendingPathComponent("files")
         let mine = devices.appendingPathComponent("\(device).json")
         try? fm.createDirectory(at: devices, withIntermediateDirectories: true)
@@ -331,7 +339,7 @@ final class SyncService: ObservableObject {
 enum SharingSelfTest {
     static func run() -> Bool {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent("euthus-sharetest-\(UUID().uuidString)")
+        let root = fm.temporaryDirectory.appendingPathComponent("anthem-sharetest-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: root) }
         try? fm.createDirectory(at: root, withIntermediateDirectories: true)
         SharedFiles.localDir = root.appendingPathComponent("local")
@@ -345,13 +353,13 @@ enum SharingSelfTest {
         let plan = [ServiceItem(kind: .song, title: song.title, refID: song.id, background: pic.path), ServiceItem(kind: .deck, title: "Notices", refID: deck.id),
                     ServiceItem(kind: .media, title: "pic", media: pic.path)]
 
-        // 1. A .euthus file round trip: the picture travels and lands in Media/Shared.
-        var p = EuthusPackage(); p.plans = ["2026-11-23": plan]; p.songs = [song]; p.decks = [deck]
+        // 1. A .anthem file round trip: the picture travels and lands in Media/Shared.
+        var p = AnthemPackage(); p.plans = ["2026-11-23": plan]; p.songs = [song]; p.decks = [deck]
         var theme = Theme.presets[0]; theme.id = "t1"; theme.imageFile = pic.path; p.themes = [theme]
-        let file = root.appendingPathComponent("a.euthus")
+        let file = root.appendingPathComponent("a.anthem")
         do {
             try p.write(to: file)
-            let back = try EuthusPackage.read(file)
+            let back = try AnthemPackage.read(file)
             let m = back.decks.first?.slides.first?.media
             check(m?.hasPrefix(SharedFiles.localDir.path) == true, "deck media localized (\(m ?? "nil"))")
             check(m.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) } == Data("picture".utf8), "deck media content")
@@ -363,14 +371,14 @@ enum SharingSelfTest {
 
         // 2. A file from elsewhere may not name paths on this Mac or climb out of its folder.
         do {
-            var evil = EuthusPackage()
-            evil.decks = [Deck(title: "x", slides: [Slide(kind: .media, title: "a", media: "/etc/hosts"), Slide(kind: .media, title: "b", media: "euthus-file:../x")])]
+            var evil = AnthemPackage()
+            evil.decks = [Deck(title: "x", slides: [Slide(kind: .media, title: "a", media: "/etc/hosts"), Slide(kind: .media, title: "b", media: SharedFiles.prefix + "../x")])]
             let dir = root.appendingPathComponent("evil"); try fm.createDirectory(at: dir, withIntermediateDirectories: true)
             try JSONEncoder().encode(evil).write(to: dir.appendingPathComponent("manifest.json"))
-            let zip = root.appendingPathComponent("evil.euthus")
+            let zip = root.appendingPathComponent("evil.anthem")
             let t = Process(); t.executableURL = URL(fileURLWithPath: "/usr/bin/ditto"); t.arguments = ["-c", "-k", dir.path, zip.path]
             try t.run(); t.waitUntilExit()
-            let back = try EuthusPackage.read(zip)
+            let back = try AnthemPackage.read(zip)
             check(back.decks.first?.slides.allSatisfy { $0.media == nil } == true, "outside paths dropped")
         } catch { check(false, "evil read threw \(error)") }
 
@@ -409,9 +417,13 @@ enum SharingSelfTest {
         let late = root.appendingPathComponent("late.png"); try? Data("late".utf8).write(to: late)
         let d2 = Deck(title: "Late", slides: [Slide(kind: .media, title: "l", media: late.path)])
         a = SyncService.pass(folder: folder, device: "A", book: a.book, current: snap(songs: [edited], decks: [d2], plans: ["2026-11-23": plan]), now: t0 + 7)
-        try? fm.removeItem(at: folder.appendingPathComponent("Euthus Sync/files/\(SharedFiles.name(for: late.path) ?? "")"))
+        try? fm.removeItem(at: SyncService.root(in: folder).appendingPathComponent("files/\(SharedFiles.name(for: late.path) ?? "")"))
         b = SyncService.pass(folder: folder, device: "B", book: b.book, current: snap(songs: [edited], plans: ["2026-11-23": bPlan]), now: t0 + 8)
         check(b.changes.decks[d2.id.uuidString] == nil && b.status.contains("downloading"), "entry waits for its file")
+
+        // A folder set up before the rename keeps its "Euthus Sync"; a new one gets "Anthem Sync".
+        let legacy = root.appendingPathComponent("legacy"); try? fm.createDirectory(at: legacy.appendingPathComponent("Euthus Sync"), withIntermediateDirectories: true)
+        check(SyncService.root(in: legacy).lastPathComponent == "Euthus Sync" && SyncService.root(in: folder).lastPathComponent == "Anthem Sync", "sync folder name")
 
         // 4. Order is kept when changes are applied.
         let list = ["a", "b", "c"]

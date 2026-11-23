@@ -9,8 +9,10 @@ BIN=$(swift build -c release $ARCHS --show-bin-path)
 APP=${APP:-Anthem.app}   # APP=Anthem-Test.app builds a side-by-side test copy
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp "$BIN/Euthus" "$APP/Contents/MacOS/Euthus"
-cp "$BIN/euthus-mcp" "$APP/Contents/MacOS/euthus-mcp"
+cp "$BIN/Anthem" "$APP/Contents/MacOS/Anthem"
+cp "$BIN/anthem-mcp" "$APP/Contents/MacOS/anthem-mcp"
+# Compatibility: AI-assistant configs set up before the rename point at the old helper name.
+ln -s anthem-mcp "$APP/Contents/MacOS/euthus-mcp"
 cp Info.plist "$APP/Contents/Info.plist"
 # Public-domain Bibles ship inside the app so a fresh install has something to show.
 mkdir -p "$APP/Contents/Resources/Bibles"
@@ -23,10 +25,11 @@ FW=$(find .build/artifacts -path "*macos*" -name Sparkle.framework -type d 2>/de
 [[ -d "$FW" ]] || { echo "Sparkle.framework not found under .build/artifacts (run swift build first)"; exit 1; }
 mkdir -p "$APP/Contents/Frameworks"
 ditto "$FW" "$APP/Contents/Frameworks/Sparkle.framework"
-install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Euthus" 2>/dev/null || true
+install_name_tool -add_rpath @executable_path/../Frameworks "$APP/Contents/MacOS/Anthem" 2>/dev/null || true
+# The bundle id stays com.ratnakar.euthus: saved settings, Microphone/Speech permissions and Sparkle updates are tied to it.
 if [[ -n "$SIGN_ID" ]]; then
   # Release: Developer ID + hardened runtime + secure timestamp, as notarization requires. See docs/SHIPPING.md.
-  codesign --force --deep --options runtime --timestamp --entitlements Euthus.entitlements \
+  codesign --force --deep --options runtime --timestamp --entitlements Anthem.entitlements \
     --sign "$SIGN_ID" --identifier com.ratnakar.euthus "$APP"
   codesign --verify --strict --verbose=1 "$APP"
 else

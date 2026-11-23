@@ -35,10 +35,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         while menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
     }
 
-    /// .euthus files Finder asked us to open; AppState takes them (it may not exist yet at launch).
-    static let openFiles = Notification.Name("EuthusOpenFiles")
+    /// .anthem files Finder asked us to open; AppState takes them (it may not exist yet at launch).
+    static let openFiles = Notification.Name("AnthemOpenFiles")
     @MainActor static var pendingFiles: [URL] = []
     func application(_ application: NSApplication, open urls: [URL]) {
+        // .euthus: files exported before the rename.
         MainActor.assumeIsolated { Self.pendingFiles += urls.filter { ["anthem", "euthus"].contains($0.pathExtension.lowercased()) } }
         NotificationCenter.default.post(name: Self.openFiles, object: nil)
     }
@@ -62,7 +63,7 @@ enum Migration {
 }
 
 @main
-struct EuthusApp: App {
+struct AnthemApp: App {
     @NSApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @StateObject private var state = AppState()
     /// Checks the appcast (SUFeedURL in Info.plist) on launch and offers the download; updates are verified with SUPublicEDKey.
@@ -137,7 +138,7 @@ struct ToolWindowCommands: View {
     }
 }
 
-/// "Check for Updates…" in the Euthus menu; disabled while Sparkle is already busy.
+/// "Check for Updates…" in the Anthem menu; disabled while Sparkle is already busy.
 struct CheckForUpdatesButton: View {
     let updater: SPUUpdater
     @State private var canCheck = false
