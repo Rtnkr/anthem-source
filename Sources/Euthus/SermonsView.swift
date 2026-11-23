@@ -11,16 +11,16 @@ struct SermonsView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack {
                         Text(s.title).lineLimit(1)
-                        if s.id == state.currentID { Text("current").font(.caption2).padding(.horizontal, 5).background(.green.opacity(0.25), in: Capsule()) }
+                        if s.id == state.currentID { Text("Current").font(.caption2).padding(.horizontal, 5).background(.green.opacity(0.25), in: Capsule()) }
                     }
-                    Text(s.started.formatted(date: .abbreviated, time: .shortened)).font(.caption).foregroundStyle(.secondary)
+                    Text(when(s.started)).font(.caption).foregroundStyle(.secondary)
                 }
                 .tag(s.id)
                 .contextMenu { Button("Delete", role: .destructive) { state.delete(s.id) } }
             }
             .frame(minWidth: 220, maxWidth: 280)
             .safeAreaInset(edge: .bottom) {
-                Button { state.newSession() } label: { Label("New sermon", systemImage: "plus") }.padding(8)
+                Button { state.newSession() } label: { Label("New Sermon", systemImage: "plus") }.padding(8)
             }
 
             Group {
@@ -34,6 +34,11 @@ struct SermonsView: View {
         }
         .onAppear { selection = selection ?? state.currentID }
     }
+}
+
+/// "Sun 22 Nov 2026 · 12:30 AM"
+func when(_ date: Date) -> String {
+    date.formatted(.dateTime.weekday(.abbreviated).day().month(.abbreviated).year()) + " · " + date.formatted(date: .omitted, time: .shortened)
 }
 
 private struct SermonDetail: View {
@@ -66,7 +71,7 @@ private struct SermonDetail: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
                 TextField("Title", text: binding(\.title)).font(.title2.bold()).textFieldStyle(.plain)
-                Text("\(live.transcript.split(separator: " ").count) words · \(live.references.count) verses shown")
+                Text("\(when(live.started)) · \(live.transcript.split(separator: " ").count.formatted()) words · \(live.references.count) verses shown")
                     .font(.caption).foregroundStyle(.secondary)
 
                 DisclosureGroup("Transcript", isExpanded: $showTranscript) {
@@ -76,8 +81,8 @@ private struct SermonDetail: View {
                 }
 
                 HStack {
-                    Button { state.generateNotes(for: session.id) } label: { Label(live.notes == nil ? "Generate notes" : "Regenerate notes", systemImage: "sparkles") }
-                        .disabled(state.notesBusy || !state.isPro).help(state.isPro ? "" : "Sermon notes are part of Euthus Pro")
+                    Button { state.generateNotes(for: session.id) } label: { Label(live.notes == nil ? "Generate Notes" : "Regenerate Notes", systemImage: "sparkles") }
+                        .disabled(state.notesBusy || !state.isPro).help(state.isPro ? "" : "Requires Anthem Pro")
                     if state.notesBusy { ProgressView().controlSize(.small) }
                     Text(state.notesStatus).font(.caption).foregroundStyle(.secondary)
                 }
@@ -87,12 +92,20 @@ private struct SermonDetail: View {
             }
             .padding(20)
         }
+        // AppState retitles "Sermon · <date>" sessions; also retitle ones the old basic summary named generically.
+        .onChange(of: live.notes?.generatedAt) {
+            if let t = live.notes?.title, !t.isEmpty, ["Sermon notes", "Untitled message"].contains(live.title) {
+                state.update(session.id) { $0.title = t }
+            }
+        }
     }
 
     private var notesEditor: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text("Notes").font(.title3.bold())
+                Text(live.notes?.generatedByAI == true ? "Written by on-device AI. Review before sharing." : "Basic summary")
+                    .font(.caption).foregroundStyle(.secondary)
                 Spacer()
                 Button("Export Markdown") {
                     let md = Exporter.markdown(title: live.title, date: live.started, notes: live.notes ?? SermonNotes(), transcript: nil)
@@ -106,7 +119,7 @@ private struct SermonDetail: View {
             }
             field("Title", TextField("", text: notes().title))
             field("Summary", TextEditor(text: notes().summary).frame(minHeight: 70))
-            field("Key points (one per line)", TextEditor(text: lines(\.keyPoints)).frame(minHeight: 120))
+            field("Key points", TextEditor(text: lines(\.keyPoints)).frame(minHeight: 120))
             field("Applications", TextEditor(text: lines(\.applications)).frame(minHeight: 80))
             field("Discussion questions", TextEditor(text: lines(\.questions)).frame(minHeight: 80))
             field("Scripture", TextEditor(text: lines(\.scriptures)).frame(minHeight: 50))
@@ -128,9 +141,9 @@ private struct SermonDetail: View {
             HStack {
                 Text("Slides").font(.title3.bold())
                 Spacer()
-                Button(live.slides.isEmpty ? "Build slides from notes" : "Rebuild slides") { state.buildSlides(for: session.id); slideIndex = 0 }
+                Button(live.slides.isEmpty ? "Build Slides from Notes" : "Rebuild Slides") { state.buildSlides(for: session.id); slideIndex = 0 }
                 if !live.slides.isEmpty {
-                    Button("Export slides PDF") {
+                    Button("Export Slides PDF") {
                         if let pdf = Exporter.slidesPDF(slides: live.slides, translation: state.outputTranslation("main"), theme: state.outputTheme("main")) {
                             Exporter.save(pdf, suggestedName: "\(live.title) slides.pdf", type: .pdf)
                         }
@@ -143,7 +156,7 @@ private struct SermonDetail: View {
                     Text("Slide \(slideIndex + 1) of \(live.slides.count)").font(.callout)
                     Button { go(1) } label: { Image(systemName: "chevron.right") }.keyboardShortcut(.rightArrow, modifiers: [.command, .option])
                     Button("Present") { present(slideIndex) }
-                    Button("Clear screen") { state.clear() }
+                    Button("Clear Screen") { state.clear() }
                 }
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 200), spacing: 12)], spacing: 12) {
                     ForEach(Array(live.slides.enumerated()), id: \.element.id) { i, slide in

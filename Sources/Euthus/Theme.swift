@@ -105,6 +105,14 @@ struct Theme: Codable, Identifiable, Equatable {
     var panelColor = RGBA(0, 0, 0, 0.75)
     var panelRadius = 0.0
 
+    // Optional coloured box hugging the words themselves (optionals so themes saved before it still load)
+    var textBox: RGBA?                  // nil = no box
+    var textBoxPadding: Double?         // design pixels around the words; nil = 32
+    var textBoxRadius: Double?          // nil = 16
+    var boxPad: Double { textBox == nil ? 0 : textBoxPadding ?? 32 }
+    /// Set per output, never saved by the designer: a keyed stream output still shows pictures and videos full screen.
+    var fullMedia: Bool?
+
     var transition: Transition = .fade
     var transitionDuration = 0.4
 
@@ -253,7 +261,7 @@ enum AppPaths {
         let dir = base.appendingPathComponent("Euthus", isDirectory: true)
         let old = base.appendingPathComponent("VerseCast", isDirectory: true)
         if !fm.fileExists(atPath: dir.path), fm.fileExists(atPath: old.path) {
-            do { try fm.copyItem(at: old, to: dir); Log.write("copied the old VerseCast data folder to Euthus") }
+            do { try fm.copyItem(at: old, to: dir); Log.write("copied the old VerseCast data folder to Anthem") }
             catch { Log.write("couldn't copy the old VerseCast data folder: \(error.localizedDescription)") }
         }
         try? fm.createDirectory(at: dir, withIntermediateDirectories: true)

@@ -13,7 +13,7 @@ struct ProjectorView: View {
                 ConfidenceView(output: output)
             } else {
                 ScaledCanvas(content: state.displayed, translation: state.outputTranslation(output),
-                             theme: state.outputTheme(output), alert: state.alert, blackout: state.blackout)
+                             theme: state.outputTheme(output), alert: state.alert(for: output), blackout: state.blackout)
             }
         }
         .ignoresSafeArea()
@@ -47,7 +47,7 @@ final class OutputWindows {
 
     func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
         // The operator's screen: where the Euthus window is, or the main screen while that window is off-screen or closed.
-        let operatorScreen = (NSApp.windows.first { $0.title == "Euthus" }?.screen ?? NSScreen.main ?? NSScreen.screens.first)
+        let operatorScreen = (NSApp.windows.first { $0.title == "Anthem" }?.screen ?? NSScreen.main ?? NSScreen.screens.first)
             .flatMap { $0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber }?.uint32Value
         for (id, title, cfg) in outputs {
             let wantsWindow = cfg.enabled && (cfg.target == "window" || cfg.target.hasPrefix("display:"))

@@ -91,10 +91,10 @@ struct Remote {
         // and UserDefaults refuses a suite named after its own bundle.
         guard let data = CFPreferencesCopyAppValue("settings-v2" as CFString, "com.ratnakar.euthus" as CFString) as? Data,
               let s = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
-            return .failure(Failure("Euthus settings not found — open Euthus once on this Mac."))
+            return .failure(Failure("Anthem settings not found — open Anthem once on this Mac."))
         }
         guard s["remoteControl"] as? Bool == true else {
-            return .failure(Failure("In Euthus, turn on Settings → Remote control (the AI assistant drives Euthus through it), then try again."))
+            return .failure(Failure("In Anthem, turn on Settings → Remote control (the AI assistant drives Anthem through it), then try again."))
         }
         return .success(Remote(base: "http://127.0.0.1:\(s["httpPort"] as? Int ?? 8080)", key: s["remoteKey"] as? String ?? ""))
     }
@@ -110,7 +110,7 @@ struct Remote {
         let sem = DispatchSemaphore(value: 0)
         nonisolated(unsafe) var out: Result<Data, Failure> = .failure(Failure("no answer"))
         URLSession.shared.dataTask(with: req) { data, resp, err in
-            if let err { out = .failure(Failure("Euthus isn't answering (\(err.localizedDescription)). Is it open, with Remote control on?")) }
+            if let err { out = .failure(Failure("Anthem isn't answering (\(err.localizedDescription)). Is it open, with Remote control on?")) }
             else if let data, (resp as? HTTPURLResponse)?.statusCode == 200 { out = .success(data) }
             else { out = .failure(Failure(data.map { String(decoding: $0, as: UTF8.self) } ?? "error")) }
             sem.signal()
@@ -190,7 +190,7 @@ while let line = readLine(strippingNewline: true) {
         reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
                            "capabilities": ["tools": [:]],
                            "serverInfo": ["name": "euthus", "version": "1.0"],
-                           "instructions": "Euthus is the church's presentation app (Bible verses, songs, slides, service order). Call euthus_overview first."])
+                           "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call euthus_overview first."])
     case "ping": reply(id, result: [:])
     case "tools/list": reply(id, result: ["tools": tools])
     case "tools/call":

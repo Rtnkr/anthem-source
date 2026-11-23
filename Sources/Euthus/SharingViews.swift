@@ -10,7 +10,7 @@ extension AppState {
     func chooseImport() {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.euthus]
-        panel.message = "Choose a .euthus file exported from Euthus on another Mac."
+        panel.message = "Choose an .anthem file to import."
         if panel.runModal() == .OK, let url = panel.url { openPackage(url) }
     }
 
@@ -111,7 +111,7 @@ struct ExportSheet: View {
         let items = p.plans.values.reduce(0) { $0 + $1.count }
         func n(_ c: Int, _ w: String) -> String { "\(c) \(w)\(c == 1 ? "" : "s")" }
         return everything ? "\(n(p.plans.count, "service")) · \(n(p.songs.count, "song")) · \(n(p.decks.count, "slide deck"))"
-            : "\(n(items, "item")) · \(n(p.songs.count, "song")) · \(n(p.decks.count, "slide deck")), with their pictures and videos"
+            : "\(n(items, "item")) · \(n(p.songs.count, "song")) · \(n(p.decks.count, "slide deck")), with media"
     }
 
     var body: some View {
@@ -119,16 +119,16 @@ struct ExportSheet: View {
             VStack(alignment: .leading, spacing: 14) {
                 Picker("", selection: $everything) {
                     Text("This service: \(serviceName)").tag(false)
-                    Text("Everything: all services, songs and slides").tag(true)
+                    Text("Everything").tag(true)
                 }
                 .pickerStyle(.radioGroup).labelsHidden()
                 Text(summary).font(.callout).foregroundStyle(UI.dim)
                 Divider()
-                Toggle("Formatting: themes, stage screen and logo", isOn: $formatting)
-                Toggle("Settings: scripture, listening and voice commands (never this Mac's screens or microphone)", isOn: $settings)
+                Toggle("Include themes, stage screen and logo", isOn: $formatting)
+                Toggle("Include settings", isOn: $settings)
                 if let error { Text(error).font(.callout).foregroundStyle(.red) }
                 HStack {
-                    Text("Open the file on the other Mac to bring it into Euthus.").font(.callout).foregroundStyle(UI.dim)
+                    Text("Open the file on the other Mac to import it.").font(.callout).foregroundStyle(UI.dim)
                     Spacer()
                     Button("Cancel", action: close)
                     Button(busy ? "Exporting…" : "Export…", action: export).buttonStyle(.borderedProminent).disabled(busy)
@@ -142,8 +142,8 @@ struct ExportSheet: View {
         let p = EuthusPackage.make(state, date: everything ? nil : key, formatting: formatting, settings: settings)
         let panel = NSSavePanel()
         panel.allowedContentTypes = [.euthus]
-        let name = everything ? "Euthus library" : (state.library.planNames[key] ?? "Service") + " " + key
-        panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-") + ".euthus"
+        let name = everything ? "Anthem library" : (state.library.planNames[key] ?? "Service") + " " + key
+        panel.nameFieldStringValue = name.replacingOccurrences(of: "/", with: "-") + ".anthem"
         guard panel.runModal() == .OK, let url = panel.url else { return }
         busy = true; error = nil
         Task {
@@ -192,7 +192,7 @@ struct ImportSheet: View {
                         Toggle(isOn: $settings) {
                             VStack(alignment: .leading, spacing: 3) {
                                 Text("Settings")
-                                Text("Replaces your scripture, listening and voice-command settings. Your screens and microphone stay as they are.")
+                                Text("Replaces scripture, listening and voice command settings. Screens and microphone are kept.")
                                     .font(.callout).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
                             }
                         }
@@ -237,9 +237,15 @@ struct SyncSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Sync folder", detail: state.sync.folder?.path ?? "Keep songs, slides, services and themes the same on several Macs, over the internet.") {
+            SettingRow(title: "Sync folder", detail: state.sync.folder?.path ?? "Share songs, slides, services and themes across Macs.",
+                       info: """
+                       1. Create a folder in iCloud Drive and choose it here.
+                       2. In Finder, Control-click the folder, choose Share › Share Folder, and invite the other Apple ID. Dropbox or Google Drive also work.
+                       3. On the other Mac, accept and choose the same folder in Anthem.
+                       If both Macs edit the same song, the later edit wins. Settings, screens and microphones stay separate.
+                       """) {
                 HStack {
-                    if state.sync.folder != nil { Button("Stop syncing") { state.sync.use(nil) }.buttonStyle(PillButtonStyle()) }
+                    if state.sync.folder != nil { Button("Stop Syncing") { state.sync.use(nil) }.buttonStyle(PillButtonStyle()) }
                     Button("Choose…", action: choose).buttonStyle(PillButtonStyle())
                 }
             }
@@ -247,18 +253,7 @@ struct SyncSettings: View {
                 Text(state.sync.status).font(.callout).foregroundStyle(UI.dim)
                     .frame(maxWidth: .infinity, alignment: .leading).padding(.horizontal, 24).padding(.bottom, 12)
             }
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Setting up sync").font(.headline)
-                Text("""
-                1. On this Mac, make a folder in iCloud Drive (for example "Euthus Church") and choose it above.
-                2. In Finder, Control-click the folder, choose Share, then Share Folder, and invite the other person's Apple ID. A shared Dropbox or Google Drive folder works too.
-                3. On their Mac, accept the invitation and choose the same folder in Euthus. Their Euthus takes the shared services, songs and themes, and adds anything only they had.
-                """).font(.callout).fixedSize(horizontal: false, vertical: true)
-                Text("Changes reach the other Mac within a minute, over any internet connection. If the same song is edited on both Macs at once, the later edit wins. Settings, screens and the microphone stay separate on each Mac.")
-                    .font(.callout).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading).padding(24)
-            SettingRow(title: "Export or import a file", detail: "Hand one service, or everything, to another Mac as a single .euthus file: AirDrop, email, WhatsApp or a pen drive.") {
+            SettingRow(title: "Export or import", detail: "Move a service or your whole library as an .anthem file.") {
                 HStack {
                     Button("Import…") { state.chooseImport() }.buttonStyle(PillButtonStyle())
                     Button("Export…") { state.sheet = .export }.buttonStyle(PillButtonStyle())
@@ -271,7 +266,7 @@ struct SyncSettings: View {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.canCreateDirectories = true
         panel.directoryURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Mobile Documents/com~apple~CloudDocs")
-        panel.message = "Choose a folder you share with the other Mac (iCloud Drive, Dropbox, Google Drive)."
+        panel.message = "Choose a folder shared with the other Mac."
         if panel.runModal() == .OK, let url = panel.url { state.sync.use(url) }
     }
 }

@@ -32,26 +32,26 @@ struct ScriptureSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Verse display mode", detail: "How do you want detected verses to display?") {
+            SettingRow(title: "Verse display mode", detail: "How detected verses reach the screen.") {
                 SegmentedChoice(options: VerseMode.allCases, selection: $state.settings.verseMode)
             }
-            SettingRow(title: "Primary translation", detail: "Default Bible translation for verse display") {
+            SettingRow(title: "Primary translation") {
                 Picker("", selection: $state.settings.primaryTranslation) { ForEach(state.translations) { Text($0.id).tag($0.id) } }
                     .labelsHidden().frame(width: 140)
             }
-            SettingRow(title: "Original languages word study", detail: "Detect Greek/Hebrew root words in the sermon and show the meaning on screen") {
+            SettingRow(title: "Word study", detail: "Show Greek and Hebrew meanings of key words.") {
                 Toggle("", isOn: $state.settings.wordStudy).labelsHidden().toggleStyle(.switch)
             }
-            SettingRow(title: "Suggest verses by meaning", detail: "Notice when the speaker quotes or paraphrases a verse without giving the reference") {
+            SettingRow(title: "Suggest verses by meaning", detail: "Suggest verses quoted without a reference.") {
                 Toggle("", isOn: $state.settings.meaningSuggestions).labelsHidden().toggleStyle(.switch)
             }
-            SettingRow(title: "Auto-display exact quotes", detail: "Put a verse on screen when it is quoted word for word (Auto mode only)") {
+            SettingRow(title: "Auto-display exact quotes", detail: "Word-for-word quotes, in Auto mode.") {
                 Toggle("", isOn: $state.settings.autoQuotes).labelsHidden().toggleStyle(.switch)
             }
-            SettingRow(title: "Follow along in the chapter", detail: "When the speaker reads a verse from the chapter on screen without saying its number, jump to it (Auto mode)") {
+            SettingRow(title: "Follow along in the chapter", detail: "Jump to the verse being read, in Auto mode.") {
                 Toggle("", isOn: $state.settings.followChapter).labelsHidden().toggleStyle(.switch)
             }
-            SettingRow(title: "Follow the service", detail: "Suggest the slide that matches what's being said, or advance to it automatically") {
+            SettingRow(title: "Follow the service", detail: "Match slides to what is being said.") {
                 Picker("", selection: $state.settings.follow) { ForEach(FollowMode.allCases) { Text($0.rawValue).tag($0) } }
                     .labelsHidden().frame(width: 140)
             }
@@ -71,14 +71,14 @@ struct ScriptureSettings: View {
                 ForEach(state.unreadableBibles, id: \.self) { name in
                     HStack {
                         Text(name).font(.headline).lineLimit(1)
-                        Text("Not a Bible file Euthus can read (Zefania/OpenSong XML or MyBible SQLite)").font(.callout).foregroundStyle(UI.dim).lineLimit(2)
+                        Text("Unsupported format. Use Zefania, OpenSong or MyBible.").font(.callout).foregroundStyle(UI.dim).lineLimit(2)
                         Spacer()
                         Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
                     }
                     .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }
                 HStack {
-                    Button("Choose folder…") { state.chooseFolder() }.buttonStyle(PillButtonStyle())
+                    Button("Choose Folder…") { state.chooseFolder() }.buttonStyle(PillButtonStyle())
                     Button("Reload") { state.reload() }.buttonStyle(PillButtonStyle())
                 }
             }
@@ -96,31 +96,31 @@ struct AudioSettings: View {
             SettingRow(title: "Transcription engine", detail: engineDetail) {
                 SegmentedChoice(options: EngineMode.allCases, selection: $state.settings.speech.engine)
             }
-            SettingRow(title: "Microphone", detail: "\(devices.count) device\(devices.count == 1 ? "" : "s") available") {
+            SettingRow(title: "Microphone", detail: "") {
                 Picker("", selection: Binding(get: { state.settings.speech.deviceUID ?? "" }, set: { state.settings.speech.deviceUID = $0.isEmpty ? nil : $0 })) {
-                    Text("System default").tag("")
+                    Text("System Default").tag("")
                     ForEach(devices) { Text($0.name).tag($0.uid) }
                 }
                 .labelsHidden().frame(width: 260)
             }
-            SettingRow(title: "Test microphone", detail: "Listens for 20 seconds, long enough to catch a microphone that cuts out shortly after it starts.") {
-                Button(state.speech.meterRunning ? "Stop test" : "Start test") {
+            SettingRow(title: "Test microphone", detail: "") {
+                Button(state.speech.meterRunning ? "Stop Test" : "Start Test") {
                     Task { if state.speech.meterRunning { state.speech.stopMeter() } else { await state.speech.startMeter() } }
                 }.buttonStyle(PillButtonStyle())
             }
-            SettingRow(title: "Input volume", detail: "Adjust microphone sensitivity") {
+            SettingRow(title: "Input volume") {
                 HStack {
                     Slider(value: $state.settings.speech.gainDB, in: -20...20, step: 1).frame(width: 220)
                     Text("\(Int(state.settings.speech.gainDB)) dB").font(.body.weight(.medium)).frame(width: 56, alignment: .trailing)
                 }
             }
-            SettingRow(title: "Input level", detail: state.speech.problem ?? "Speak normally — a healthy level reaches the middle of the meter.") {
+            SettingRow(title: "Input level", detail: state.speech.problem ?? "") {
                 LiveLevelMeter(meter: state.speech.meter, bars: 20)
             }
-            SettingRow(title: "Noise cancellation", detail: "Reduces fan, hum, and room noise before transcription. Recommended for built-in laptop mics and noisy rooms.") {
+            SettingRow(title: "Noise cancellation", detail: "") {
                 Toggle("", isOn: $state.settings.speech.noiseCancellation).labelsHidden().toggleStyle(.switch)
             }
-            SettingRow(title: "Voice commands", detail: "Allow hands-free control during sermons") {
+            SettingRow(title: "Voice commands", detail: "") {
                 Toggle("", isOn: $state.settings.voiceCommands).labelsHidden().toggleStyle(.switch)
             }
             commands
@@ -131,9 +131,9 @@ struct AudioSettings: View {
 
     private var engineDetail: String {
         switch state.settings.speech.engine {
-        case .apple: return "Apple's built-in recognizer. Works without the Parakeet download; slower to settle and weaker on strong accents."
-        case .parakeet: return "Recommended. NVIDIA Parakeet, running on this Mac: the most accurate across accents and the fastest to show a verse. First use downloads ~450 MB. \(state.speech.pk.status)"
-        case .both: return "Experimental. Apple shows verses instantly; Parakeet re-checks and may override it — in a noisy room that can show the wrong verse. \(state.speech.pk.status)"
+        case .apple: return "Built into macOS. Weaker on strong accents."
+        case .parakeet: return "Recommended. Most accurate and fastest. 450 MB download. \(state.speech.pk.status)"
+        case .both: return "Experimental. May show wrong verses in noisy rooms. \(state.speech.pk.status)"
         }
     }
 
@@ -146,7 +146,7 @@ struct AudioSettings: View {
             group("Switch translation", ["give me NIV", "switch to ESV", "use King James"])
             group("Navigate", ["next verse", "previous verse", "next chapter", "previous chapter", "next slide", "previous slide"])
             group("Screen", ["clear screen", "black screen"])
-            Text("Commands only trigger when they are the whole phrase, so “the next verse says…” won't fire.")
+            Text("Commands work only when spoken on their own.")
                 .font(.callout).foregroundStyle(UI.dim)
             Text("CUSTOM COMMANDS").font(.callout.weight(.semibold)).foregroundStyle(UI.dim).padding(.top, 8)
             ForEach(state.settings.custom) { c in
@@ -160,7 +160,7 @@ struct AudioSettings: View {
                 .padding(10).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
             }
             HStack {
-                TextField("Phrase, e.g. amen next", text: $phrase).textFieldStyle(.roundedBorder)
+                TextField("Phrase", text: $phrase).textFieldStyle(.roundedBorder)
                 Picker("", selection: $action) { ForEach(VoiceAction.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden().frame(width: 170)
                 Button { state.settings.custom.append(CustomCommand(phrase: phrase, action: action)); phrase = "" } label: { Label("Add", systemImage: "plus") }
                     .buttonStyle(PillButtonStyle()).disabled(phrase.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -186,7 +186,9 @@ struct LanguageSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Transcription language", detail: "Choose the accent or language the speaker uses. A model downloads the first time you listen.") {
+            SettingRow(title: "Transcription language", detail: "Downloads on first use.", info: state.settings.speech.speaksIndian
+                       ? "Listens for Telugu and English references together, and corrects misheard verse numbers against the Telugu Bible."
+                       : "Book names are recognised in English, and in Telugu when Telugu is chosen. For English sermons, choose an English variant such as English (India).") {
                 Picker("", selection: $state.settings.speech.localeID) {
                     ForEach(locales, id: \.identifier) { l in
                         Text((Locale.current.localizedString(forIdentifier: l.identifier) ?? l.identifier) + (indianLocked(l) ? " (Pro)" : ""))
@@ -201,10 +203,6 @@ struct LanguageSettings: View {
             if state.settings.speech.speaksIndian {
                 TeluguModelRow()
             }
-            Text(state.settings.speech.speaksIndian
-                 ? "Euthus listens for Telugu references (\"యోహాను మూడవ అధ్యాయము పదహారవ వచనము\", \"రోమా 8 28\") with its own Telugu model on this Mac, and for references given in English with Parakeet at the same time. While a verse is being read aloud, Euthus checks it against the Telugu Bible and corrects a misheard number."
-                 : "Book names are recognised in English (and Telugu, when Telugu is chosen here). For a sermon in English, keep an English variant such as English – India.")
-                .font(.callout).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task {
             let supported = await SpeechTranscriber.supportedLocales
@@ -223,16 +221,17 @@ struct LinkSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Link with other Macs", detail: "Euthus Macs on the same network show the same verse. Either Mac can drive; each keeps its own outputs and themes — e.g. one feeds the livestream, the other the projector and confidence screen.") {
+            SettingRow(title: "Link with other Macs", detail: "Linked Macs on this network show the same verse.",
+                       info: "Either Mac can drive, and each keeps its own outputs and themes. Let one Mac listen to the sermon; the other follows and can take over at any time.") {
                 Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch).disabled(!state.isPro)
             }
-            if !state.isPro { ProNote(text: "Linking Macs is part of Euthus Pro.") }
+            if !state.isPro { ProNote(text: "Linking Macs requires Anthem Pro.") }
             VStack(alignment: .leading, spacing: 10) {
                 Text("This Mac: \(state.link.name)").font(.headline)
                 if !state.settings.link {
                     Text("Linking is off.").font(.body).foregroundStyle(UI.dim)
                 } else if state.link.peers.isEmpty {
-                    Text("Looking for other Euthus Macs… Open Euthus on the other Mac and make sure both are on the same Wi-Fi or network. If macOS asks to find devices on your local network, choose Allow.")
+                    Text("Searching… Open Anthem on the other Mac, on the same network. If macOS asks about local network access, choose Allow.")
                         .font(.body).foregroundStyle(UI.dim)
                 }
                 ForEach(state.link.peers) { p in
@@ -240,12 +239,10 @@ struct LinkSettings: View {
                         Image(systemName: "laptopcomputer").foregroundStyle(.green)
                         Text(p.name).font(.headline)
                         Spacer()
-                        Text(p.listening ? "Listening to the sermon" : "Connected").font(.callout).foregroundStyle(UI.dim)
+                        Text(p.listening ? "Listening" : "Connected").font(.callout).foregroundStyle(UI.dim)
                     }
                     .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 8))
                 }
-                Text("Tip: let one Mac listen (it needs the microphone). The other just follows — it can still take over with the arrow keys or a click at any time.")
-                    .font(.callout).foregroundStyle(UI.dim).padding(.top, 6)
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -258,7 +255,8 @@ struct RemoteSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Allow remote control", detail: "Control Euthus from a phone, a Stream Deck (with Bitfocus Companion) or a lighting desk on this network. The phone/web remote needs the key below; OSC (Stream Deck, lighting desks) has no key, so anyone on the network can send it commands while this is on.") {
+            SettingRow(title: "Allow remote control", detail: "Phones, Stream Deck and lighting desks on this network.",
+                       info: "The phone and web remote need the key in the link. OSC has no key, so anyone on the network can send commands while this is on.") {
                 Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
             }
             SettingRow(title: "Ports", detail: state.remote.summary) {
@@ -273,24 +271,26 @@ struct RemoteSettings: View {
                 Text("Phone remote").font(.headline)
                 HStack(alignment: .top, spacing: 18) {
                     VStack(alignment: .leading, spacing: 10) {
-                        Text("Scan this with a phone or tablet on the same Wi-Fi (or open the link). It shows what the screen shows, and lets you run the service, type or pick verses, change the translation, and put songs and slides up. The key in the link is what lets the phone in.")
-                            .font(.body).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
+                        Text("Scan with a phone or tablet on the same network.")
+                            .font(.body).foregroundStyle(UI.dim)
                         Text(phoneLink).font(.callout.monospaced()).textSelection(.enabled)
-                        if !state.settings.remoteControl { Text("Switch on “Allow remote control” above first.").font(.callout).foregroundStyle(.orange) }
+                        if !state.settings.remoteControl { Text("Turn on “Allow remote control” first.").font(.callout).foregroundStyle(.orange) }
                     }
                     if let qr = QRCode.image(phoneLink) {
                         Image(nsImage: qr).interpolation(.none).resizable().frame(width: 132, height: 132)
                             .padding(8).background(.white, in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
-                Button("Make a new key (old phone links stop working)") { state.settings.remoteKey = AppSettings.newKey() }
-                    .buttonStyle(.link).font(.callout)
-                Text("Stream Deck / Companion (OSC)").font(.headline).padding(.top, 6)
-                Text("Send to this Mac on UDP port \(String(state.settings.oscPort)):\n/euthus/next · /euthus/prev · /euthus/show · /euthus/hide · /euthus/black · /euthus/live\n/euthus/goto \"John 3:16\" · /euthus/theme \"Azure\" · /euthus/mode \"auto\" · /euthus/translation \"NIV\"\n/euthus/nextslide · /euthus/prevslide · /euthus/alert \"text\" · /euthus/hidealert · /euthus/toggleclear\nBlack and live toggle; send 1 or 0 to set them on or off.")
-                    .font(.callout.monospaced()).foregroundStyle(UI.dim).textSelection(.enabled)
-                Text("Web API").font(.headline).padding(.top, 6)
-                Text("Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=… — same actions as OSC.")
-                    .font(.callout.monospaced()).foregroundStyle(UI.dim).textSelection(.enabled)
+                Button("Reset Key") { state.settings.remoteKey = AppSettings.newKey() }
+                    .buttonStyle(.link).font(.callout).help("Old phone links stop working")
+                HStack(spacing: 6) {
+                    Text("Stream Deck / Companion (OSC)").font(.headline)
+                    InfoButton(text: "UDP port \(String(state.settings.oscPort)):\n/anthem/next · /anthem/prev · /anthem/show · /anthem/hide · /anthem/black · /anthem/live\n/anthem/goto \"John 3:16\" · /anthem/theme \"Azure\" · /anthem/mode \"auto\" · /anthem/translation \"NIV\"\n/anthem/nextslide · /anthem/prevslide · /anthem/alert \"text\" · /anthem/hidealert · /anthem/toggleclear\nBlack and live toggle; send 1 or 0 to set them.", mono: true)
+                }.padding(.top, 6)
+                HStack(spacing: 6) {
+                    Text("Web API").font(.headline)
+                    InfoButton(text: "Add the key as the X-Euthus-Key header, or as ?key=… on the address.\nGET /api/status · GET /api/health (no key)\nPOST /api/control  {\"action\": \"goto\", \"value\": \"John 3:16\"}\nor GET /api/control?action=next&key=…\nSame actions as OSC.", mono: true)
+                }
             }
             .padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -302,7 +302,7 @@ struct DataSettings: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            SettingRow(title: "Meaning search index", detail: state.index != nil ? "Ready — covers \(state.index?.refs.count ?? 0) verses." : "Preparing…") {
+            SettingRow(title: "Meaning search index", detail: state.index != nil ? "Ready. \(state.index?.refs.count ?? 0) verses." : "Preparing…") {
                 Button("Rebuild") {
                     state.index = nil
                     let base = state.translations.first(where: { $0.id == "ESV" }) ?? state.translations.first
@@ -310,23 +310,23 @@ struct DataSettings: View {
                     state.buildIndex()
                 }.buttonStyle(PillButtonStyle())
             }
-            SettingRow(title: "Media folder", detail: state.settings.mediaFolder ?? "Images and videos in this folder appear in the Media panel as live backgrounds.") {
+            SettingRow(title: "Media folder", detail: state.settings.mediaFolder ?? "Pictures and videos for the Media panel.") {
                 HStack {
                     if state.settings.mediaFolder != nil { Button("Clear") { state.settings.mediaFolder = nil }.buttonStyle(PillButtonStyle()) }
                     Button("Choose…") { if let f = MediaPanel.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
                 }
             }
-            SettingRow(title: "Logo", detail: state.settings.logoFile.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "The picture the Logo button puts on screen.") {
+            SettingRow(title: "Logo", detail: state.settings.logoFile.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Shown by the Logo button.") {
                 HStack {
                     if state.settings.logoFile != nil { Button("Clear") { state.settings.logoFile = nil }.buttonStyle(PillButtonStyle()) }
                     Button("Choose…") { if let f = MediaPanel.choosePicture() { state.settings.logoFile = SlideImport.adopt(f).path } }.buttonStyle(PillButtonStyle())
                 }
             }
-            SettingRow(title: "Open data folder", detail: AppPaths.supportDir.path) {
-                Button("Reveal") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir]) }.buttonStyle(PillButtonStyle())
+            SettingRow(title: "Data folder", detail: AppPaths.supportDir.path) {
+                Button("Show in Finder") { NSWorkspace.shared.activateFileViewerSelecting([AppPaths.supportDir]) }.buttonStyle(PillButtonStyle())
             }
-            SettingRow(title: "Diagnostic log", detail: "Speech events are logged here — useful if something isn't being heard.") {
-                Button("Reveal log") {
+            SettingRow(title: "Diagnostic log", detail: "What the recognizer heard.") {
+                Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Library/Logs/Euthus.log")])
                 }.buttonStyle(PillButtonStyle())
             }
@@ -341,15 +341,23 @@ struct OutputSettingsSheet: View {
     let close: () -> Void
     @State private var displays = OutputWindows.displays()
     @State private var ndiPath = ""
+    @State private var selected = "main"
 
+    /// Proclaim's layout: the outputs listed on the left (what each shows, on which display), one output's settings on the right.
     var body: some View {
-        ModalFrame(title: "Output settings", close: close) {
-            ScrollView {
-                VStack(spacing: 0) {
-                    if !state.isPro { ProNote(text: "Euthus Free drives one screen: Main Output. The other outputs, the stage screen, the ATEM lower third and NDI need Pro; their settings are kept.") }
-                    ForEach(AppState.outputIDs, id: \.self) { id in outputBlock(id) }
-                    ndiBlock
+        ModalFrame(title: "Outputs", close: close) {
+            HStack(spacing: 0) {
+                VStack(alignment: .leading, spacing: 6) {
+                    if !state.isPro { ProNote(text: "Additional outputs require Anthem Pro.") }
+                    ForEach(AppState.outputIDs, id: \.self) { id in outputCard(id) }
+                    Spacer()
+                    Button { displays = OutputWindows.displays() } label: { Label("Refresh Displays", systemImage: "arrow.clockwise") }
+                        .buttonStyle(.plain).font(.callout).foregroundStyle(UI.accent).padding(8)
                 }
+                .padding(12).frame(width: 270)
+                .background(UI.raised.opacity(0.35))
+                Divider().overlay(UI.stroke)
+                ScrollView { detail(selected).padding(24) }
             }
         }
         .onAppear { displays = OutputWindows.displays(); ndiPath = state.ndi.customLibraryPath }
@@ -359,77 +367,132 @@ struct OutputSettingsSheet: View {
         Binding(get: { state.outputConfig(id)[keyPath: kp] }, set: { v in var c = state.outputConfig(id); c[keyPath: kp] = v; state.outputs[id] = c })
     }
 
-    private func outputBlock(_ id: String) -> some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack {
-                VStack(alignment: .leading, spacing: 3) {
-                    TextField(AppState.defaultOutputTitle(id), text: Binding(get: { state.outputConfig(id).name ?? "" },
-                                                                             set: { v in var c = state.outputConfig(id); c.name = v.isEmpty ? nil : v; state.outputs[id] = c }))
-                        .textFieldStyle(.roundedBorder).font(.title3.weight(.semibold)).frame(maxWidth: 320)
-                    Text("Name it after what it feeds: Projector, Confidence, ATEM…").font(.body).foregroundStyle(UI.dim)
-                }
-                Spacer()
-                Text("Enable this output").font(.body.weight(.medium))
-                Toggle("", isOn: binding(id, \.enabled)).labelsHidden().toggleStyle(.switch)
-            }
-            HStack(alignment: .top, spacing: 16) {
-                field("Layout") {
-                    Picker("", selection: binding(id, \.layout)) { ForEach(OutputLayout.allCases) { Text($0.rawValue).tag($0) } }.labelsHidden()
-                }
-                field("Select theme") {
-                    Picker("", selection: binding(id, \.themeID)) { ForEach(state.themes.all) { Text($0.name).tag($0.id) } }.labelsHidden()
-                        .disabled(state.outputConfig(id).layout == .confidence)
-                }
-                field("Select translation") {
-                    Picker("", selection: binding(id, \.translationID)) {
-                        Text("Same as Scripture panel").tag(String?.none)
-                        ForEach(state.translations) { Text($0.id).tag(String?.some($0.id)) }
-                    }.labelsHidden()
-                }
-                field("Output monitor") {
-                    Picker("", selection: binding(id, \.target)) {
-                        Text("None — watch it in Euthus only").tag("none")
-                        Text("Floating window (testing)").tag("window")
-                        ForEach(displays) { Text($0.name).tag("display:\($0.id)") }
-                        Text("NDI Output").tag("ndi")
-                    }.labelsHidden()
-                }
-                field("Output format") {
-                    Picker("", selection: binding(id, \.format)) { ForEach(OutputFormat.all) { Text($0.label).tag($0) } }.labelsHidden()
-                }
-            }
-            if state.outputConfig(id).layout == .audience {
-            Toggle("Media backgrounds can replace this output's background", isOn: Binding(
-                get: { state.outputConfig(id).mediaBackgrounds ?? true },
-                set: { v in var c = state.outputConfig(id); c.mediaBackgrounds = v; state.outputs[id] = c }))
-                .toggleStyle(.switch).font(.body)
-            }
-            if state.outputConfig(id).target == "ndi" {
-                HStack {
-                    Text("NDI source name").font(.body.weight(.medium))
-                    TextField("", text: binding(id, \.ndiName)).textFieldStyle(.roundedBorder).frame(width: 260)
-                }
-            }
-        }
-        .padding(24).opacity(state.outputConfig(id).enabled ? 1 : 0.75)
-        .overlay(alignment: .bottom) { Divider().overlay(UI.stroke) }
+    private func location(_ id: String) -> String {
+        let t = state.outputConfig(id).target
+        if t == "ndi" { return "NDI" }
+        if t == "window" { return "Floating window" }
+        if t.hasPrefix("display:") { return state.displayName(of: id) ?? "Not connected" }
+        return "Preview only"
     }
 
-    private func field<C: View>(_ title: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Text(title).font(.headline)
-            content().frame(maxWidth: .infinity)
+    private func outputCard(_ id: String) -> some View {
+        let on = state.outputConfig(id).enabled
+        let kind = state.screenKind(id)
+        return HStack(spacing: 10) {
+            ZStack {
+                RoundedRectangle(cornerRadius: 4).stroke(on ? UI.accent : UI.dim, lineWidth: 1.5).frame(width: 34, height: 24)
+                Text(id == "main" ? "1" : String(id.dropFirst(3))).font(.caption.weight(.bold))
+            }
+            VStack(alignment: .leading, spacing: 2) {
+                Text(state.outputTitle(id)).font(.body.weight(.semibold)).lineLimit(1)
+                Text(on ? "\(kind.rawValue) · \(location(id))" : "Off").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
+            }
+            Spacer(minLength: 4)
+            Toggle("", isOn: binding(id, \.enabled)).labelsHidden().toggleStyle(.switch).controlSize(.mini)
+        }
+        .padding(10)
+        .background(selected == id ? UI.accent.opacity(0.22) : .clear, in: RoundedRectangle(cornerRadius: 8))
+        .contentShape(Rectangle())
+        .onTapGesture { selected = id }
+    }
+
+    @ViewBuilder
+    private func detail(_ id: String) -> some View {
+        let kind = state.screenKind(id)
+        VStack(alignment: .leading, spacing: 18) {
+            TextField(state.displayName(of: id) ?? AppState.defaultOutputTitle(id), text: Binding(
+                get: { state.outputConfig(id).name ?? "" },
+                set: { v in var c = state.outputConfig(id); c.name = v.isEmpty ? nil : v; state.outputs[id] = c }))
+                .textFieldStyle(.plain).font(.title2.weight(.semibold))
+            OutputPreview(output: id).aspectRatio(16 / 9, contentMode: .fit).frame(maxHeight: 210)
+                .opacity(state.outputConfig(id).enabled ? 1 : 0.5)
+
+            row("Shows", kind.detail) {
+                Picker("", selection: Binding(get: { state.screenKind(id) }, set: { state.setScreenKind(id, $0) })) {
+                    ForEach(ScreenKind.allCases) { Text($0.rawValue).tag($0) }
+                }.pickerStyle(.segmented).labelsHidden().frame(width: 330)
+            }
+            row("Display", "Never covers the screen you work on.") {
+                Picker("", selection: binding(id, \.target)) {
+                    Text("None").tag("none")
+                    Text("Floating Window").tag("window")
+                    ForEach(displays) { Text($0.name).tag("display:\($0.id)") }
+                    // The saved display isn't plugged in now: still show it, so the setting isn't blank.
+                    if state.outputConfig(id).target.hasPrefix("display:"), !displays.contains(where: { "display:\($0.id)" == state.outputConfig(id).target }) {
+                        Text("Saved Display (Not Connected)").tag(state.outputConfig(id).target)
+                    }
+                    Text("NDI").tag("ndi")
+                }.labelsHidden().frame(width: 260)
+            }
+            if kind == .stream {
+                row("Transparency colour", "Chroma key green or blue; luma key black.") {
+                    HStack(spacing: 8) {
+                        ForEach([("Green", RGBA(0, 1, 0)), ("Blue", RGBA(0, 0, 1)), ("Black", RGBA.black)], id: \.0) { name, c in
+                            Button { binding(id, \.keyColor).wrappedValue = c } label: {
+                                Circle().fill(c.color).frame(width: 22, height: 22)
+                                    .overlay(Circle().stroke(state.outputConfig(id).keyColor == c ? Color.white : UI.stroke, lineWidth: 2))
+                            }.buttonStyle(.plain).help(name)
+                        }
+                        ColorPicker("", selection: Binding(get: { state.outputConfig(id).keyColor?.color ?? .green },
+                                                           set: { binding(id, \.keyColor).wrappedValue = RGBA($0) }), supportsOpacity: false).labelsHidden()
+                    }
+                }
+            }
+            if kind != .stage {
+                row("Theme", kind == .stream ? "Its background becomes the transparency colour." : "") {
+                    Picker("", selection: binding(id, \.themeID)) {
+                        ForEach(state.themes.all) { Text($0.name).tag($0.id) }
+                        if !state.themes.all.contains(where: { $0.id == state.outputConfig(id).themeID }) { Text("Missing Theme").tag(state.outputConfig(id).themeID) }
+                    }.labelsHidden().frame(width: 260)
+                }
+            }
+            row("Translation", "") {
+                Picker("", selection: binding(id, \.translationID)) {
+                    Text("Same as Scripture Panel").tag(String?.none)
+                    ForEach(state.translations) { Text($0.id).tag(String?.some($0.id)) }
+                }.labelsHidden().frame(width: 260)
+            }
+            if kind == .audience {
+                row("Media backgrounds", "Play Media panel backgrounds behind the words.") {
+                    Toggle("", isOn: Binding(get: { state.mediaBackgroundsOn(id) },
+                                             set: { v in var c = state.outputConfig(id); c.mediaBackgrounds = v; state.outputs[id] = c }))
+                        .labelsHidden().toggleStyle(.switch)
+                }
+            }
+            row("Alerts", "") {
+                Toggle("", isOn: Binding(get: { state.alertsOn(id) }, set: { v in var c = state.outputConfig(id); c.alerts = v; state.outputs[id] = c }))
+                    .labelsHidden().toggleStyle(.switch)
+            }
+            row("Format", "For NDI and recordings.") {
+                Picker("", selection: binding(id, \.format)) { ForEach(OutputFormat.all) { Text($0.label).tag($0) } }.labelsHidden().frame(width: 200)
+            }
+            if state.outputConfig(id).target == "ndi" {
+                row("NDI source name", "As listed in OBS, vMix or ProPresenter.") {
+                    TextField("", text: binding(id, \.ndiName)).textFieldStyle(.roundedBorder).frame(width: 260)
+                }
+                ndiBlock
+            }
+        }
+    }
+
+    private func row<C: View>(_ title: String, _ detail: String, @ViewBuilder _ control: () -> C) -> some View {
+        HStack(alignment: .center, spacing: 20) {
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title).font(.body.weight(.semibold))
+                if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true) }
+            }
+            Spacer(minLength: 16)
+            control()
         }
     }
 
     private var ndiBlock: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("NDI").font(.title3.weight(.semibold))
             Text("Status: \(state.ndi.status)").font(.body)
-            Text("Choose “NDI Output” as the monitor to send an output to OBS, vMix, ProPresenter and other NDI receivers. Themes with a transparent background send alpha, so a lower-third can be keyed over video. Euthus uses the NDI runtime installed on your Mac (free NDI Tools from ndi.video) and does not bundle it.")
+            Text("Requires NDI Tools, free from ndi.video. Transparent themes send alpha for keying.")
                 .font(.callout).foregroundStyle(UI.dim)
             HStack {
-                Text("Runtime path (optional)").font(.callout)
+                Text("Custom runtime path").font(.callout)
                 TextField("/usr/local/lib/libndi.dylib", text: $ndiPath).textFieldStyle(.roundedBorder).onSubmit { state.setNDIPath(ndiPath) }
                 Button("Apply") { state.setNDIPath(ndiPath) }.buttonStyle(PillButtonStyle())
             }
@@ -449,21 +512,29 @@ struct AlertsSheet: View {
     var body: some View {
         ModalFrame(title: "Alerts", close: close) {
             VStack(alignment: .leading, spacing: 14) {
-                Text("Show a message across the top of every output — nursery calls, announcements, parking.").font(.body).foregroundStyle(UI.dim)
+                Text("Show a message across the top of the selected screens.").font(.body).foregroundStyle(UI.dim)
                 TextEditor(text: $text).frame(height: 80).scrollContentBackground(.hidden).padding(6)
                     .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
+                HStack(spacing: 14) {
+                    Text("Show on").font(.body.weight(.medium))
+                    ForEach(AppState.outputIDs.filter { state.outputConfig($0).enabled }, id: \.self) { id in
+                        Toggle(state.outputTitle(id), isOn: Binding(get: { state.alertsOn(id) },
+                                                                   set: { v in var c = state.outputConfig(id); c.alerts = v; state.outputs[id] = c }))
+                            .toggleStyle(.checkbox)
+                    }
+                }
                 HStack {
                     Text("Hide after").font(.body)
-                    Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "stays until hidden" : "\(Int(seconds)) seconds") }
+                    Stepper(value: $seconds, in: 0...120, step: 2) { Text(seconds == 0 ? "Until hidden" : "\(Int(seconds)) seconds") }
                     Spacer()
-                    Button("Hide alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
-                    Button("Show alert") { state.showAlert(text, seconds: seconds) }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
+                    Button("Hide Alert") { state.hideAlert() }.buttonStyle(PillButtonStyle()).disabled(state.alert == nil)
+                    Button("Show Alert") { state.showAlert(text, seconds: seconds); close() }.buttonStyle(.borderedProminent).disabled(text.isEmpty)
                 }
                 Divider().overlay(UI.stroke)
                 HStack {
                     Text("Saved messages").font(.headline)
                     Spacer()
-                    Button("Save current") { if !text.isEmpty { state.settings.alertPresets.append(text) } }.buttonStyle(PillButtonStyle()).disabled(text.isEmpty)
+                    Button("Save Message") { if !text.isEmpty { state.settings.alertPresets.append(text) } }.buttonStyle(PillButtonStyle()).disabled(text.isEmpty)
                 }
                 ScrollView {
                     VStack(spacing: 6) {
@@ -484,23 +555,50 @@ struct AlertsSheet: View {
     }
 }
 
+// MARK: - Quick screens
+
+/// A words-only quick screen ("Please silence your phones"); it is drawn in each output's theme.
+struct QuickScreenSheet: View {
+    @EnvironmentObject var state: AppState
+    let close: () -> Void
+    @State private var title = ""
+    @State private var text = ""
+
+    var body: some View {
+        ModalFrame(title: "New Quick Screen", close: close) {
+            VStack(alignment: .leading, spacing: 12) {
+                TextField("Title", text: $title).textFieldStyle(.roundedBorder).font(.title3)
+                TextEditor(text: $text).frame(height: 90).scrollContentBackground(.hidden).padding(6)
+                    .background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
+                HStack {
+                    Spacer()
+                    Button("Cancel", action: close).buttonStyle(PillButtonStyle())
+                    Button("Add") { state.addQuickScreen(Slide(kind: .title, title: title, body: text)); close() }
+                        .buttonStyle(.borderedProminent).disabled(title.isEmpty && text.isEmpty)
+                }
+            }
+            .padding(24)
+        }
+    }
+}
+
 // MARK: - Help
 
 struct HelpSheet: View {
     let close: () -> Void
     var body: some View {
-        ModalFrame(title: "Get help", close: close) {
+        ModalFrame(title: "Help", close: close) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 18) {
-                    block("Getting started", "1. Press “Start transcribing” and allow Microphone access when macOS asks.\n2. Say a reference — “turn to John 3:16”, “Romans 8 28”, “second Timothy three sixteen”. It appears under Recent detections and, in Auto mode, goes straight to the screen.\n3. Quotes and paraphrases without a reference show up as suggestions with a percentage.\n4. Use Queue to line verses up in advance, and LIVE / BLACK / CLEAR to control what the congregation sees.")
-                    block("Best audio: take a feed from the sound desk", "Detection is only as good as what Euthus hears. A room microphone picks up echo, music and the congregation; a feed from the mixer is clean.\n1. Connect a spare output on the mixer (an aux send or the record out) to a USB audio interface, and plug that into the Mac.\n2. Settings → Audio → Microphone: choose the USB interface.\n3. Settings → Audio → Test microphone, then adjust Input volume until the meter moves well without hitting the top.\n4. Press “Start transcribing”.\nAsk your sound team to send only the preacher's microphone to that output — not the band or the room.")
-                    block("If nothing is being heard", "• Settings → Audio → Transcription engine should say Apple; it is the fastest and the most accurate on references.\n• Check the level meter beside “Live transcript” moves when you speak.\n• Open Settings → Audio → Test microphone, and pick the right microphone.\n• If macOS blocked access, open System Settings → Privacy & Security → Microphone and enable Euthus, then restart the app.\n• Settings → Data → Reveal log shows what the recognizer heard (~/Library/Logs/Euthus.log).")
-                    block("Voice commands", "“next verse”, “previous verse”, “next chapter”, “clear screen”, “black screen”, “next slide”. Name a translation to switch to it — “switch to ESV”, “give me NIV”, “John 3:16 in NASB”, “put that in NIV”. After a chapter is on screen you can say “verse 9”, “from 8 onwards” or “chapter 42”. Add your own phrases in Settings → Audio.")
-                    block("Keyboard", "→ / ↓ next verse (or slide) · ← / ↑ previous · Return go live with the highlighted verse · Esc clear the screen (in the search box, Esc just leaves the box) · ⌘↩ go live · 0–9 jump to that verse of the open chapter (type 1 then 2 quickly for verse 12) · L turn LIVE on or off · Tab switch the search box between reference and topic search · double-click a verse to put it on screen · shift-click to select a range · right-click a verse to add it to the queue.")
-                    block("Searching", "Reference search (book icon): type “john 3:16” or just “jo” to pick a book; the chapter follows as you type. Topic search (quote icon, or press Tab): type a phrase or theme — “do not worry about tomorrow”, “God's love” — and matching verses appear as you type, by meaning and by exact words.")
-                    block("Outputs & NDI", "Outputs (top right) lets you send up to four outputs to a window, a display, or NDI, each with its own theme and translation. NDI needs the free NDI Tools from ndi.video installed on this Mac.")
-                    block("Remote control", "Settings → Remote control lets a phone, a Stream Deck (through Bitfocus Companion) or a lighting desk run Euthus over the church network. Scan the QR code shown there with a phone: it shows what the screen shows and runs the whole service (service items, typed or picked verses, translation, songs and slides, clear, blank, on air).")
-                    block("Themes", "Themes opens the designer: drag the text box on the canvas, set alignment, fonts, size (Auto fits the verse to the box), background — colour, gradient, image or a looping video — panel and transition. Built-in themes duplicate automatically when you edit them. Use Export and Import to move themes between Macs.")
+                    block("Getting started", "1. Press “Start transcribing” and allow microphone access.\n2. Say a reference, such as “John 3:16” or “Romans 8 28”. It appears under Recent detections and, in Auto mode, goes on screen.\n3. Quotes without a reference appear as suggestions.\n4. Use Queue to line up verses, and LIVE, BLACK and CLEAR to control the screens.")
+                    block("Best audio: take a feed from the sound desk", "A feed from the mixer is cleaner than a room microphone.\n1. Connect a spare mixer output (aux send or record out) to a USB audio interface on the Mac.\n2. In Settings → Audio → Microphone, choose the interface.\n3. Run Test microphone and set Input volume so the meter moves without hitting the top.\n4. Press “Start transcribing”.\nSend only the preacher's microphone to that output.")
+                    block("If nothing is being heard", "• Check the level meter beside Live transcript moves when you speak.\n• In Settings → Audio, choose the right microphone and run Test microphone.\n• If access was blocked, enable Anthem in System Settings → Privacy & Security → Microphone, then restart Anthem.\n• Settings → Data → Diagnostic log shows what the recognizer heard.")
+                    block("Voice commands", "“next verse”, “previous verse”, “next chapter”, “clear screen”, “black screen”, “next slide”.\nTranslations: “switch to ESV”, “John 3:16 in NASB”.\nWithin a chapter: “verse 9”, “from 8 onwards”, “chapter 42”.\nAdd your own phrases in Settings → Audio.")
+                    block("Keyboard", "→ ↓  Next verse or slide\n← ↑  Previous\nReturn  Go live with the highlighted verse\nEsc  Clear the screen, or leave the search box\n⌘↩  Go live\n0–9  Jump to a verse in the open chapter\nL  Turn LIVE on or off\nTab  Switch between reference and topic search\nDouble-click  Show a verse · Shift-click  Select a range · Right-click  Add to queue")
+                    block("Searching", "Reference search: type “john 3:16”, or “jo” to pick a book.\nTopic search (press Tab): type a phrase or theme, such as “God's love”. Verses match by meaning and by exact words.")
+                    block("Outputs & NDI", "Send up to four outputs to a display, a window or NDI, each with its own theme and translation. NDI requires NDI Tools, free from ndi.video.")
+                    block("Remote control", "Run Anthem from a phone, Stream Deck (via Bitfocus Companion) or lighting desk. Scan the QR code in Settings → Remote control with a phone to run the service.")
+                    block("Themes", "Drag the text box on the canvas and set fonts, size, background, panel and transition. Editing a built-in theme makes a copy. Use Export and Import to move themes between Macs.")
                 }
                 .padding(24)
             }
@@ -534,15 +632,15 @@ struct LexiconSheet: View {
     }
 
     var body: some View {
-        ModalFrame(title: "Lexicon — original-language word study", close: close) {
+        ModalFrame(title: "Lexicon", close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 HStack {
                     Text(lookup.isEmpty ? (verse?.label ?? "No verse selected") : "Lookup").font(.headline)
                     Spacer()
-                    TextField("Look up a word (grace, peace, forgive…)", text: $lookup).textFieldStyle(.roundedBorder).frame(width: 300)
+                    TextField("Look up a word", text: $lookup).textFieldStyle(.roundedBorder).frame(width: 300)
                 }
                 if entries.isEmpty {
-                    Text("No key Greek or Hebrew words found for this text.").foregroundStyle(UI.dim)
+                    Text("No Greek or Hebrew words found.").foregroundStyle(UI.dim)
                 }
                 ScrollView {
                     VStack(spacing: 8) {
@@ -554,7 +652,7 @@ struct LexiconSheet: View {
                                     Text(e.meaning).font(.body).foregroundStyle(UI.dim)
                                 }
                                 Spacer()
-                                Button("Show on screen") { state.showWord(e) }.buttonStyle(PillButtonStyle())
+                                Button("Show on Screen") { state.showWord(e) }.buttonStyle(PillButtonStyle())
                             }
                             .padding(12).background(UI.raised.opacity(0.5), in: RoundedRectangle(cornerRadius: 10))
                         }
@@ -575,7 +673,7 @@ struct ProNote: View {
             Image(systemName: "lock.fill").foregroundStyle(UI.dim)
             Text(text).font(.callout).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
             Spacer(minLength: 8)
-            Button("Enter licence…") { state.sheet = .licence }
+            Button("Enter Licence…") { state.sheet = .licence }
         }
         .padding(.horizontal, 24).padding(.vertical, 12)
     }
@@ -589,19 +687,19 @@ struct LicenceSheet: View {
     @State private var failed = false
 
     var body: some View {
-        ModalFrame(title: "Euthus Pro", close: close) {
+        ModalFrame(title: "Anthem Pro", close: close) {
             VStack(alignment: .leading, spacing: 14) {
                 if let l = state.licence {
                     Label("Pro is active", systemImage: "checkmark.seal.fill").font(.title3.weight(.semibold)).foregroundStyle(.green)
                     Text("Licensed to \(l.name) (\(l.email))").font(.body)
                     Text(l.expires.map { "Renews by \($0.formatted(date: .long, time: .omitted))." } ?? "Lifetime licence.").foregroundStyle(UI.dim)
-                    Button("Remove licence from this Mac", role: .destructive) { Licence.saved = nil; state.licence = nil }
+                    Button("Remove Licence", role: .destructive) { Licence.saved = nil; state.licence = nil }
                 } else {
-                    Text("Pro adds up to four outputs (stage screen, ATEM lower third), NDI, linking two Macs, Indian-language listening, Ultimate Guitar import and sermon notes.")
+                    Text("Pro adds four outputs, NDI, linked Macs, Indian-language listening, Ultimate Guitar import and sermon notes.")
                         .fixedSize(horizontal: false, vertical: true)
                     TextEditor(text: $key).font(.callout.monospaced()).frame(height: 90)
                         .overlay(RoundedRectangle(cornerRadius: 6).stroke(failed ? Color.red : UI.stroke))
-                    if failed { Text("That key isn't valid, or it has expired.").font(.callout).foregroundStyle(.red) }
+                    if failed { Text("This key is invalid or has expired.").font(.callout).foregroundStyle(.red) }
                     HStack {
                         Spacer()
                         Button("Unlock Pro") { failed = !state.enterLicence(key) }.buttonStyle(.borderedProminent)
@@ -620,7 +718,7 @@ struct TeluguModelRow: View {
     @ObservedObject private var dl = TeluguModelDownload.shared
     var body: some View {
         SettingRow(title: "Telugu speech model", detail: dl.installed ? "Installed. Works offline."
-                   : dl.problem ?? "Needed for Telugu: about \(TeluguASR.downloadMB) MB, downloaded once. Without it Euthus uses Apple's Telugu, which misses most references.") {
+                   : dl.problem ?? "Required for Telugu. \(TeluguASR.downloadMB) MB download.") {
             if dl.installed { Image(systemName: "checkmark.circle.fill").foregroundStyle(.green) }
             else if let p = dl.progress { ProgressView(value: p).frame(width: 160) }
             else { Button("Download") { dl.start() }.buttonStyle(PillButtonStyle()) }

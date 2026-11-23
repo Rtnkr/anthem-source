@@ -12,7 +12,7 @@ extension AppState {
             return ["planDate": planDate.formatted(date: .complete, time: .omitted), "planName": library.planNames[key] ?? "",
                     "plan": plan.map { item -> [String: Any] in
                         let first = remoteThumbContent(item)
-                        return ["id": item.id.uuidString, "kind": item.kind.rawValue, "title": item.title, "ref": item.refID?.uuidString ?? "",
+                        return ["id": item.id.uuidString, "kind": item.kind.rawValue, "title": item.label ?? item.title, "ref": item.refID?.uuidString ?? "",
                                 "count": slides(for: item)?.count ?? 0, "v": first.map { PhoneRemote.version($0, look) } ?? ""]
                     },
                     "songs": library.songs.sorted { $0.title.localizedCaseInsensitiveCompare($1.title) == .orderedAscending }
@@ -62,7 +62,7 @@ extension AppState {
         }
         let program = q["which"] != "preview"
         return render(program ? displayed : preview.map { .verse($0) }, scale: 0.5,
-                      alert: program ? alert : nil, blackout: program && blackout)
+                      alert: program ? alert(for: "main") : nil, blackout: program && blackout)
     }
 
     /// The main output's look, drawn as a JPEG. Video and see-through backgrounds show as black: a still can't hold them.
@@ -108,7 +108,7 @@ enum PhoneRemote {
     <!doctype html><html lang="en"><head><meta charset="utf-8">
     <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
     <meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="theme-color" content="#0e0e10">
-    <title>Euthus Remote</title><style>
+    <title>Anthem Remote</title><style>
     :root{--bg:#0e0e10;--card:#1b1b1f;--card2:#232329;--line:#2a2a30;--text:#f2f2f5;--dim:#8d8d96;--accent:#3d7bfd;--red:#e5484d;--sel:#1f3a7a}
     *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
     body{margin:0;background:var(--bg);color:var(--text);font:16px -apple-system,system-ui,sans-serif;padding-bottom:calc(64px + env(safe-area-inset-bottom))}
@@ -180,7 +180,7 @@ enum PhoneRemote {
     }
     </style></head><body>
     <header>
-      <div class="top"><b>Euthus</b><div class="cap" id="state"></div><button class="pill" id="air" onclick="act('live')">PREVIEW</button></div>
+      <div class="top"><b>Anthem</b><div class="cap" id="state"></div><button class="pill" id="air" onclick="act('live')">PREVIEW</button></div>
       <div class="screen"><img id="prog" alt="What the screen shows"></div><div class="cap" id="what">Connecting…</div>
       <div class="bar">
         <button onclick="act('prev')" aria-label="Previous">◀</button>
@@ -209,13 +209,13 @@ enum PhoneRemote {
     async function api(p){const r=await fetch(p,{headers:H});if(r.status==401)throw 'key';return r.json()}
     async function act(a,v){
       try{const r=await fetch('/api/control',{method:'POST',headers:H,body:JSON.stringify(v==null?{action:a}:{action:a,value:String(v)})});
-        const j=await r.json();if(!j.ok)toast(j.error);await status();return j.ok}catch(e){toast('No connection to Euthus');return false}
+        const j=await r.json();if(!j.ok)toast(j.error);await status();return j.ok}catch(e){toast('No connection to Anthem');return false}
     }
     function img(which,key){return '/api/screen.jpg?which='+which+'&key='+encodeURIComponent(K)+'&k='+encodeURIComponent(key)}
     function thumb(q,v){const i=el('img','thumb');i.loading='lazy';i.alt='';i.src='/api/thumb.jpg?key='+encodeURIComponent(K)+'&'+q+'&v='+encodeURIComponent(v||Date.now());return i}
 
     async function status(){
-      let j;try{j=await api('/api/status')}catch(e){$('what').textContent=e=='key'?'Open this page from the link in Euthus Settings':'No connection';return}
+      let j;try{j=await api('/api/status')}catch(e){$('what').textContent=e=='key'?'Open this page from the link in Anthem Settings':'No connection';return}
       const was=S;S=j;
       $('air').textContent=j.outputsLive?'ON AIR':'PREVIEW';$('air').classList.toggle('on',j.outputsLive);
       $('blk').classList.toggle('on',j.blackout);$('clr').classList.toggle('on',j.cleared);
@@ -263,9 +263,9 @@ enum PhoneRemote {
     }
     function drawService(v){
       v.append(el('h3',null,(L.planName?L.planName+' · ':'')+L.planDate));
-      if(!L.plan.length){v.append(el('div','empty','No items in this service yet.'));return}
-      const icon={song:'♪',deck:'▤',scripture:'✝',sermon:'✎',countdown:'⏱',media:'▣'};
-      const kind={song:'Song',deck:'Slides',scripture:'Scripture',sermon:'Sermon',countdown:'Countdown',media:'Picture or video'};
+      if(!L.plan.length){v.append(el('div','empty','No items in this service.'));return}
+      const icon={song:'♪',deck:'▤',scripture:'✝',sermon:'✎',countdown:'⏱',media:'▣',timerStart:'⏲',timerStop:'⏹'};
+      const kind={song:'Song',deck:'Slides',scripture:'Scripture',sermon:'Sermon',countdown:'Countdown',media:'Picture or video',timerStart:'Start timer',timerStop:'Stop timer'};
       L.plan.forEach((it,n)=>{
         if(it.kind=='section'){const b=el('div','band');b.append(el('span',null,it.title));
           const next=L.plan[n+1];   // an empty section has nothing to start
@@ -312,7 +312,7 @@ enum PhoneRemote {
       const v=$('view');
       if(!$('ref')){
         v.replaceChildren();
-        const row=el('div','row');const q=el('input');q.id='ref';q.placeholder='Type a reference: john 3 16';
+        const row=el('div','row');const q=el('input');q.id='ref';q.placeholder='John 3:16';
         q.autocomplete='off';q.autocapitalize='off';q.setAttribute('autocorrect','off');q.enterKeyHint='go';
         q.oninput=()=>{clearTimeout(typing);typing=setTimeout(()=>q.value.trim()&&act('browse',q.value),300)};
         q.onkeydown=async e=>{if(e.key=='Enter'){e.preventDefault();clearTimeout(typing);if(await act('browse',q.value))await act('showselected');q.blur()}};

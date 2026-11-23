@@ -58,7 +58,7 @@ final class ParakeetEngine: ObservableObject {
         while loading { try await Task.sleep(for: .milliseconds(200)) }    // the launch-time preload is still running
         if asr != nil { ready = true; return }
         loading = true
-        status = "Loading Parakeet — the first time this downloads about 450 MB…"
+        status = "Loading Parakeet…"
         defer { loading = false }
         let models = try await AsrModels.downloadAndLoad(version: .v2)
         let manager = AsrManager(config: .default)
@@ -139,7 +139,7 @@ final class ParakeetEngine: ObservableObject {
                 }
                 onWindow?(words, Double(tot) / 16000)
             } catch {
-                status = "Parakeet error: \(error.localizedDescription)"
+                status = "Parakeet couldn't load. \(error.localizedDescription)"
             }
         }
     }

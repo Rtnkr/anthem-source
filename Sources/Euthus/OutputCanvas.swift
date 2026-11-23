@@ -85,9 +85,10 @@ struct OutputCanvas: View {
     private func textGroup(verses: [(number: Int, text: String)], plain: String, showNumbers: Bool, reference: String) -> some View {
         let box = theme.box
         let refHeight = theme.refPosition == .hidden ? 0 : theme.refSize * 1.35 + theme.refGap
+        let pad = theme.boxPad
         let size = theme.autoSize
             ? TextFitter.fit(text: theme.uppercase ? plain.uppercased() : plain, theme: theme,
-                             width: box.w, height: max(box.h - refHeight, 40), maxSize: 150)
+                             width: box.w - 2 * pad, height: max(box.h - refHeight - 2 * pad, 40), maxSize: 150)
             : theme.fontSize
         let align: Alignment = {
             switch (theme.hAlign, theme.vAlign) {
@@ -116,6 +117,7 @@ struct OutputCanvas: View {
             if theme.refPosition == .below { refView }
         }
         .shadow(color: theme.shadow ? .black.opacity(0.5) : .clear, radius: 8, x: 0, y: 3)
+        .modifier(TextBoxBackground(theme: theme))
         .frame(width: box.w, height: box.h, alignment: align)
         .position(x: box.x + box.w / 2, y: box.y + box.h / 2)
     }
@@ -174,7 +176,7 @@ struct OutputCanvas: View {
     /// Live windows play the shared video; thumbnails and previews show a still.
     @ViewBuilder
     private func mediaView(_ slide: Slide) -> some View {
-        if theme.panel == nil, let path = slide.media {
+        if theme.panel == nil || theme.fullMedia == true, let path = slide.media {
             ZStack {
                 Color.black
                 if VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {
@@ -192,7 +194,8 @@ struct OutputCanvas: View {
         let stack: HorizontalAlignment = theme.hAlign == .leading ? .leading : theme.hAlign == .trailing ? .trailing : .center
         let bodyColor = bodyDim ? theme.refColor.color : theme.textColor.color
         let combined = (title.isEmpty ? "" : title + "\n") + body
-        let size = TextFitter.fit(text: combined, theme: theme, width: box.w, height: box.h, maxSize: theme.fontSize * 1.4)
+        let pad = theme.boxPad
+        let size = TextFitter.fit(text: combined, theme: theme, width: box.w - 2 * pad, height: box.h - 2 * pad, maxSize: theme.fontSize * 1.4)
         return VStack(alignment: stack, spacing: theme.refGap * 0.6) {
             if !title.isEmpty {
                 Text(theme.uppercase ? title.uppercased() : title)
@@ -208,6 +211,7 @@ struct OutputCanvas: View {
         }
         .multilineTextAlignment(textAlign)
         .shadow(color: theme.shadow ? .black.opacity(0.5) : .clear, radius: 8, x: 0, y: 3)
+        .modifier(TextBoxBackground(theme: theme))
         .frame(width: box.w, height: box.h, alignment: theme.hAlign == .center ? .center : theme.hAlign == .leading ? .leading : .trailing)
         .position(x: box.x + box.w / 2, y: box.y + box.h / 2)
     }
@@ -226,6 +230,18 @@ struct OutputCanvas: View {
             Spacer()
         }
         .transition(.move(edge: .top).combined(with: .opacity))
+    }
+}
+
+/// The theme's coloured box right behind the words (not the whole text area), when it has one.
+struct TextBoxBackground: ViewModifier {
+    let theme: Theme
+    func body(content: Content) -> some View {
+        if let color = theme.textBox {
+            content.padding(theme.boxPad).background(color.color, in: RoundedRectangle(cornerRadius: theme.textBoxRadius ?? 16))
+        } else {
+            content
+        }
     }
 }
 

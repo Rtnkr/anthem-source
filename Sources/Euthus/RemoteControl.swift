@@ -40,7 +40,7 @@ final class RemoteControl: ObservableObject {
         self.oscPort = o; self.httpPort = h
         osc = listen(.udp, port: o) { [weak self] conn in self?.receiveOSC(conn) }
         http = listen(.tcp, port: h) { [weak self] conn in self?.acceptHTTP(conn) }
-        summary = osc == nil && http == nil ? "Couldn't open ports \(o) / \(h)" : "OSC on UDP \(o) · web on http://\(Self.hostName):\(h)"
+        summary = osc == nil && http == nil ? "Couldn't open ports \(o) and \(h). Try other ports." : "OSC on UDP \(o) · web on http://\(Self.hostName):\(h)"
     }
 
     func stop() {
@@ -61,7 +61,7 @@ final class RemoteControl: ObservableObject {
             MainActor.assumeIsolated { accept(conn) }
         }
         listener.stateUpdateHandler = { [weak self] st in
-            if case .failed(let e) = st { MainActor.assumeIsolated { self?.summary = "Remote control stopped: \(e.localizedDescription)" } }
+            if case .failed(let e) = st { MainActor.assumeIsolated { self?.summary = "Remote control stopped. \(e.localizedDescription)" } }
         }
         listener.start(queue: .main)
         return listener
@@ -81,7 +81,7 @@ final class RemoteControl: ObservableObject {
     private func handleOSC(_ address: String, _ args: [String]) {
         let parts = address.split(separator: "/").map { String($0).lowercased() }
         // "/versecast/…" still works: Stream Deck and Companion buttons were set up under the old name.
-        guard parts.count >= 2, parts[0] == "euthus" || parts[0] == "versecast" else { return }
+        guard parts.count >= 2, parts[0] == "anthem" || parts[0] == "euthus" || parts[0] == "versecast" else { return }
         // "/euthus/theme Azure" or "/euthus/theme/azure" both work; so does a Companion button sending 1.
         let value = (args.first ?? (parts.count > 2 ? parts[2...].joined(separator: " ") : nil)).map { String($0.prefix(200)) }
         if let err = perform(parts[1], value) { Log.write("remote osc \(address): \(err)") }

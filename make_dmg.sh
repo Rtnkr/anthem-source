@@ -1,39 +1,39 @@
 #!/bin/zsh
-# Builds dist/Euthus-<version>.dmg for anyone to download: the app (with the public-domain KJV inside),
+# Builds dist/Anthem-<version>.dmg for anyone to download: the app (with the public-domain KJV inside),
 # an Applications shortcut and first-run notes. No licensed Bibles go in — each church adds its own.
 set -e
 cd "$(dirname "$0")"
 ./build_app.sh
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
 STAGE=$(mktemp -d)
-ditto Euthus.app "$STAGE/Euthus.app"
+ditto Anthem.app "$STAGE/Anthem.app"
 ln -s /Applications "$STAGE/Applications"
 cat > "$STAGE/Read Me First.txt" <<TXT
-Euthus $VERSION — shows Bible verses as they are preached (macOS 26 or later)
+Anthem $VERSION — shows Bible verses as they are preached (macOS 26 or later)
 
 INSTALL
-1. Drag Euthus onto Applications.
+1. Drag Anthem onto Applications.
 2. Open it. macOS will say it can't verify the developer: open System Settings →
    Privacy & Security, scroll down and click "Open Anyway", then confirm.
 
 BIBLES
-Euthus includes the King James Version. To add more translations, put Bible files
-(Zefania/OpenSong XML or MyBible .SQLite3) in Documents › Euthus Bibles, or choose
+Anthem includes the King James Version. To add more translations, put Bible files
+(Zefania/OpenSong XML or MyBible .SQLite3) in Documents › Anthem Bibles, or choose
 any folder in Settings → Scripture. Only use translations you are licensed to use.
 
 FIRST USE
-Open Euthus once with an internet connection before the service: it fetches Apple's
+Open Anthem once with an internet connection before the service: it fetches Apple's
 speech model in the background. Then allow the microphone on the Mac that listens to
 the sermon, and in Settings → Audio pick the microphone and run "Test microphone" —
 a quiet input is the most common reason verses are slow to appear (raise Gain).
-To link two Macs, open Euthus on both on the same network and allow "find devices
+To link two Macs, open Anthem on both on the same network and allow "find devices
 on your local network".
 TXT
 mkdir -p dist
-rm -f "dist/Euthus-$VERSION.dmg"
-hdiutil create -volname "Euthus $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "dist/Euthus-$VERSION.dmg" >/dev/null
+rm -f "dist/Anthem-$VERSION.dmg"
+hdiutil create -volname "Anthem $VERSION" -srcfolder "$STAGE" -fs HFS+ -format UDZO -ov "dist/Anthem-$VERSION.dmg" >/dev/null
 rm -rf "$STAGE"
-DMG="dist/Euthus-$VERSION.dmg"
+DMG="dist/Anthem-$VERSION.dmg"
 if [[ -n "$SIGN_ID" ]]; then
   codesign --force --timestamp --sign "$SIGN_ID" "$DMG"
 fi

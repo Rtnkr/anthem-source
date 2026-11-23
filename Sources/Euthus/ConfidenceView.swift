@@ -26,14 +26,17 @@ struct ConfidenceView: View {
             let size = geo.size
             ZStack(alignment: .topLeading) {
                 VStack(alignment: .leading, spacing: 14 * s) {
-                    header(s)
-                    Spacer(minLength: 0)
-                    if let alert = state.alert, !alert.isEmpty {
+                    // The alert takes the title line at the top, above the words, so it never covers what is being read.
+                    if let alert = state.alert(for: output), !alert.isEmpty {
                         Text(alert).font(.system(size: 40 * s, weight: .semibold)).foregroundStyle(.black)
-                            .padding(.horizontal, 28 * s).padding(.vertical, 16 * s)
+                            .lineLimit(1).minimumScaleFactor(0.5)
+                            .padding(.horizontal, 28 * s).padding(.vertical, 10 * s)
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .background(Color.yellow, in: RoundedRectangle(cornerRadius: 14 * s))
+                    } else {
+                        header(s)
                     }
+                    Spacer(minLength: 0)
                     HStack { Spacer(); clock(s) }
                 }
                 .padding(pad)
@@ -76,19 +79,24 @@ struct ConfidenceView: View {
             if style.showTimer {
                 TimelineView(.periodic(from: .now, by: 1)) { ctx in
                     Text(timer(ctx.date)).font(.system(size: 64 * s, weight: .semibold).monospacedDigit())
-                        .foregroundStyle(media.file != nil && media.remaining < 10 ? .red : style.text.color)
+                        .foregroundStyle(media.file != nil ? (media.remaining < 10 ? .red : style.text.color) : overTime(ctx.date) ? .red : style.text.color)
                 }
             }
         }
     }
 
-    /// A video counts down what's left; the sermon timer when it runs; otherwise how long this item has been up.
+    /// A video counts down what's left; the sermon timer when it runs (a cue's countdown, then "+" over time);
+    /// otherwise how long this item has been up.
     private func timer(_ now: Date) -> String {
         if media.file != nil { return "−" + VideoTransport.clock(media.remaining) }
+        if let end = timerEnd { return now < end ? ServicePlan.countdown(to: end, now: now) : "+" + Self.elapsed(from: end, to: now) }
         if let start = state.timerStart { return Self.elapsed(from: start, to: now) }
         if liveSlide != nil { return Self.elapsed(from: state.itemStart, to: now) }
         return ""
     }
+
+    private var timerEnd: Date? { state.timerLength.flatMap { len in state.timerStart?.addingTimeInterval(len) } }
+    private func overTime(_ now: Date) -> Bool { timerEnd.map { now >= $0 } ?? false }
 
     /// "12:05" under an hour, "1:02:05" past it.
     static func elapsed(from start: Date, to now: Date) -> String {
@@ -273,7 +281,7 @@ struct StageBoxHandle: View {
             }
             .frame(width: r.width, height: r.height)
             .offset(x: r.minX, y: r.minY)
-            .help("Drag to move the \(label.lowercased())")
+            .help("Drag to move")
     }
 
     /// `change` gets the box at the start of the drag and the drag distance as fractions of the screen.

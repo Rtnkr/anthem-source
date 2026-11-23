@@ -84,6 +84,9 @@ struct SlidesView: View {
     @State private var renaming: UUID?
     @State private var editing: UUID?
     @FocusState private var nameFocused: Bool
+    @State private var picked: Set<UUID> = []         // decks picked with ⌘/⇧-click
+    @State private var deleting: Set<UUID>?           // decks waiting for "Delete" to be confirmed
+    @FocusState private var listFocused: Bool
 
     private var deckID: UUID? { state.deckID }
     private var deckIndex: Int? { state.library.decks.firstIndex { $0.id == deckID } }
@@ -109,12 +112,22 @@ struct SlidesView: View {
                     Button { pick { importDecks($0) } } label: { Label("Import PDF or PowerPoint…", systemImage: "doc.richtext") }
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("New deck, or import a PDF / PowerPoint as a deck")
+                .help("Add Deck")
             }) {
                 List {
                     ForEach(state.library.decks) { d in deckRow(d) }
                 }
                 .scrollContentBackground(.hidden)
+                .focused($listFocused)
+                .onDeleteCommand { deleting = picked.isEmpty ? deckID.map { [$0] } : picked }
+                .confirmationDialog(LibraryPick.question(deleting, "Deck"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                    Button("Delete", role: .destructive) {
+                        let gone = deleting ?? []
+                        state.library.decks.removeAll { gone.contains($0.id) }
+                        if let id = deckID, gone.contains(id) { state.deckID = state.library.decks.first?.id }
+                        picked = []; deleting = nil
+                    }
+                } message: { Text("This can't be undone.") }
                 .dropDestination(for: URL.self) { urls, _ in importDecks(urls); return true }
             }
             .frame(width: 250)
@@ -124,7 +137,7 @@ struct SlidesView: View {
             } else {
                 Panel("Slides") {
                     ContentUnavailableView("No deck selected", systemImage: "rectangle.stack",
-                                           description: Text("Make a deck with +, or drop a PDF or PowerPoint on the list."))
+                                           description: Text("Drop a PDF or PowerPoint here."))
                 }
             }
         }
@@ -148,17 +161,22 @@ struct SlidesView: View {
                 }
                 .padding(.vertical, 2)
                 .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
-                .onTapGesture(count: 2) { renaming = d.id }
-                .onTapGesture { state.deckID = d.id; renaming = nil }
+                // Double-click puts the deck on Program, like a song or a plan item; rename is in the right-click menu.
+                .onTapGesture(count: 2) { state.deckID = d.id; renaming = nil; state.present(slides: d.slides, at: 0) }
+                .onTapGesture {
+                    renaming = nil; listFocused = true; state.planSelection = []   // Delete now means these decks, not plan rows
+                    if LibraryPick.click(d.id, open: deckID, order: state.library.decks.map(\.id), picked: &picked) { state.deckID = d.id }
+                }
                 .draggable("deck:\(d.id.uuidString)")   // not on the name field, or it eats the clicks and typing
             }
         }
-        .modifier(UI.SelectedRow(on: d.id == deckID))
+        .modifier(UI.SelectedRow(on: picked.count > 1 ? picked.contains(d.id) : d.id == deckID))
         .contextMenu {
             Button("Rename") { state.deckID = d.id; renaming = d.id }
             Button("Add to Plan") { addToPlan(d) }
             Divider()
-            Button("Delete", role: .destructive) { state.library.decks.removeAll { $0.id == d.id } }
+            let gone = picked.count > 1 && picked.contains(d.id) ? picked : [d.id]
+            Button(LibraryPick.deleteLabel(gone.count, "Deck"), role: .destructive) { deleting = gone }
         }
     }
 
@@ -175,8 +193,7 @@ struct SlidesView: View {
                                 .textFieldStyle(.plain).font(.title3.weight(.semibold)).fixedSize()
                             Image(systemName: "pencil").font(.caption).foregroundStyle(UI.dim)
                         }
-                        .help("Click the name to rename the deck")
-                        Text("\(deck.slides.count) slide\(deck.slides.count == 1 ? "" : "s") · click a slide to put it on Program")
+                        Text("\(deck.slides.count) slide\(deck.slides.count == 1 ? "" : "s")")
                             .font(.subheadline).foregroundStyle(UI.dim)
                     }
                     Spacer()
@@ -197,7 +214,7 @@ struct SlidesView: View {
                 }
                 if deck.slides.isEmpty {
                     ContentUnavailableView("Empty deck", systemImage: "photo.on.rectangle.angled",
-                                           description: Text("Drop pictures, videos, a PDF or a PowerPoint here, or use Add."))
+                                           description: Text("Drop pictures, videos, a PDF or PowerPoint here."))
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -231,6 +248,7 @@ struct SlidesView: View {
             .help("Click to put it on Program")
             .contextMenu {
                 if slide.kind != .media { Button("Edit…") { editing = slide.id } }
+                Button("Use as Quick Screen") { state.addQuickScreen(slide) }
                 if video {
                     Button(slide.muted == true ? "Play Sound" : "Mute") { update(deck, slide) { $0.muted = $0.muted == true ? nil : true } }
                     Button(slide.loop == true ? "Don't Loop" : "Loop") { update(deck, slide) { $0.loop = $0.loop == true ? nil : true } }
@@ -321,7 +339,7 @@ struct SlidesView: View {
             let failed = await work()
             importing = false
             if !failed.isEmpty {
-                importError = "Couldn't import " + failed.joined(separator: ", ") + ". PowerPoint files need Keynote, and permission for Euthus to control it (System Settings › Privacy › Automation)."
+                importError = "Couldn't import " + failed.joined(separator: ", ") + ". PowerPoint files need Keynote, and permission for Anthem to control it (System Settings › Privacy › Automation)."
             }
         }
     }
@@ -362,12 +380,39 @@ struct SlideEditor: View {
 
 /// Songs the way the church uses Proclaim: paste ChordPro (or a chords-over-lyrics sheet, converted on the spot) and every
 /// output takes what it needs — lyrics for the audience and the lower third, chords for the stage screen.
+/// Decks and Songs lists: click picks one (true: the caller opens it), ⌘-click adds or drops one, ⇧-click picks the run from the open one.
+enum LibraryPick {
+    static func click(_ id: UUID, open: UUID?, order: [UUID], picked: inout Set<UUID>) -> Bool {
+        let mods = NSEvent.modifierFlags
+        if mods.contains(.command) {
+            if picked.isEmpty, let open { picked = [open] }
+            picked.formSymmetricDifference([id])
+            return false
+        }
+        if mods.contains(.shift), let open, let a = order.firstIndex(of: open), let i = order.firstIndex(of: id) {
+            picked = Set(order[min(a, i)...max(a, i)])
+            return false
+        }
+        picked = [id]
+        return true
+    }
+
+    static func deleteLabel(_ n: Int, _ noun: String) -> String { n == 1 ? "Delete \(noun)…" : "Delete \(n) \(noun)s…" }
+    static func question(_ ids: Set<UUID>?, _ noun: String) -> String {
+        let n = ids?.count ?? 0
+        return n == 1 ? "Delete this \(noun.lowercased())?" : "Delete \(n) \(noun.lowercased())s?"
+    }
+}
+
 struct SongsView: View {
     @EnvironmentObject var state: AppState
     private var songID: UUID? { state.songID }
     @State private var showUG = false
     @State private var filter = ""
     @State private var editing = false
+    @State private var picked: Set<UUID> = []         // songs picked with ⌘/⇧-click
+    @State private var deleting: Set<UUID>?           // songs waiting for "Delete" to be confirmed
+    @FocusState private var listFocused: Bool
 
     private var index: Int? { state.library.songs.firstIndex { $0.id == songID } }
     private var listed: [Song] {
@@ -400,7 +445,7 @@ struct SongsView: View {
                     Button { importSong() } label: { Label("Import ChordPro File…", systemImage: "square.and.arrow.down") }
                 } label: { Image(systemName: "plus") }
                 .menuStyle(.borderlessButton).menuIndicator(.hidden).fixedSize()
-                .help("Add a song")
+                .help("Add Song")
             }) {
                 VStack(spacing: 0) {
                     TextField("Search songs", text: $filter).textFieldStyle(.roundedBorder).padding(8)
@@ -414,18 +459,32 @@ struct SongsView: View {
                             .padding(.vertical, 2)
                             .frame(maxWidth: .infinity, alignment: .leading).contentShape(Rectangle())
                             .onTapGesture(count: 2) { state.songID = s.id; state.present(slides: s.slides, at: 0) }
-                            .onTapGesture { state.songID = s.id }
-                            .modifier(UI.SelectedRow(on: s.id == songID))
+                            .onTapGesture {
+                                listFocused = true; state.planSelection = []   // Delete now means these songs, not plan rows
+                                if LibraryPick.click(s.id, open: songID, order: listed.map(\.id), picked: &picked) { state.songID = s.id }
+                            }
+                            .modifier(UI.SelectedRow(on: picked.count > 1 ? picked.contains(s.id) : s.id == songID))
                             .draggable("song:\(s.id.uuidString)")
                             .contextMenu {
                                 Button("Edit…") { state.songID = s.id; editing = true }
                                 Button("Add to Plan") { addToPlan(s) }
                                 Divider()
-                                Button("Delete", role: .destructive) { state.library.songs.removeAll { $0.id == s.id } }
+                                let gone = picked.count > 1 && picked.contains(s.id) ? picked : [s.id]
+                                Button(LibraryPick.deleteLabel(gone.count, "Song"), role: .destructive) { deleting = gone }
                             }
                         }
                     }
                     .scrollContentBackground(.hidden)
+                    .focused($listFocused)
+                    .onDeleteCommand { deleting = picked.isEmpty ? songID.map { [$0] } : picked }
+                    .confirmationDialog(LibraryPick.question(deleting, "Song"), isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                        Button("Delete", role: .destructive) {
+                            let gone = deleting ?? []
+                            state.library.songs.removeAll { gone.contains($0.id) }
+                            if let id = songID, gone.contains(id) { state.songID = state.library.songs.first?.id }
+                            picked = []; deleting = nil
+                        }
+                    } message: { Text("This can't be undone.") }
                 }
             }
             .frame(width: 250)
@@ -435,7 +494,7 @@ struct SongsView: View {
             } else {
                 Panel("Song") {
                     ContentUnavailableView("No song selected", systemImage: "music.note.list",
-                                           description: Text("Pick a song, or add one with + (new, ChordPro file, or Ultimate Guitar)."))
+                                           description: Text("Select a song or add one with +."))
                 }
             }
         }
@@ -463,15 +522,14 @@ struct SongsView: View {
                     }
                     Spacer()
                     Button { addToPlan(song) } label: { Label(inPlan ? "In Plan" : "Add to Plan", systemImage: inPlan ? "checkmark" : "text.badge.plus") }
-                        .disabled(inPlan).help("Add this song to the service plan for \(state.planDate.formatted(.dateTime.weekday(.wide).day().month(.wide)))")
+                        .disabled(inPlan)
                     Button { editing = true } label: { Label("Edit", systemImage: "pencil") }
-                        .help("Edit lyrics, chords, key and details")
                 }
                 .controlSize(.large)
                 .padding(.horizontal, 16).padding(.vertical, 12)
                 Divider()
                 if slides.isEmpty {
-                    ContentUnavailableView("No lyrics yet", systemImage: "text.alignleft", description: Text("Click Edit to paste the song."))
+                    ContentUnavailableView("No Lyrics", systemImage: "text.alignleft", description: Text("Click Edit to add lyrics."))
                 } else {
                     ScrollViewReader { proxy in
                         ScrollView {
@@ -588,8 +646,8 @@ struct SongEditor: View {
                     HStack {
                         TextField("Key", text: optional(i, \.key)).textFieldStyle(.roundedBorder).frame(width: 70)
                         ControlGroup {
-                            Button { transpose(i, -1) } label: { Image(systemName: "minus") }.help("Down a semitone")
-                            Button { transpose(i, 1) } label: { Image(systemName: "plus") }.help("Up a semitone")
+                            Button { transpose(i, -1) } label: { Image(systemName: "minus") }.help("Transpose Down")
+                            Button { transpose(i, 1) } label: { Image(systemName: "plus") }.help("Transpose Up")
                         }
                         .frame(width: 80)
                         Text("Transpose").font(.subheadline).foregroundStyle(UI.dim)
@@ -603,33 +661,30 @@ struct SongEditor: View {
                     Picker("Lines per slide", selection: Binding(get: { state.library.songs[i].linesPerSlide ?? 2 },
                                                                  set: { state.library.songs[i].linesPerSlide = $0 == 2 ? nil : $0 })) {
                         Text("1 line").tag(1); Text("2 lines").tag(2); Text("3 lines").tag(3); Text("4 lines").tag(4)
-                        Text("Whole section").tag(0)
+                        Text("Whole Section").tag(0)
                     }
                     .labelsHidden().pickerStyle(.segmented).frame(maxWidth: 420)
                 }
                 GridRow {
                     Text("")
-                    Toggle("Split long lines in two so the words stay big", isOn: Binding(get: { state.library.songs[i].splitLongLines != false },
+                    Toggle("Split long lines", isOn: Binding(get: { state.library.songs[i].splitLongLines != false },
                                                                                        set: { state.library.songs[i].splitLongLines = $0 ? nil : false }))
                         .toggleStyle(.checkbox)
-                        .help("A line over about 32 letters breaks after a comma or near the middle")
                 }
             }
             arrangement(i)
             HStack {
                 Text("Lyrics & chords").font(.headline)
+                InfoButton(text: "A section name on its own line, such as Verse 1 or Chorus, starts a section. A blank line starts a new slide. [Chords] show on the stage screen only.")
                 Spacer()
                 if needsConvert {
                     Button { state.library.songs[i].lyrics = ChordPro.convert(text) } label: { Label("Convert to ChordPro", systemImage: "wand.and.stars") }
                         .buttonStyle(.borderedProminent)
-                        .help("Chords sit above the lyrics: put them inline, two lines to a slide")
                 }
             }
             TextEditor(text: $state.library.songs[i].lyrics)
                 .font(.system(.body, design: .monospaced)).scrollContentBackground(.hidden)
                 .padding(8).background(UI.raised, in: RoundedRectangle(cornerRadius: 8))
-            Text("A section name on its own line (Verse 1, Chorus) starts a section. A blank line starts a new slide. Chords in [brackets] show only on the stage screen.")
-                .font(.subheadline).foregroundStyle(UI.dim).fixedSize(horizontal: false, vertical: true)
         }
         .padding(18)
     }
@@ -664,7 +719,7 @@ struct SongEditor: View {
         return VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Toggle("Song order", isOn: on).toggleStyle(.checkbox).font(.headline)
-                    .help("Ticked: slides follow this order. Unticked: slides follow the lyrics as written.")
+                    .help("Use This Order")
                 TextField("Verse 1, Chorus, Verse 2, Chorus, Bridge, Chorus", text: optional(i, \.arrangement))
                     .textFieldStyle(.roundedBorder).disabled(!on.wrappedValue)
             }
@@ -721,7 +776,7 @@ struct UltimateGuitarSheet: View {
                 Button("Search") { Task { await search() } }.disabled(query.trimmingCharacters(in: .whitespaces).isEmpty || busy)
             }
             HStack {
-                TextField("…or paste an Ultimate Guitar link", text: $link).textFieldStyle(.roundedBorder).onSubmit { Task { await importLink() } }
+                TextField("Ultimate Guitar link", text: $link).textFieldStyle(.roundedBorder).onSubmit { Task { await importLink() } }
                 Button("Import") { Task { await importLink() } }.disabled(link.isEmpty || busy)
             }
             if busy { ProgressView().controlSize(.small) }

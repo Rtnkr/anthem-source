@@ -6,13 +6,40 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillFinishLaunching(_ notification: Notification) {
         // A stale "window was closed" state from an earlier run must never leave the app with no window.
         UserDefaults.standard.set(false, forKey: "NSQuitAlwaysKeepsWindows")
+        // macOS adds "Ask Siri" (and Writing Tools) to right-click menus; in an operator's plan they're only clutter.
+        // It can add them before or after the menu starts tracking, so both moments are watched.
+        for name in [NSMenu.didBeginTrackingNotification, NSMenu.didAddItemNotification] {
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { note in
+                // Right-click menus only: they have no parent menu; the menu bar's menus (Edit › Writing Tools) are left alone.
+                guard let menu = note.object as? NSMenu, menu.supermenu == nil, menu !== NSApp.mainMenu else { return }
+                MainActor.assumeIsolated { DispatchQueue.main.async { Self.dropSystemItems(menu) } }
+            }
+        }
+    }
+
+    @MainActor static func isSystemItem(_ item: NSMenuItem) -> Bool {
+        let action = item.action.map(NSStringFromSelector)?.lowercased() ?? ""
+        return item.title.localizedCaseInsensitiveContains("siri") || action.contains("siri")
+            || (item.identifier?.rawValue.lowercased().contains("siri") ?? false)
+            || item.title == "Writing Tools" || action.contains("writingtools")
+    }
+
+    @MainActor static func dropSystemItems(_ menu: NSMenu) {
+        menu.automaticallyInsertsWritingToolsItems = false
+        let found = menu.items.filter(isSystemItem)
+        guard !found.isEmpty else { return }
+        Log.write("context menu: removed \(found.map { "\($0.title) [\($0.action.map(NSStringFromSelector) ?? "-")]" })")
+        found.forEach(menu.removeItem)
+        // A separator left at the top or bottom after the removal.
+        while menu.items.first?.isSeparatorItem == true { menu.removeItem(at: 0) }
+        while menu.items.last?.isSeparatorItem == true { menu.removeItem(at: menu.items.count - 1) }
     }
 
     /// .euthus files Finder asked us to open; AppState takes them (it may not exist yet at launch).
     static let openFiles = Notification.Name("EuthusOpenFiles")
     @MainActor static var pendingFiles: [URL] = []
     func application(_ application: NSApplication, open urls: [URL]) {
-        MainActor.assumeIsolated { Self.pendingFiles += urls.filter { $0.pathExtension.lowercased() == "euthus" } }
+        MainActor.assumeIsolated { Self.pendingFiles += urls.filter { ["anthem", "euthus"].contains($0.pathExtension.lowercased()) } }
         NotificationCenter.default.post(name: Self.openFiles, object: nil)
     }
 
@@ -30,7 +57,7 @@ enum Migration {
               new.data(forKey: "settings-v2") == nil,
               let old = new.persistentDomain(forName: "com.ratnakar.versecast") else { return }
         for (key, value) in old where new.object(forKey: key) == nil { new.set(value, forKey: key) }
-        Log.write("carried the saved VerseCast settings over to Euthus")
+        Log.write("carried the saved VerseCast settings over to Anthem")
     }
 }
 
@@ -46,7 +73,7 @@ struct EuthusApp: App {
     init() { Migration.fromVerseCast() }      // before AppState is created, so it reads the carried-over settings
 
     var body: some Scene {
-        Window("Euthus", id: "operator") {
+        Window("Anthem", id: "operator") {
             MainView()
                 .environmentObject(state)
                 .tint(.blue)   // the app's own accent: a red system accent would make selection look "on air"
@@ -56,13 +83,13 @@ struct EuthusApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 CheckForUpdatesButton(updater: updater.updater)
-                if AppState.proEnforced { Button(state.isPro ? "Euthus Pro" : "Enter Pro Licence…") { state.sheet = .licence } }
+                if AppState.proEnforced { Button(state.isPro ? "Anthem Pro" : "Enter Pro Licence…") { state.sheet = .licence } }
             }
             CommandMenu("Output") {
                 Button("Show Selected") { state.showPreview() }.keyboardShortcut(.return, modifiers: .command).disabled(state.preview == nil && state.takePreviewSlide == nil)
                 Button(state.outputsLive ? "Switch to Preview" : "Go On Air") { state.outputsLive.toggle() }.keyboardShortcut("l")
                 Button(state.blackout ? "Unblank Screen" : "Blank Screen") { state.blackout.toggle() }.keyboardShortcut("b")
-                Button(state.cleared ? "Show Text Again (⌘C)" : "Clear Text (⌘C)") { state.toggleClear() }.keyboardShortcut("k").disabled(state.live == nil)
+                Button(state.cleared ? "Show Text (⌘C)" : "Clear Text (⌘C)") { state.toggleClear() }.keyboardShortcut("k").disabled(state.live == nil)
                 Divider()
                 Button(state.timerStart == nil ? "Start Timer" : "Restart Timer") { state.timerStart = Date() }.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Stop Timer") { state.timerStart = nil }.disabled(state.timerStart == nil).keyboardShortcut("r", modifiers: [.command, .shift, .option])
@@ -83,7 +110,7 @@ struct EuthusApp: App {
                     .keyboardShortcut("i", modifiers: [.command, .option])
             }
             CommandGroup(before: .windowList) { ToolWindowCommands() }
-            CommandGroup(replacing: .help) { Button("Euthus Help") { state.sheet = .help }.keyboardShortcut("?", modifiers: .command) }
+            CommandGroup(replacing: .help) { Button("Anthem Help") { state.sheet = .help }.keyboardShortcut("?", modifiers: .command) }
         }
 
         Settings { SettingsView().environmentObject(state) }

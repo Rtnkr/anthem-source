@@ -10,6 +10,7 @@ final class TeluguVerseIndex: @unchecked Sendable {
     private var grams: [Set<UInt32>] = []
     private var postings: [UInt32: [Int32]] = [:]
     private var byChapter: [Int: [Int32]] = [:]        // book*1000+chapter → verse ids
+    private var byNumbers: [Int: [Int32]] = [:]        // chapter*1000+verse → verse ids of every book
 
     /// Letter-triples in more verses than this (the pieces of యెహోవా, దేవుడు) say nothing about which verse it is.
     private static let commonLimit = 2500
@@ -25,6 +26,7 @@ final class TeluguVerseIndex: @unchecked Sendable {
             let id = Int32(refs.count)
             refs.append(e.ref); grams.append(g)
             byChapter[e.ref.book * 1000 + e.ref.chapter, default: []].append(id)
+            byNumbers[e.ref.chapter * 1000 + e.ref.start, default: []].append(id)
             for x in g { postings[x, default: []].append(id) }
         }
         postings = postings.filter { $0.value.count <= Self.commonLimit }
@@ -75,6 +77,23 @@ final class TeluguVerseIndex: @unchecked Sendable {
         while run.contains(hi + 1) { hi += 1 }
         let ref = VerseRef(book: top.ref.book, chapter: top.ref.chapter, start: lo, end: hi)
         return (Hit(ref: ref, score: top.score, matched: top.matched), second)
+    }
+
+    /// The book is unknown (misheard) but chapter and verse were said: the best of the verses numbered so in every book.
+    /// Only ~66 candidates, so a few words of the reading settle it.
+    func best(_ heard: String, chapter: Int, verse: Int) -> (best: Hit, second: Double)? {
+        let q = Self.grams(heard)
+        guard q.count >= 8 else { return nil }
+        var perVerse: [VerseRef: Hit] = [:]
+        for id in byNumbers[chapter * 1000 + verse] ?? [] {
+            let g = grams[Int(id)]
+            let m = g.intersection(q).count
+            let hit = Hit(ref: refs[Int(id)], score: Double(m) / Double(g.count), matched: m)
+            if hit.score > perVerse[hit.ref]?.score ?? -1 { perVerse[hit.ref] = hit }
+        }
+        let ranked = perVerse.values.sorted { $0.score > $1.score }
+        guard let top = ranked.first else { return nil }
+        return (top, ranked.dropFirst().first?.score ?? 0)
     }
 
     /// How much of one particular verse was heard.

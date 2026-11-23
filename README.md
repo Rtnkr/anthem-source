@@ -1,6 +1,6 @@
-# Euthus
+# Anthem
 
-Euthus (Greek εὐθύς, "immediately") listens to a sermon and puts the Bible verses on the church screens as they are
+Anthem is worship presentation software for Mac: songs, scripture, slides, stage screens and stream lower thirds. It listens to a sermon and puts the Bible verses on the church screens as they are
 preached. Native macOS app, built with SwiftUI for macOS 26 or later.
 
 - Speech runs on the Mac (Apple SpeechTranscriber, optionally NVIDIA Parakeet via Core ML). Nothing leaves the room.
@@ -14,20 +14,20 @@ preached. Native macOS app, built with SwiftUI for macOS 26 or later.
 
 ## Install
 
-Download the latest DMG from [Releases](https://github.com/Rtnkr/euthus/releases), drag Euthus to Applications and open it.
+Download the latest DMG from [Releases](https://github.com/Rtnkr/euthus/releases), drag Anthem to Applications and open it.
 macOS will say it cannot verify the developer: open System Settings → Privacy & Security and click **Open Anyway**.
-That happens once; later versions arrive through **Euthus → Check for Updates…**.
+That happens once; later versions arrive through **Anthem → Check for Updates…**.
 
 The app includes the public-domain King James Version. Put other Bibles (Zefania/OpenSong XML or MyBible SQLite)
-in Documents › Euthus Bibles, or choose a folder in Settings → Scripture. Use only translations you are licensed to use.
+in Documents › Anthem Bibles, or choose a folder in Settings → Scripture. Use only translations you are licensed to use.
 
 ## Build
 
 Open `Package.swift` in Xcode, or:
 
 ```
-swift build            # debug binary in .build/debug/Euthus
-./build_app.sh         # Euthus.app (ad-hoc signed)
+swift build            # debug binary in .build/debug/Euthus (the target keeps its old name)
+./build_app.sh         # Anthem.app (ad-hoc signed)
 ```
 
 Releases: `docs/SHIPPING.md`. Design notes: `docs/superpowers/specs/`.

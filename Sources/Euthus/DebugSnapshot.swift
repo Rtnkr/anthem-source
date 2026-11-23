@@ -59,6 +59,31 @@ enum DebugSnapshot {
             waited += 1
             if waited % 10 == 0 { print("waiting: translations=\(state.translations.count) loading=\(state.loading) index=\(state.index != nil) building=\(state.indexBuilding) \(Int(state.indexProgress * 100))%"); fflush(stdout) }
         }
+        // `VC_RENDERTEST=<dir>`: draws a verse in a theme with the box behind the words, and the same verse and a picture
+        // on a Stream / ATEM output (green key), to PNGs for a look; checks the key colour fills the frame.
+        if let dir = ProcessInfo.processInfo.environment["VC_RENDERTEST"] {
+            let ref = VerseRef(book: 43, chapter: 3, start: 16)
+            func png(_ name: String, _ content: LiveContent, _ theme: Theme) -> NSBitmapImageRep? {
+                let r = ImageRenderer(content: OutputCanvas(content: content, translation: state.translation, theme: theme, animated: false))
+                r.scale = 0.5
+                guard let cg = r.cgImage else { return nil }
+                let rep = NSBitmapImageRep(cgImage: cg)
+                try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: dir + "/" + name + ".png"))
+                return rep
+            }
+            var boxed = state.themes.theme("azure"); boxed.textBox = RGBA(0, 0, 0, 0.6)
+            _ = png("box", .verse(ref), boxed)
+            let saved = state.outputs["out4"]
+            state.setScreenKind("out4", .stream)
+            let key = state.outputTheme("out4")
+            state.outputs["out4"] = saved
+            let corner = png("stream", .verse(ref), key)?.colorAt(x: 4, y: 4)
+            print("rendertest: stream corner \(corner.map { "\($0.redComponent),\($0.greenComponent),\($0.blueComponent)" } ?? "nil") fullMedia=\(key.fullMedia == true) bg=\(key.background.rawValue)")
+            if let pic = state.settings.mediaFolder.flatMap({ MediaPanel.files(in: URL(fileURLWithPath: $0)).first { !VideoBackgrounds.isVideo($0) } }) {
+                _ = png("stream-picture", .slide(Slide(kind: .media, title: "p", media: pic.path)), key)
+            }
+            fflush(stdout); NSApp.terminate(nil); return
+        }
         // `VC_REMOTE=<web port>` switches the phone remote on for this test run (never saved) and keeps the app open 60 s.
         if let port = ProcessInfo.processInfo.environment["VC_REMOTE"].flatMap(Int.init) {
             state.settings.remoteControl = false; state.settings.httpPort = port; state.settings.oscPort = port + 1
@@ -79,10 +104,14 @@ enum DebugSnapshot {
         if let text = ProcessInfo.processInfo.environment["VC_REPLAY"] {
             state.settings.verseMode = .auto
             if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc; state.speech.settings = state.settings.speech }   // e.g. te-IN
+            // VC_REPLAY_KEEP=1: one continuous sermon — what is on screen carries over from line to line.
+            let keep = ProcessInfo.processInfo.environment["VC_REPLAY_KEEP"] != nil
             for line in text.split(separator: "|").map(String.init) {
-                state.resetForTest()
-                state.selectedID = state.settings.primaryTranslation
-                if ProcessInfo.processInfo.environment["VC_REPLAY_FROM"] != nil { state.show(VerseRef(book: 19, chapter: 1, start: 1)) }
+                if keep { state.endUtteranceForTest() } else {
+                    state.resetForTest()
+                    state.selectedID = state.settings.primaryTranslation
+                    if ProcessInfo.processInfo.environment["VC_REPLAY_FROM"] != nil { state.show(VerseRef(book: 19, chapter: 1, start: 1)) }
+                }
                 let words = line.split(separator: " ").map(String.init)
                 var last = state.live.map(\.key) ?? "nil"
                 for n in 1...words.count {
@@ -377,7 +406,7 @@ enum DebugSnapshot {
         }
         if ProcessInfo.processInfo.environment["VC_KEYTEST"] != nil {
             try? await Task.sleep(for: .seconds(1.5))
-            guard let win = NSApp.windows.first(where: { $0.title == "Euthus" }) else { print("keytest: no window"); NSApp.terminate(nil); return }
+            guard let win = NSApp.windows.first(where: { $0.title == "Anthem" }) else { print("keytest: no window"); NSApp.terminate(nil); return }
             win.makeKeyAndOrderFront(nil)
             try? await Task.sleep(for: .seconds(0.5))
             print("keyWindow:", NSApp.keyWindow?.title ?? "nil", "| firstResponder:", String(describing: type(of: win.firstResponder as Any)))
@@ -401,7 +430,7 @@ enum DebugSnapshot {
             NSApp.terminate(nil); return
         }
         try? await Task.sleep(for: .seconds(2.5))
-        guard let window = NSApp.windows.first(where: { $0.title == "Euthus" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
+        guard let window = NSApp.windows.first(where: { $0.title == "Anthem" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),
               let view = (window.attachedSheet?.contentView?.superview ?? window.attachedSheet?.contentView) ?? window.contentView?.superview ?? window.contentView else { print("no window"); NSApp.terminate(nil); return }
         // An open popover is its own window and closes when the app activates, so it is captured first, as <path>-popover.png.
         print("windows:", NSApp.windows.map { "\(type(of: $0)) \($0.isVisible)" }); fflush(stdout)

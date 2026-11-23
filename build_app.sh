@@ -1,9 +1,9 @@
 #!/bin/zsh
-# Builds Euthus.app (release) next to this script.
+# Builds Anthem.app (release) next to this script.
 set -e
 cd "$(dirname "$0")"
 swift build -c release
-APP=${APP:-Euthus.app}   # APP=Euthus-AI-Test.app builds a side-by-side test copy
+APP=${APP:-Anthem.app}   # APP=Anthem-Test.app builds a side-by-side test copy
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
 cp .build/release/Euthus "$APP/Contents/MacOS/Euthus"

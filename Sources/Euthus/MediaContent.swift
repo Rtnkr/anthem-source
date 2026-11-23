@@ -101,7 +101,7 @@ struct VideoTransport: View {
                 Text("−" + Self.clock(media.remaining)).font(.caption.monospacedDigit()).foregroundStyle(media.remaining < 10 ? UI.live : UI.dim)
                 Button { media.muted.toggle() } label: { Image(systemName: media.muted ? "speaker.slash.fill" : "speaker.wave.2.fill").frame(width: 18) }
                     .buttonStyle(.borderless).help(media.muted ? "Unmute" : "Mute")
-                Toggle(isOn: $media.loop) { Image(systemName: "repeat") }.toggleStyle(.button).controlSize(.small).help("Loop this video")
+                Toggle(isOn: $media.loop) { Image(systemName: "repeat") }.toggleStyle(.button).controlSize(.small).help("Loop")
             }
             .padding(.horizontal, 12).padding(.vertical, 6)
             .background(.ultraThinMaterial, in: RoundedRectangle(cornerRadius: 8))

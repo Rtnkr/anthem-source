@@ -37,6 +37,8 @@ struct AppSettings: Codable, Equatable {
     var mediaFolder: String?           // images and videos offered as live backgrounds (Media panel)
     var stage = StageStyle()           // how the confidence (stage) screen looks
     var logoFile: String?              // the Logo quick screen (a copy in Application Support/Euthus/Media)
+    var quickScreens: [Slide] = []
+    var watchedOutputs: [String]?      // which outputs are watched beside Program; nil = the ones in use     // Proclaim-style quick screens: one click puts them on Program (text, picture or video)
     var alertPresets = ["Parents of the child in the nursery — please go to the nursery.", "Please silence your phones.", "Welcome! Please take a seat."]
 
     init() {}
@@ -64,13 +66,28 @@ struct AppSettings: Codable, Equatable {
         mediaFolder = try c.decodeIfPresent(String.self, forKey: .mediaFolder)
         stage = try c.decodeIfPresent(StageStyle.self, forKey: .stage) ?? StageStyle()
         logoFile = try c.decodeIfPresent(String.self, forKey: .logoFile)
+        quickScreens = try c.decodeIfPresent([Slide].self, forKey: .quickScreens) ?? []
+        watchedOutputs = try c.decodeIfPresent([String].self, forKey: .watchedOutputs)
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs
     }
 }
 
 /// Audience outputs use a theme; the confidence layout is a fixed, readable view for the stage.
+/// What an output is for, as the operator picks it in Outputs (Proclaim's virtual screens). Stored as layout + keyColor.
+enum ScreenKind: String, CaseIterable, Identifiable {
+    case audience = "Audience", stage = "Stage", stream = "Stream / ATEM"
+    var id: String { rawValue }
+    var detail: String {
+        switch self {
+        case .audience: "Projector or TV for the congregation."
+        case .stage: "Confidence screen with next line, timer and clock."
+        case .stream: "Lower third on a key colour for ATEM or stream."
+        }
+    }
+}
+
 enum OutputLayout: String, Codable, CaseIterable, Identifiable {
     case audience = "Audience", confidence = "Confidence monitor"
     var id: String { rawValue }
@@ -144,13 +161,17 @@ struct OutputConfig: Codable, Equatable {
     var translationID: String?          // nil = same as the scripture panel
     var target = "window"               // "window", "ndi", or "display:<id>"
     var format = OutputFormat.hd60
-    var ndiName = "Euthus"
+    var ndiName = "Anthem"
     var layout = OutputLayout.audience
     var mediaBackgrounds: Bool?         // nil = yes; off for a keyed livestream output whose green must stay green
     var name: String?                   // the operator's name for it ("Projector", "Confidence", "ATEM")
+    var alerts: Bool?                   // nil = alerts show on confidence screens only (they're for the people on stage)
+    /// Proclaim's "output transparency colour": a stream/ATEM feed fills everything behind the words with this colour
+    /// (green for a chroma key), while pictures and videos still go full screen. nil = an ordinary screen.
+    var keyColor: RGBA?
 
     init(enabled: Bool = true, themeID: String = "azure", translationID: String? = nil, target: String = "window",
-         format: OutputFormat = .hd60, ndiName: String = "Euthus") {
+         format: OutputFormat = .hd60, ndiName: String = "Anthem") {
         self.enabled = enabled; self.themeID = themeID; self.translationID = translationID
         self.target = target; self.format = format; self.ndiName = ndiName
     }
@@ -162,12 +183,14 @@ struct OutputConfig: Codable, Equatable {
         translationID = try c.decodeIfPresent(String.self, forKey: .translationID)
         target = try c.decodeIfPresent(String.self, forKey: .target) ?? "window"
         format = try c.decodeIfPresent(OutputFormat.self, forKey: .format) ?? .hd60
-        ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "Euthus"
+        ndiName = try c.decodeIfPresent(String.self, forKey: .ndiName) ?? "Anthem"
         layout = try c.decodeIfPresent(OutputLayout.self, forKey: .layout) ?? .audience
         mediaBackgrounds = try c.decodeIfPresent(Bool.self, forKey: .mediaBackgrounds)
         name = try c.decodeIfPresent(String.self, forKey: .name)
+        alerts = try c.decodeIfPresent(Bool.self, forKey: .alerts)
+        keyColor = try c.decodeIfPresent(RGBA.self, forKey: .keyColor)
     }
-    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout, mediaBackgrounds, name }
+    private enum Keys: String, CodingKey { case enabled, themeID, translationID, target, format, ndiName, layout, mediaBackgrounds, name, alerts, keyColor }
 }
 
 struct Detection: Identifiable {

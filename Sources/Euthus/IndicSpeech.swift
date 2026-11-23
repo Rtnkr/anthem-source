@@ -155,7 +155,8 @@ enum IndicSpeech {
                 let raw = t[j].lowercased()
                 let ordinal = raw.unicodeScalars.last?.value == 0x0C35 || raw.hasSuffix("va")
                 let order = ordinal ? Array(ss.reversed()) : ss
-                if let n = order.lazy.compactMap({ st in lex.numbers.first(where: { close(st, $0.stem) }) }).first { return (n.value, n.kind) }
+                if let n = order.lazy.compactMap({ st in lex.numbers.first(where: { st == $0.stem }) }).first
+                    ?? order.lazy.compactMap({ st in lex.numbers.first(where: { close(st, $0.stem) }) }).first { return (n.value, n.kind) }   // exact first: "padihedo" is 17, not 15
                 // Ordinal-only spellings ("idava", 5th): their bare form is another word ("idi", this).
                 if k.hasSuffix("v"), let o = lex.ordinalOnly.first(where: { $0.key == k }) { return (o.value, .unit) }
                 return nil

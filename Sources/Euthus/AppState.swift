@@ -9,15 +9,15 @@ final class AppState: ObservableObject {
     /// "Euthus Bibles" folder the release zip carries (copied into Documents on a second Mac).
     static var defaultFolder: String {
         let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
-        let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
+        let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "Anthem Bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
         return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[1]
     }
     static let outputIDs = ["main", "out2", "out3", "out4"]
     static let defaultOutputs: [String: OutputConfig] = [
-        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "Euthus"),
-        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "Euthus Output 2"),
-        "out3": OutputConfig(enabled: false, themeID: "azure", ndiName: "Euthus Output 3"),
-        "out4": OutputConfig(enabled: false, themeID: "azure", ndiName: "Euthus Output 4"),
+        "main": OutputConfig(enabled: true, themeID: "azure", ndiName: "Anthem"),
+        "out2": OutputConfig(enabled: false, themeID: "lowerthird", target: "ndi", ndiName: "Anthem Output 2"),
+        "out3": OutputConfig(enabled: false, themeID: "azure", ndiName: "Anthem Output 3"),
+        "out4": OutputConfig(enabled: false, themeID: "azure", ndiName: "Anthem Output 4"),
     ]
 
     // Bibles
@@ -75,7 +75,7 @@ final class AppState: ObservableObject {
         case .deck: deckID = item.refID; tab = .slides
         case .scripture: if let v = item.verses { goTo(v) }; tab = .scriptures
         case .sermon: tab = .scriptures
-        case .section, .countdown, .media: break
+        case .section, .countdown, .media, .timerStart, .timerStop: break
         }
     }
 
@@ -88,6 +88,7 @@ final class AppState: ObservableObject {
             if let f = first, ServicePlan.sectionIndex(of: f, in: plan) == h { goLive(plan[f]) }
             return
         }
+        if item.isCue, let i = plan.firstIndex(where: { $0.id == item.id }) { fire(item); planItemID = item.id; passCues(from: i, 1); return }
         open(item)
         if case .scripture = item.kind, let v = item.verses { show(v); return }
         if let s = slides(for: item) { present(slides: s, at: 0, owner: item.id) }
@@ -104,8 +105,28 @@ final class AppState: ObservableObject {
             let until = ServicePlan.time(c.hour ?? 10, c.minute ?? 0, on: planDate)
             return [Slide(kind: .countdown, title: item.title, until: until)]
         case .media: return item.media.map { [Slide(kind: .media, title: item.title, media: $0)] }
-        case .scripture, .sermon, .section: return nil
+        case .scripture, .sermon, .section, .timerStart, .timerStop: return nil
         }
+    }
+
+    /// A cue: the stage countdown starts (its length) or stops. Nothing changes on Program.
+    func fire(_ cue: ServiceItem) {
+        if cue.kind == .timerStart { timerStart = Date(); timerLength = TimeInterval(cue.seconds ?? 3600) }
+        if cue.kind == .timerStop { timerStart = nil }
+    }
+
+    /// Moves on from plan row `i`, firing the cues on the way; returns false when there was nowhere to go.
+    @discardableResult
+    private func passCues(from i: Int, _ delta: Int) -> Bool {
+        let s = ServicePlan.step(from: i, delta, in: plan)
+        s.cues.forEach { fire(plan[$0]) }
+        if let j = s.to {
+            // A picture or video has nothing to preview: it goes straight on.
+            if plan[j].kind == .media { goLive(plan[j]) } else { open(plan[j]) }
+            return true
+        }
+        if let c = s.cues.last { planItemID = plan[c].id; return true }   // so → at the end doesn't fire it again
+        return false
     }
 
     /// Plan rows picked with ⌘/⇧-click; Delete removes them all.
@@ -120,7 +141,7 @@ final class AppState: ObservableObject {
     /// The item after (or before) the selected one, for "Up next".
     func planNeighbour(_ delta: Int) -> ServiceItem? {
         let items = plan
-        guard let i = items.firstIndex(where: { $0.id == planItemID }), let j = ServicePlan.neighbour(of: i, delta, in: items) else { return nil }
+        guard let i = items.firstIndex(where: { $0.id == planItemID }), let j = ServicePlan.step(from: i, delta, in: items).to else { return nil }
         return items[j]
     }
     @Published var backgroundOverride: URL? {   // a Media file replacing the theme background on audience outputs
@@ -129,10 +150,29 @@ final class AppState: ObservableObject {
     // The sermon timer on the confidence screen; kept across a relaunch so a crash or restart mid-sermon doesn't reset it.
     // A start older than 6 hours is a timer left running last week, not this sermon.
     @Published var timerStart: Date? = (UserDefaults.standard.object(forKey: "timerStart") as? Date).flatMap { Date().timeIntervalSince($0) < 6 * 3600 ? $0 : nil } {
-        didSet { if DebugSnapshot.path == nil { UserDefaults.standard.set(timerStart, forKey: "timerStart") } }
+        didSet {
+            if timerStart == nil { timerLength = nil }
+            if DebugSnapshot.path == nil { UserDefaults.standard.set(timerStart, forKey: "timerStart") }
+        }
+    }
+    /// Set by a Start-timer cue: the stage timer counts down this many seconds from `timerStart`, then over time.
+    @Published var timerLength: TimeInterval? = (UserDefaults.standard.object(forKey: "timerStart") as? Date)
+        .flatMap { Date().timeIntervalSince($0) < 6 * 3600 ? UserDefaults.standard.object(forKey: "timerLength") as? TimeInterval : nil } {
+        didSet { if DebugSnapshot.path == nil { UserDefaults.standard.set(timerLength, forKey: "timerLength") } }
     }
     @Published var blackout = false            // the BLACK button
     @Published var alert: String?
+    /// The screens watched next to Program (Other screens, and the small previews under Program): the operator's pick,
+    /// else every output in use plus a Stream / ATEM screen set up while switched off.
+    var watchedOutputs: [String] {
+        settings.watchedOutputs?.filter { AppState.outputIDs.contains($0) && $0 != "main" }
+            ?? AppState.outputIDs.filter { $0 != "main" && (outputConfig($0).enabled || screenKind($0) == .stream) }
+    }
+    func setWatched(_ id: String, _ on: Bool) {
+        var w = watchedOutputs
+        if on { if !w.contains(id) { w.append(id) } } else { w.removeAll { $0 == id } }
+        settings.watchedOutputs = AppState.outputIDs.filter(w.contains)
+    }
     @Published var detections: [Detection] = []
     @Published var queue: [QueueItem] = []
 
@@ -219,24 +259,80 @@ final class AppState: ObservableObject {
         if !isPro, id != "main" || c.target == "ndi" { c.enabled = false }
         return c
     }
+    /// The background picked for the service song/deck on air ("Motion background" in the plan), while its slides are up.
+    /// A verse on air takes the background of the plan's scripture item it belongs to (same chapter; the selected item first).
+    var liveItemBackground: URL? {
+        let path: String?
+        switch live {
+        case .slide?:
+            path = livePlanItemID.flatMap { id in plan.first { $0.id == id }?.background }
+        case .verse(let r)?:
+            let items = plan.filter { $0.kind == .scripture && $0.background != nil && $0.verses.map { $0.book == r.book && $0.chapter == r.chapter } == true }
+            path = (items.first { $0.id == planItemID } ?? items.first)?.background
+        case nil:
+            path = nil
+        }
+        guard let path, FileManager.default.fileExists(atPath: path) else { return nil }
+        return URL(fileURLWithPath: path)
+    }
+
     func outputTheme(_ id: String) -> Theme {
         var t = themes.theme(outputConfig(id).themeID)
-        // Lower-third style themes are transparent so the stream can key them; a picture must not fill them.
-        let cfg = outputConfig(id)
-        if let url = backgroundOverride, cfg.layout == .audience, cfg.mediaBackgrounds ?? true, t.background != .transparent {
+        if let key = outputConfig(id).keyColor {
+            // Stream / ATEM: the key colour fills everything behind the words; the switcher keys it out.
+            t.background = .solid; t.color1 = key; t.fullMedia = true
+            return t
+        }
+        if let url = liveItemBackground ?? backgroundOverride, mediaBackgroundsOn(id) {
             if VideoBackgrounds.isVideo(url) { t.background = .video; t.videoFile = url.path } else { t.background = .image; t.imageFile = url.path }
             t.color1 = .black    // behind a transparent picture or a video that is still loading: black, not the theme's colour
         }
         return t
     }
+    /// Whether a Media-panel or per-song background replaces this output's theme background. The output's switch wins;
+    /// left unset, it is on except for keyed feeds: a lower-third panel, or a transparent theme sent over NDI with alpha.
+    /// (A transparent theme on a projector used to refuse media silently, while Outputs showed the switch on.)
+    func mediaBackgroundsOn(_ id: String) -> Bool {
+        let cfg = outputConfig(id)
+        guard cfg.layout == .audience else { return false }
+        if let set = cfg.mediaBackgrounds { return set }
+        let t = themes.theme(cfg.themeID)
+        return t.panel == nil && !(t.background == .transparent && cfg.target == "ndi")
+    }
+    /// Whether alerts go to this output: the operator's choice in Alerts, else confidence screens only.
+    func alertsOn(_ id: String) -> Bool { outputConfig(id).alerts ?? (outputConfig(id).layout == .confidence) }
+    /// The alert this output shows, if any.
+    func alert(for id: String) -> String? { alertsOn(id) ? alert : nil }
     func outputTranslation(_ id: String) -> Translation? {
         outputConfig(id).translationID.flatMap { t in translations.first { $0.id == t } } ?? translation
     }
     static func defaultOutputTitle(_ id: String) -> String { id == "main" ? "Main Output" : "Output " + id.dropFirst(3) }
-    /// The name the operator gave the output, else "Main Output" / "Output 2".
+    /// The name the operator gave the output, else the display it is on (as Proclaim does), else "Main Output" / "Output 2".
     func outputTitle(_ id: String) -> String {
         let n = outputs[id]?.name?.trimmingCharacters(in: .whitespaces) ?? ""
-        return n.isEmpty ? Self.defaultOutputTitle(id) : n
+        if !n.isEmpty { return n }
+        return displayName(of: id) ?? Self.defaultOutputTitle(id)
+    }
+    /// The connected display an output is set to, by its own name ("DELL U2720Q"), or nil.
+    func displayName(of id: String) -> String? {
+        let target = outputConfig(id).target
+        guard target.hasPrefix("display:"), let n = UInt32(target.dropFirst(8)) else { return nil }
+        return OutputWindows.displays().first { $0.id == n }.map { $0.name.replacingOccurrences(of: " (this screen)", with: "") }
+    }
+    func screenKind(_ id: String) -> ScreenKind {
+        let c = outputConfig(id)
+        return c.layout == .confidence ? .stage : c.keyColor != nil ? .stream : .audience
+    }
+    func setScreenKind(_ id: String, _ kind: ScreenKind) {
+        var c = outputConfig(id)
+        switch kind {
+        case .audience: c.layout = .audience; c.keyColor = nil
+        case .stage: c.layout = .confidence; c.keyColor = nil
+        case .stream:
+            c.layout = .audience; c.keyColor = c.keyColor ?? RGBA(0, 1, 0); c.mediaBackgrounds = false
+            if themes.theme(c.themeID).panel == nil { c.themeID = "lowerthird" }   // words as a lower third unless a lower-third theme is already picked
+        }
+        outputs[id] = c
     }
 
     var currentSession: SermonSession {
@@ -309,7 +405,7 @@ final class AppState: ObservableObject {
         // Displays come and go, and the operator window may move to another screen: outputs follow in both cases.
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
             NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
-                if name == NSWindow.didChangeScreenNotification, (note.object as? NSWindow)?.title != "Euthus" { return }
+                if name == NSWindow.didChangeScreenNotification, (note.object as? NSWindow)?.title != "Anthem" { return }
                 MainActor.assumeIsolated { self?.applyOutputs() }
             }
         }
@@ -390,7 +486,7 @@ final class AppState: ObservableObject {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true
         panel.canChooseFiles = false
-        panel.message = "Choose the folder containing your Bible XML files"
+        panel.message = "Choose a folder of Bible files."
         if panel.runModal() == .OK, let url = panel.url {
             folder = url
             UserDefaults.standard.set(url.path, forKey: "folder")
@@ -458,13 +554,16 @@ final class AppState: ObservableObject {
     /// 2. Soon after a spoken reference, a clearly different verse of that book being read means the number was misheard.
     /// 3. A long, clear reading of a verse nobody named puts it up.
     private var lastReadCheck = Date.distantPast
+    /// Telugu: chapter and verse were said but the book name came out garbled ("ఏ స్కేల్ గ్రంథం 22 30"). The verse read
+    /// next, among the verses numbered so in every book, tells the book.
+    private var orphan: (chapter: Int, verse: Int, at: Date)?
     private func followReading(_ text: String, final: Bool) {
         guard let idx = teluguIndex else { return }
         let now = clock()
         if final { heardLog.append((now, text)) }
         heardLog.removeAll { now.timeIntervalSince($0.at) > 30 }
         // Mid-utterance too (a long reading has no pause), but not on every word.
-        guard final || now.timeIntervalSince(lastReadCheck) >= 3 else { return }
+        guard final || now.timeIntervalSince(lastReadCheck) >= (orphan == nil ? 3 : 1) else { return }
         lastReadCheck = now
         let heard = (heardLog.map(\.text) + (final ? [] : [text])).joined(separator: " ")
         if Self.traceReading, let (b, second) = idx.best(heard) {
@@ -476,6 +575,16 @@ final class AppState: ObservableObject {
             lastRef = (ref, now)
             goTo(ref)
             if settings.verseMode == .auto { show(ref) }
+        }
+        if let o = orphan {
+            if now.timeIntervalSince(o.at) > 25 { orphan = nil }
+            else {
+                let since = (heardLog.filter { $0.at >= o.at.addingTimeInterval(-1) }.map(\.text) + (final ? [] : [text])).joined(separator: " ")
+                if let (b, second) = idx.best(since, chapter: o.chapter, verse: o.verse), b.score >= 0.4, b.score - second >= 0.12, b.matched >= 6 {
+                    Log.write("reading: numbers \(o.chapter):\(o.verse), book from the verse read")
+                    orphan = nil; take(b.ref, "book from the reading", b.score); return
+                }
+            }
         }
         if let h = heldChapter, let (b, second) = idx.best(heard, book: h.ref.book, chapter: h.ref.chapter), b.score >= 0.45, b.score - second >= 0.15 {
             take(b.ref, "verse of a bare chapter", b.score); return
@@ -519,6 +628,18 @@ final class AppState: ObservableObject {
         let found = ReferenceParser.scan(tokens, from: consumed, translation: translation,
                                          aliases: ReferenceParser.translationAliases(translations),
                                          custom: settings.custom, commands: settings.voiceCommands, context: verseContext)
+        // Telugu: "chapter 22 verse 30" with no book that parsed (the name came out garbled): the verse read next names it.
+        if speech.settings.speaksIndian, teluguIndex != nil {
+            let isRef = found.contains { if case .reference = $0.kind { true } else { false } }
+            if !isRef, let c = tokens.lastIndex(of: "chapter"), c + 2 < tokens.count, let ch = Int(tokens[c + 1]) {
+                // One stray word may sit between ("అధ్యాయం ఆ నాలుగు").
+                let k = (Int(tokens[c + 2]) == nil && tokens[c + 2] != "verse" && c + 3 < tokens.count) ? c + 3 : c + 2
+                let v = tokens[k] == "verse" ? (k + 1 < tokens.count ? Int(tokens[k + 1]) : nil) : Int(tokens[k])
+                if let v, !(orphan.map { $0.chapter == ch && $0.verse == v && clock().timeIntervalSince($0.at) < 25 } ?? false) {
+                    orphan = (ch, v, clock())
+                }
+            }
+        }
         // "…John 3:5 in NIV": the translation applies to the verse, so switch first.
         for f in found {
             if case .command(let c) = f.kind, case .switchTranslation = c {
@@ -561,7 +682,7 @@ final class AppState: ObservableObject {
     func endUtteranceForTest() { consumed = 0; lastRefToken = nil }
 
     func resetForTest() {
-        heldChapter = nil; chapterMentions = [:]; carry = ""; heardLog = []; lastReadCheck = .distantPast
+        heldChapter = nil; orphan = nil; chapterMentions = [:]; carry = ""; heardLog = []; lastReadCheck = .distantPast
         live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0; pkPrev = []; pkLastTail = ""
         shownAt = .distantPast
         speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
@@ -722,7 +843,14 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// The preacher repeating the chapter that is already up ("Mark chapter 4. Mark chapter 4." with 4:26 on) — not a move to verse 1.
+    private func repeatsLiveChapter(_ ref: VerseRef, _ chapterOnly: Bool) -> Bool {
+        guard chapterOnly, case .verse(let l)? = live else { return false }
+        return l.book == ref.book && l.chapter == ref.chapter
+    }
+
     private func applyParakeetRef(_ ref: VerseRef, at time: Double, chapterOnly: Bool = false) -> Bool {
+        if repeatsLiveChapter(ref, chapterOnly) { return true }
         // Apple already acted on this very reference around now: nothing to add.
         if ledger.contains(where: { $0.key == "ref:\(ref.label)" && abs($0.time - time) < 4 }) { return false }
         // A bare chapter never overrides a verse either recogniser already found in it ("James 5" must not undo "James 5:9").
@@ -759,6 +887,7 @@ final class AppState: ObservableObject {
     }
 
     private func handleSpoken(_ ref: VerseRef, tokenStart: Int, chapterOnly: Bool = false) {
+        if repeatsLiveChapter(ref, chapterOnly) { return }
         if let last = lastRef, last.ref == ref, Date().timeIntervalSince(last.at) < 8 { return }
         // Parakeet is the more accurate reader: once it has acted on this moment, Apple's version is ignored.
         let moment = speech.audioClock - 0.3
@@ -777,7 +906,7 @@ final class AppState: ObservableObject {
             heldChapter = (ref, clock())
             return
         }
-        heldChapter = nil
+        heldChapter = nil; orphan = nil
         heardLog = []   // what was read before a new reference belongs to the verse before it
         if settings.verseMode == .auto { show(ref) }
     }
@@ -908,7 +1037,8 @@ final class AppState: ObservableObject {
     private var shownAt = Date.distantPast
     var settledOnScreen: Bool { clock().timeIntervalSince(shownAt) > 4 }
 
-    func show(_ ref: VerseRef) {
+    /// `caller` is filled in at the call site, so the log says what put each verse up (arrow, voice, read-along…).
+    func show(_ ref: VerseRef, caller: String = #function) {
         goTo(ref)
         // Never put a reference over an empty slide: if this translation has no text for the verse (a missing verse,
         // different versification, Bibles still loading), keep what is on screen.
@@ -918,7 +1048,7 @@ final class AppState: ObservableObject {
         }
         blackout = false
         if live != .verse(ref) { shownAt = clock() }
-        if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)]") }
+        if live != .verse(ref) { Log.write("shown: \(ref.label) [\(selectedID)] by \(caller)") }
         live = .verse(ref)
         if currentSession.references.last?.ref != ref { currentSession.references.append(.init(ref: ref, at: Date())) }
     }
@@ -1049,7 +1179,7 @@ final class AppState: ObservableObject {
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
             guard let self else { return event }
             // Only the operator window: Studio, Theme Designer and Settings are ordinary windows now, and Esc there must not clear the projector.
-            guard let window = event.window ?? NSApp.keyWindow, window.title == "Euthus", !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
+            guard let window = event.window ?? NSApp.keyWindow, window.title == "Anthem", !window.isSheet, window.attachedSheet == nil, NSApp.modalWindow == nil else { return event }
             // ⌘C clears the words (background stays) unless a text field or editor has focus, where it copies as usual.
             if event.modifierFlags.intersection([.command, .option, .control, .shift]) == .command, event.charactersIgnoringModifiers == "c",
                !(window.firstResponder is NSText) {
@@ -1072,8 +1202,13 @@ final class AppState: ObservableObject {
         if settings.logoFile == nil, let url = MediaPanel.choosePicture() { settings.logoFile = SlideImport.adopt(url).path }
         guard let file = settings.logoFile else { return }
         present(slides: [Slide(id: Self.logoSlideID, kind: .media, title: "Logo", media: file)], at: 0)
+        cleared = false   // the same logo again after taking it off
     }
     static let logoSlideID = UUID()
+
+    /// One of the operator's quick screens ("Please silence your phones", a welcome picture): straight to Program.
+    func showQuickScreen(_ slide: Slide) { present(slides: [slide], at: 0); cleared = false }
+    func addQuickScreen(_ slide: Slide) { var s = slide; s.id = UUID(); settings.quickScreens.append(s) }
 
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
@@ -1109,9 +1244,8 @@ final class AppState: ObservableObject {
         guard !activeSlides.isEmpty else { return }
         let n = activeSlideIndex + delta
         // Past the end of a live plan item: open the next one, its first slide waiting in Next. The following → puts it on.
-        if !activeSlides.indices.contains(n), livePlanItemID != nil, livePlanItemID == planItemID, let next = planNeighbour(delta) {
-            // A picture or video has nothing to preview: it goes straight on.
-            if next.kind == .media { goLive(next) } else { open(next) }
+        if !activeSlides.indices.contains(n), livePlanItemID != nil, livePlanItemID == planItemID,
+           let i = plan.firstIndex(where: { $0.id == planItemID }), passCues(from: i, delta) {
             return
         }
         if delta > 0, livePlanItemID != nil, livePlanItemID != planItemID, let take = takePreviewSlide,
@@ -1307,7 +1441,7 @@ final class AppState: ObservableObject {
     private func pushNDI() {
         guard ndi.isRunning else { return }
         for id in Self.outputIDs {
-            ndi.update(channel: id, content: displayed, translation: outputTranslation(id), theme: outputTheme(id), alert: alert, blackout: blackout)
+            ndi.update(channel: id, content: displayed, translation: outputTranslation(id), theme: outputTheme(id), alert: alert(for: id), blackout: blackout)
         }
     }
 
@@ -1360,7 +1494,7 @@ final class AppState: ObservableObject {
                 if !notes.title.isEmpty, session.title.hasPrefix("Sermon ·") { session.title = notes.title }
             }
             notesBusy = false
-            notesStatus = notes.generatedByAI ? "Notes written with on-device AI." : "Notes written (basic summary — on-device AI wasn't available)."
+            notesStatus = notes.generatedByAI ? "Notes written with on-device AI." : "Notes written."
         }
     }
 

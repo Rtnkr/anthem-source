@@ -53,7 +53,9 @@ extension Deck: HasFiles {
     mutating func mapFiles(_ f: (String) -> String?) { for i in slides.indices { slides[i].media = slides[i].media.flatMap(f) } }
 }
 extension Array: HasFiles where Element == ServiceItem {
-    mutating func mapFiles(_ f: (String) -> String?) { for i in indices { self[i].media = self[i].media.flatMap(f) } }
+    mutating func mapFiles(_ f: (String) -> String?) {
+        for i in indices { self[i].media = self[i].media.flatMap(f); self[i].background = self[i].background.flatMap(f) }
+    }
 }
 extension Theme: HasFiles {
     mutating func mapFiles(_ f: (String) -> String?) {
@@ -124,7 +126,11 @@ struct EuthusPackage: Codable {
             p.themes = state.themes.custom; p.stage = state.settings.stage; p.logoFile = state.settings.logoFile
             p.outputThemes = state.outputs.mapValues(\.themeID)
         }
-        if settings { var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""; p.settings = s }
+        if settings {
+            var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""
+            s.quickScreens = s.quickScreens.filter { $0.media == nil }   // shortcut: picture quick screens stay on this Mac; carry their files if churches ask
+            p.settings = s
+        }
         return p
     }
 
@@ -150,13 +156,13 @@ struct EuthusPackage: Codable {
         // Refuse archives with entries that climb out of the folder they unpack into.
         let list = try run("/usr/bin/zipinfo", ["-1", url.path])
         guard !list.split(separator: "\n").contains(where: { $0.hasPrefix("/") || $0.split(separator: "/").contains("..") }) else {
-            throw Failure("This file isn't a Euthus export.")
+            throw Failure("This file isn't an Anthem export.")
         }
         let tmp = fm.temporaryDirectory.appendingPathComponent("euthus-import-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         try run("/usr/bin/ditto", ["-x", "-k", url.path, tmp.path])
         guard let data = try? Data(contentsOf: tmp.appendingPathComponent("manifest.json")),
-              var p = try? JSONDecoder().decode(EuthusPackage.self, from: data) else { throw Failure("This file isn't a Euthus export, or it's from a newer Euthus.") }
+              var p = try? JSONDecoder().decode(EuthusPackage.self, from: data) else { throw Failure("This file isn't an Anthem export, or needs a newer version of Anthem.") }
         let files = tmp.appendingPathComponent("files")
         p.mapFiles { SharedFiles.localize($0, from: files, keepPaths: false) }
         return p
@@ -314,8 +320,8 @@ final class SyncService: ObservableObject {
         }
         if book != before || saved == nil, let data = try? JSONEncoder().encode(book) { try? data.write(to: mine, options: .atomic) }
         let time = now.formatted(date: .omitted, time: .shortened)
-        let status = others.isEmpty ? "Waiting for another Mac to use this folder · checked \(time)"
-            : "In step with \(others.sorted().joined(separator: ", ")) · \(time)" + (waiting > 0 ? " · \(waiting) waiting for files to download" : "")
+        let status = others.isEmpty ? "Waiting for another Mac · Checked \(time)"
+            : "In sync with \(others.sorted().joined(separator: ", ")) · \(time)" + (waiting > 0 ? " · \(waiting) files downloading" : "")
         return (book, changes, status)
     }
 }
@@ -336,7 +342,7 @@ enum SharingSelfTest {
         try? Data("picture".utf8).write(to: pic)
         let deck = Deck(title: "Notices", slides: [Slide(kind: .media, title: "p", media: pic.path)])
         let song = Song(title: "Amazing Grace", lyrics: "Amazing grace")
-        let plan = [ServiceItem(kind: .song, title: song.title, refID: song.id), ServiceItem(kind: .deck, title: "Notices", refID: deck.id),
+        let plan = [ServiceItem(kind: .song, title: song.title, refID: song.id, background: pic.path), ServiceItem(kind: .deck, title: "Notices", refID: deck.id),
                     ServiceItem(kind: .media, title: "pic", media: pic.path)]
 
         // 1. A .euthus file round trip: the picture travels and lands in Media/Shared.
@@ -350,6 +356,7 @@ enum SharingSelfTest {
             check(m?.hasPrefix(SharedFiles.localDir.path) == true, "deck media localized (\(m ?? "nil"))")
             check(m.flatMap { try? Data(contentsOf: URL(fileURLWithPath: $0)) } == Data("picture".utf8), "deck media content")
             check(back.plans["2026-11-23"]?.last?.media == m, "plan media is the same shared copy")
+            check(back.plans["2026-11-23"]?.first?.background == m, "song's own background travels")
             check(back.themes?.first?.imageFile == m, "theme background travels")
             check(back.songs == [song], "song round trip")
         } catch { check(false, "round trip threw \(error)") }
@@ -404,7 +411,7 @@ enum SharingSelfTest {
         a = SyncService.pass(folder: folder, device: "A", book: a.book, current: snap(songs: [edited], decks: [d2], plans: ["2026-11-23": plan]), now: t0 + 7)
         try? fm.removeItem(at: folder.appendingPathComponent("Euthus Sync/files/\(SharedFiles.name(for: late.path) ?? "")"))
         b = SyncService.pass(folder: folder, device: "B", book: b.book, current: snap(songs: [edited], plans: ["2026-11-23": bPlan]), now: t0 + 8)
-        check(b.changes.decks[d2.id.uuidString] == nil && b.status.contains("waiting"), "entry waits for its file")
+        check(b.changes.decks[d2.id.uuidString] == nil && b.status.contains("downloading"), "entry waits for its file")
 
         // 4. Order is kept when changes are applied.
         let list = ["a", "b", "c"]

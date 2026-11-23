@@ -61,11 +61,11 @@ final class NDILibrary {
             guard let handle = dlopen(path, RTLD_NOW) else { continue }
             guard let i = dlsym(handle, "NDIlib_initialize"), let c = dlsym(handle, "NDIlib_send_create"),
                   let s = dlsym(handle, "NDIlib_send_send_video_v2"), let d = dlsym(handle, "NDIlib_send_destroy") else {
-                loadError = "Found \(path) but it doesn't export the NDI send API."
+                loadError = "The NDI runtime at \(path) isn't supported."
                 continue
             }
             guard unsafeBitCast(i, to: Initialize.self)() else {
-                loadError = "NDI refused to initialise (unsupported CPU?)."
+                loadError = "NDI couldn't start on this Mac."
                 continue
             }
             cached = NDILibrary(create: unsafeBitCast(c, to: Create.self), send: unsafeBitCast(s, to: SendVideo.self),
@@ -184,7 +184,7 @@ final class NDIBroadcaster: ObservableObject {
                 src.sender = NDISender(name: name, library: lib, width: format.width, height: format.height, fps: format.fps)
                 if src.sender == nil { src.error = "Couldn't create NDI source “\(name)”." }
             } else {
-                src.error = NDILibrary.loadError + " Install the free NDI Tools from ndi.video, then toggle again."
+                src.error = NDILibrary.loadError + " Install NDI Tools from ndi.video, then turn the output on again."
             }
         }
         let live = sources.values.filter { $0.sender != nil }.count

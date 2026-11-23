@@ -30,11 +30,11 @@ struct ThemeDesignerView: View {
         VStack(spacing: 0) {
             HStack {
                 Text("Theme Designer").font(.title3.weight(.semibold))
-                Picker("", selection: $stageMode) { Text("Audience themes").tag(false); Text("Stage screen").tag(true) }
+                Picker("", selection: $stageMode) { Text("Audience Themes").tag(false); Text("Stage Screen").tag(true) }
                     .pickerStyle(.segmented).labelsHidden().fixedSize().padding(.leading, 16)
                 Spacer()
                 if !stageMode {
-                    Button(savedFlash ? "Saved ✓" : "Save changes") { state.themes.save(draft); flash() }
+                    Button(savedFlash ? "Saved" : "Save Changes") { state.themes.save(draft); flash() }
                         .buttonStyle(.borderedProminent).keyboardShortcut("s")
                 }
             }
@@ -151,9 +151,9 @@ struct ThemeDesignerView: View {
                 Button { redo() } label: { Image(systemName: "arrow.uturn.forward") }.buttonStyle(IconButtonStyle()).disabled(future.isEmpty)
                 Divider().frame(height: 22)
                 Button { edit { $0.panel = $0.panel == nil ? Box(x: 40, y: 780, w: 1840, h: 260) : nil } } label: { Image(systemName: "rectangle.bottomthird.inset.filled") }
-                    .buttonStyle(IconButtonStyle(active: draft.panel != nil)).help("Toggle a panel behind the text (lower third)")
+                    .buttonStyle(IconButtonStyle(active: draft.panel != nil)).help("Lower-Third Bar")
                 Button { edit { $0.box = Box(x: 91, y: 90, w: 1738, h: 900) } } label: { Image(systemName: "arrow.counterclockwise") }
-                    .buttonStyle(IconButtonStyle()).help("Reset the text box")
+                    .buttonStyle(IconButtonStyle()).help("Reset Text Box")
                 Divider().frame(height: 22)
                 Picker("", selection: $sample) { Text("Verse").tag(0); Text("Range").tag(1); Text("Slide").tag(2) }
                     .pickerStyle(.segmented).frame(width: 190).labelsHidden()
@@ -263,6 +263,16 @@ struct ThemeDesignerView: View {
                     Toggle("Uppercase", isOn: bind(\.uppercase)).toggleStyle(.checkbox)
                     Toggle("Shadow", isOn: bind(\.shadow)).toggleStyle(.checkbox)
                     Toggle("Verse numbers", isOn: bind(\.showVerseNumbers)).toggleStyle(.checkbox)
+                    Toggle("Box behind the words", isOn: Binding(get: { draft.textBox != nil },
+                                                                 set: { on in edit { $0.textBox = on ? RGBA(0, 0, 0, 0.6) : nil } }))
+                        .toggleStyle(.checkbox)
+                    if draft.textBox != nil {
+                        ColorPicker("Box color", selection: Binding(get: { draft.textBox?.color ?? .black }, set: { v in edit { $0.textBox = RGBA(v) } }))
+                        HStack(spacing: 12) {
+                            VStack(alignment: .leading) { label("Box padding"); numField(Binding(get: { draft.textBoxPadding ?? 32 }, set: { v in edit { $0.textBoxPadding = v } })) }
+                            VStack(alignment: .leading) { label("Corner radius"); numField(Binding(get: { draft.textBoxRadius ?? 16 }, set: { v in edit { $0.textBoxRadius = v } })) }
+                        }
+                    }
                 }
                 section("Reference") {
                     Picker("Position", selection: bind(\.refPosition)) { ForEach(Theme.RefPosition.allCases) { Text($0.rawValue).tag($0) } }
@@ -282,12 +292,12 @@ struct ThemeDesignerView: View {
                         label("Angle"); Slider(value: bind(\.gradientAngle), in: 0...360)
                     }
                     if draft.background == .image {
-                        Button("Choose image…") { chooseImage() }.buttonStyle(PillButtonStyle())
+                        Button("Choose Image…") { chooseImage() }.buttonStyle(PillButtonStyle())
                         label("Dim"); Slider(value: bind(\.imageDim), in: 0...0.9)
                     }
                     if draft.background == .video {
-                        Button("Choose video…") { chooseVideo() }.buttonStyle(PillButtonStyle())
-                        label(draft.videoFile == nil ? "MP4 or MOV; it loops silently." : "Loops silently on every output, NDI included.")
+                        Button("Choose Video…") { chooseVideo() }.buttonStyle(PillButtonStyle())
+                        label(draft.videoFile == nil ? "MP4 or MOV. Loops without sound." : "Loops without sound.")
                         label("Dim"); Slider(value: bind(\.imageDim), in: 0...0.9)
                     }
                 }
@@ -385,8 +395,7 @@ struct StageDesigner: View {
             VStack(spacing: 10) {
                 ConfidenceView(output: "stage-designer", monitor: true, editBoxes: true)
                     .aspectRatio(16 / 9, contentMode: .fit).clipShape(RoundedRectangle(cornerRadius: 8))
-                Text((state.live == nil ? "Put a song or verse on Program to see it here. " : "Showing what is on Program now. ")
-                     + "Drag the boxes to place the current and next slide; drag a corner to resize.")
+                Text("Drag boxes to move them. Drag a corner to resize.")
                     .font(.subheadline).foregroundStyle(UI.dim)
             }
             .padding(24).frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -418,8 +427,8 @@ struct StageDesigner: View {
                     Toggle("Next slide", isOn: $state.settings.stage.showNext)
                     Toggle("Clock", isOn: $state.settings.stage.showClock)
                 }
-                Button("Reset box positions") { state.settings.stage.currentBox = StageStyle().currentBox; state.settings.stage.nextBox = StageStyle().nextBox }
-                Button("Reset to default") { state.settings.stage = StageStyle() }
+                Button("Reset Box Positions") { state.settings.stage.currentBox = StageStyle().currentBox; state.settings.stage.nextBox = StageStyle().nextBox }
+                Button("Reset to Default") { state.settings.stage = StageStyle() }
             }
             .formStyle(.grouped).frame(width: 340)
         }

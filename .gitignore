@@ -1,6 +1,8 @@
 .build/
 VerseCast.app
 Euthus.app
+Anthem.app
+Anthem-Test.app
 dist/
 .DS_Store
 .agents/

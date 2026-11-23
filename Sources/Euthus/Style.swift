@@ -40,26 +40,41 @@ enum UI {
 
 struct Panel<Content: View, Trailing: View>: View {
     let title: String
+    /// When set, the whole header folds the panel away (just the title bar is left).
+    var collapsed: Binding<Bool>?
     @ViewBuilder var trailing: Trailing
     @ViewBuilder var content: Content
 
-    init(_ title: String, @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
-        self.title = title; self.trailing = trailing(); self.content = content()
+    init(_ title: String, collapsed: Binding<Bool>? = nil, @ViewBuilder trailing: () -> Trailing = { EmptyView() }, @ViewBuilder content: () -> Content) {
+        self.title = title; self.collapsed = collapsed; self.trailing = trailing(); self.content = content()
     }
+
+    private var isCollapsed: Bool { collapsed?.wrappedValue ?? false }
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
+            HStack(spacing: 8) {
+                if collapsed != nil {
+                    Image(systemName: "chevron.right").font(.caption.weight(.semibold)).foregroundStyle(UI.dim)
+                        .rotationEffect(.degrees(isCollapsed ? 0 : 90))
+                }
                 Text(title).font(.headline)
                 Spacer()
-                trailing
+                if !isCollapsed { trailing }
             }
             .padding(.horizontal, 14).frame(height: 44)
-            Divider().overlay(UI.stroke)
-            content
+            .contentShape(Rectangle())
+            .onTapGesture { if let c = collapsed { withAnimation(.easeOut(duration: 0.15)) { c.wrappedValue.toggle() } } }
+            .help(collapsed == nil ? "" : isCollapsed ? "Show \(title.lowercased())" : "Hide \(title.lowercased())")
+            .accessibilityAddTraits(collapsed == nil ? [] : .isButton)
+            if !isCollapsed {
+                Divider().overlay(UI.stroke)
+                content
+            }
         }
         .background(UI.panel, in: RoundedRectangle(cornerRadius: 10))
         .overlay(RoundedRectangle(cornerRadius: 10).stroke(UI.stroke))
+        .fixedSize(horizontal: false, vertical: isCollapsed)
     }
 }
 
@@ -119,19 +134,39 @@ struct LiveLevelMeter: View {
 
 struct SettingRow<Control: View>: View {
     let title: String
-    let detail: String
+    var detail = ""
+    /// How-to detail shown behind a "?" button rather than inline.
+    var info: String? = nil
     @ViewBuilder var control: Control
     var body: some View {
         HStack(alignment: .center, spacing: 20) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.body.weight(.semibold))
-                Text(detail).font(.callout).foregroundStyle(UI.dim)
+                HStack(spacing: 6) {
+                    Text(title).font(.body.weight(.semibold))
+                    if let info { InfoButton(text: info) }
+                }
+                if !detail.isEmpty { Text(detail).font(.callout).foregroundStyle(UI.dim) }
             }
             Spacer(minLength: 20)
             control
         }
         .padding(.horizontal, 24).padding(.vertical, 18)
         .overlay(alignment: .bottom) { Divider().overlay(UI.stroke) }
+    }
+}
+
+/// A small "?" that shows how-to detail in a popover instead of a paragraph on the page.
+struct InfoButton: View {
+    let text: String
+    var mono = false
+    @State private var shown = false
+    var body: some View {
+        Button { shown.toggle() } label: { Image(systemName: "questionmark.circle") }
+            .buttonStyle(.plain).foregroundStyle(UI.dim).accessibilityLabel("More Info")
+            .popover(isPresented: $shown, arrowEdge: .bottom) {
+                Text(text).font(mono ? .callout.monospaced() : .callout).textSelection(.enabled)
+                    .fixedSize(horizontal: false, vertical: true).frame(width: mono ? 460 : 320, alignment: .leading).padding(14)
+            }
     }
 }
 

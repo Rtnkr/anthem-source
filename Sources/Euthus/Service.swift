@@ -3,7 +3,8 @@ import Foundation
 /// One step of a service, as in Proclaim's service order. Songs and decks point into the library, so editing a song
 /// edits it in every plan that uses it.
 struct ServiceItem: Identifiable, Codable, Equatable {
-    enum Kind: String, Codable { case section, song, deck, scripture, sermon, countdown, media }
+    /// `timerStart` / `timerStop`: cues with nothing to show. Reaching one starts or stops the stage-screen countdown.
+    enum Kind: String, Codable { case section, song, deck, scripture, sermon, countdown, media, timerStart, timerStop }
     var id = UUID()
     var kind: Kind
     var title: String
@@ -12,11 +13,18 @@ struct ServiceItem: Identifiable, Codable, Equatable {
     /// Decks: seconds per slide. While live the deck advances on its own and loops (an announcement loop).
     /// Sections: seconds per picture or slide for the whole section ("Pre-service loop"): its pictures, videos and decks play
     /// one after another and start again from the top.
+    /// Start-timer cues: the length of the countdown.
     var seconds: Int? = nil
     /// Countdowns only: the start time it counts down to.
     var until: Date? = nil
     /// Media only: the picture or video file (dragged in from the Media panel).
     var media: String? = nil
+    /// Songs and decks: a picture or video behind this item's slides in this service only (beats the Media panel pick).
+    var background: String? = nil
+    /// The name shown in this plan only (nil: the library title).
+    var label: String? = nil
+
+    var isCue: Bool { kind == .timerStart || kind == .timerStop }
 }
 
 /// Plans are kept per service date, keyed "yyyy-MM-dd".
@@ -48,6 +56,17 @@ enum ServicePlan {
             j += delta
         }
         return nil
+    }
+
+    /// Moving from `index`: the cues passed on the way (forward only, they fire) and the item landed on.
+    static func step(from index: Int, _ delta: Int, in items: [ServiceItem]) -> (cues: [Int], to: Int?) {
+        var cues: [Int] = [], j = index
+        while let n = neighbour(of: j, delta, in: items) {
+            guard items[n].isCue else { return (cues, n) }
+            if delta > 0 { cues.append(n) }
+            j = n
+        }
+        return (cues, nil)
     }
 
     /// The section header an item sits under.
@@ -112,6 +131,12 @@ enum ServicePlan {
         check(loopNext(after: 3, in: looped) == 1, "loop wraps to the section's first")
         check(loopNext(after: 5, in: looped) == nil, "a section without seconds does not loop")
         check(loopNext(after: 1, in: [s, p1]) == nil, "seconds off: no loop")
+        let go = ServiceItem(kind: .timerStart, title: "Start"), halt = ServiceItem(kind: .timerStop, title: "Stop")
+        let cued = [a, go, s, halt, b, go]
+        check(step(from: 0, 1, in: cued) == ([1, 3], 4), "forward passes and fires both cues")
+        check(step(from: 4, -1, in: cued) == ([], 0), "back skips cues without firing")
+        check(step(from: 4, 1, in: cued) == ([5], nil), "a cue at the end still fires")
+        check(loopNext(after: 1, in: [loop, p1, go, d1]) == 3, "loop ignores cues")
         return ok
     }
 }

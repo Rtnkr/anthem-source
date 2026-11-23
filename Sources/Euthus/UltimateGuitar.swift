@@ -20,8 +20,8 @@ enum UltimateGuitar {
         case layoutChanged, notFound, badURL
         var errorDescription: String? {
             switch self {
-            case .layoutChanged: "Ultimate Guitar's page has changed, so Euthus can't read it. Copy the chords from the website and paste them instead."
-            case .notFound: "That page has no chords Euthus can read (it may need Ultimate Guitar Pro)."
+            case .layoutChanged: "Anthem can't read this Ultimate Guitar page. Copy and paste the chords instead."
+            case .notFound: "No readable chords on this page. It may require Ultimate Guitar Pro."
             case .badURL: "That isn't an Ultimate Guitar link."
             }
         }

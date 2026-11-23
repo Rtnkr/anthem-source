@@ -8,55 +8,103 @@ import SwiftUI
 struct MediaPanel: View {
     @EnvironmentObject var state: AppState
     @State private var files: [URL] = []
+    @State private var folders: [URL] = []
+    @State private var counts: [URL: Int] = [:]
+    /// Where we are inside the Media folder ("" is the top; "recaps/2024" is two levels in).
+    @AppStorage("mediaSubfolder") private var sub = ""
     /// On Scriptures the Media panel folds away (the transcript matters more there); the arrow opens it.
     var collapsible = false
     @AppStorage("mediaCollapsed") private var collapsed = true
 
     private var folder: URL? { state.settings.mediaFolder.map { URL(fileURLWithPath: $0, isDirectory: true) } }
+    /// The folder being shown: the chosen subfolder while it exists, otherwise the Media folder itself.
+    private var current: URL? {
+        guard let folder else { return nil }
+        guard !sub.isEmpty else { return folder }
+        let c = folder.appendingPathComponent(sub, isDirectory: true).standardizedFileURL
+        var isDir: ObjCBool = false
+        return c.path.hasPrefix(folder.standardizedFileURL.path + "/") && FileManager.default.fileExists(atPath: c.path, isDirectory: &isDir) && isDir.boolValue ? c : folder
+    }
     private static let kinds: Set<String> = ["png", "jpg", "jpeg", "heic", "gif", "webp", "mp4", "mov", "m4v"]
 
     var body: some View {
-        Panel("Media", trailing: {
-            if collapsible {
-                Button { withAnimation(.easeOut(duration: 0.15)) { collapsed.toggle() } } label: {
-                    Image(systemName: collapsed ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
-                }
-                .buttonStyle(.plain).foregroundStyle(UI.dim).help(collapsed ? "Show media" : "Hide media")
-            }
-        }) {
-            if collapsible && collapsed {
-                EmptyView()
-            } else if folder == nil {
+        Panel("Media", collapsed: collapsible ? $collapsed : nil) {
+            if folder == nil {
                 VStack(spacing: 10) {
-                    Text("Pictures and videos from a folder you choose, ready to put behind the verse.").font(.callout).foregroundStyle(UI.dim)
-                    Button("Choose folder…") { if let f = Self.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
+                    Text("Choose a folder of pictures and videos.").font(.callout).foregroundStyle(UI.dim)
+                    Button("Choose Folder…") { if let f = Self.chooseFolder() { state.settings.mediaFolder = f.path } }.buttonStyle(PillButtonStyle())
                 }
                 .padding(14).frame(maxWidth: .infinity)
             } else {
                 ScrollView {
+                    if !sub.isEmpty { breadcrumb }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 88), spacing: 6)], spacing: 6) {
                         tile(selected: state.backgroundOverride == nil) { state.backgroundOverride = nil } content: {
                             ZStack { UI.raised; Image(systemName: "paintpalette").font(.title3).foregroundStyle(UI.dim) }
                         }
-                        .help("The theme's own background")
+                        .help("Theme Background")
+                        ForEach(folders, id: \.self) { f in
+                            tile(selected: false) { sub = relative(f) } content: {
+                                ZStack {
+                                    UI.raised
+                                    VStack(spacing: 2) {
+                                        Image(systemName: "folder.fill").font(.title3).foregroundStyle(UI.accent)
+                                        Text(f.lastPathComponent).font(.caption2).lineLimit(1).truncationMode(.middle)
+                                    }
+                                    .padding(.horizontal, 4)
+                                    Text("\(counts[f] ?? 0)").font(.caption2.monospacedDigit()).foregroundStyle(UI.dim)
+                                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing).padding(4)
+                                }
+                            }
+                            .help(f.lastPathComponent)
+                        }
                         ForEach(files, id: \.self) { url in
                             tile(selected: state.backgroundOverride == url) { state.backgroundOverride = url } content: { MediaThumb(url: url) }
-                                .help(url.lastPathComponent + " — click for a background, drag into the plan to show it")
+                                .help(url.lastPathComponent)
                                 .draggable("media:" + url.path)
+                                .contextMenu {
+                                    // Media-folder files are referenced in place, as the plan does with them.
+                                    Button("Show Now") { state.showQuickScreen(Self.slide(url)) }
+                                    Button("Add to Quick Screens") { state.addQuickScreen(Self.slide(url)) }
+                                }
                         }
                     }
                     .padding(8)
-                    if files.isEmpty {
-                        Text("No pictures or videos in \(folder!.lastPathComponent).").font(.caption).foregroundStyle(UI.dim).padding(.bottom, 10)
+                    if files.isEmpty && folders.isEmpty {
+                        Text("No pictures or videos.").font(.caption).foregroundStyle(UI.dim).padding(.bottom, 10)
                     }
                 }
             }
         }
         // Files dropped into the folder (or removed) show up on their own: a directory listing every few seconds is cheap.
-        .task(id: state.settings.mediaFolder) {
+        .task(id: "\(state.settings.mediaFolder ?? "")|\(sub)") {
             while !Task.isCancelled { reload(); try? await Task.sleep(for: .seconds(3)) }
         }
     }
+
+    /// Media folder › sub › sub, each part a step back up.
+    private var breadcrumb: some View {
+        let parts = sub.split(separator: "/").map(String.init)
+        return HStack(spacing: 4) {
+            Button { sub = parts.dropLast().joined(separator: "/") } label: { Image(systemName: "chevron.left") }
+                .buttonStyle(.borderless).help("Up one folder")
+            Button(folder?.lastPathComponent ?? "Media") { sub = "" }.buttonStyle(.borderless)
+            ForEach(parts.indices, id: \.self) { i in
+                Image(systemName: "chevron.right").font(.caption2).foregroundStyle(UI.dim)
+                Button(parts[i]) { sub = parts[...i].joined(separator: "/") }.buttonStyle(.borderless).disabled(i == parts.count - 1)
+            }
+            Spacer(minLength: 0)
+        }
+        .font(.caption).lineLimit(1).foregroundStyle(UI.dim)
+        .padding(.horizontal, 10).padding(.top, 8)
+    }
+
+    private func relative(_ f: URL) -> String {
+        guard let root = folder?.standardizedFileURL.path else { return "" }
+        return String(f.standardizedFileURL.path.dropFirst(root.count + 1))
+    }
+
+    static func slide(_ url: URL) -> Slide { Slide(kind: .media, title: url.deletingPathExtension().lastPathComponent, media: url.path) }
 
     private func tile<C: View>(selected: Bool, action: @escaping () -> Void, @ViewBuilder content: () -> C) -> some View {
         content()
@@ -67,27 +115,48 @@ struct MediaPanel: View {
             .onTapGesture(perform: action)
     }
 
-    private func reload() {
-        guard let folder else { files = []; return }
+    /// Pictures and videos in the Media folder, by name.
+    static func files(in folder: URL?) -> [URL] {
+        guard let folder else { return [] }
         let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles])) ?? []
-        let next = found.filter { Self.kinds.contains($0.pathExtension.lowercased()) }
+        return found.filter { kinds.contains($0.pathExtension.lowercased()) }
             .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    /// Folders directly inside `folder`, by name (no deeper walk).
+    static func subfolders(in folder: URL?) -> [URL] {
+        guard let folder else { return [] }
+        let found = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.isDirectoryKey, .isPackageKey], options: [.skipsHiddenFiles, .skipsPackageDescendants])) ?? []
+        return found.filter { let v = try? $0.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]); return v?.isDirectory == true && v?.isPackage != true }
+            .sorted { $0.lastPathComponent.localizedStandardCompare($1.lastPathComponent) == .orderedAscending }
+    }
+
+    private func reload() {
+        guard let folder, let current else { files = []; folders = []; return }
+        // The remembered subfolder is gone (renamed, deleted): back to the top, but not while the whole drive blinks away.
+        if !sub.isEmpty, current == folder, FileManager.default.fileExists(atPath: folder.path) { sub = ""; return }
+        let next = Self.files(in: current)
         if next != files { files = next }
+        let dirs = Self.subfolders(in: current)
+        if dirs != folders { folders = dirs }
+        // One listing per subfolder shown, never the whole tree.
+        let c = Dictionary(uniqueKeysWithValues: dirs.map { ($0, Self.files(in: $0).count + Self.subfolders(in: $0).count) })
+        if c != counts { counts = c }
         // Only a file that is really gone drops the backdrop; a folder that blinks away (network drive, sync) doesn't.
         if let o = state.backgroundOverride, FileManager.default.fileExists(atPath: folder.path), !FileManager.default.fileExists(atPath: o.path) { state.backgroundOverride = nil }   // file gone: back to the theme
     }
 
-    static func choosePicture() -> URL? {
+    static func choosePicture(_ message: String = "Choose a logo.", videos: Bool = false) -> URL? {
         let panel = NSOpenPanel()
-        panel.allowedContentTypes = [.image]; panel.allowsMultipleSelection = false
-        panel.message = "Choose the church logo for the Logo quick screen."
+        panel.allowedContentTypes = videos ? [.image, .movie] : [.image]; panel.allowsMultipleSelection = false
+        panel.message = message
         return panel.runModal() == .OK ? panel.url : nil
     }
 
     static func chooseFolder() -> URL? {
         let panel = NSOpenPanel()
         panel.canChooseDirectories = true; panel.canChooseFiles = false; panel.allowsMultipleSelection = false
-        panel.message = "Choose the folder whose pictures and videos Euthus may use as backgrounds."
+        panel.message = "Choose a folder of pictures and videos."
         return panel.runModal() == .OK ? panel.url : nil
     }
 }

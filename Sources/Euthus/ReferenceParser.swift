@@ -1,4 +1,5 @@
 import Foundation
+import AppKit
 
 enum VoiceAction: String, Codable, CaseIterable, Identifiable {
     case nextVerse = "Next verse", previousVerse = "Previous verse"
@@ -431,6 +432,14 @@ enum ReferenceParser {
         return nil
     }
 
+    nonisolated(unsafe) private static var wordCache: [String: Bool] = [:]
+    static func isEnglishWord(_ w: String) -> Bool {
+        if let known = wordCache[w] { return known }
+        let r = NSSpellChecker.shared.checkSpelling(of: w, startingAt: 0, language: "en", wrap: false, inSpellDocumentWithTag: 0, wordCount: nil)
+        wordCache[w] = r.location == NSNotFound
+        return r.location == NSNotFound
+    }
+
     /// Letters whose names sound alike to a recogniser ("N L T" heard as "LLD"): the "ee" rhymes, the "e-" starts, …
     private static let letterSound: [Character: Int] = {
         var m: [Character: Int] = [:]
@@ -443,6 +452,9 @@ enum ReferenceParser {
     static func soundAlikeTranslation(_ heard: String, ids: [String]) -> String? {
         let h = Array(heard)
         guard (2...5).contains(h.count), h.allSatisfy({ letterSound[$0] != nil }) else { return nil }
+        // A real word is what was said, not a misspelt acronym: "go to it." was NIV, "to me." MSG, "to see." AMPC.
+        // Vowel-less tokens ("lld", "nsb") skip the check — the spell checker calls "lld" a word.
+        if h.contains(where: { "aeiouy".contains($0) }), isEnglishWord(heard) { return nil }
         func same(_ a: [Character], _ b: [Character]) -> Bool { a.count == b.count && zip(a, b).allSatisfy { letterSound[$0] == letterSound[$1] } }
         // Score = letters heard exactly right; the best unique fit wins ("asb": NASB with N dropped beats AMP).
         var scored: [(id: String, score: Int)] = []
@@ -480,6 +492,7 @@ enum ReferenceParser {
             "NASB": ["new american standard bible", "new american standard", "nasp", "nas b"],
             "NLT": ["new living translation", "new living", "nld", "nlb", "nlte"],
             "AMP": ["amplified bible", "amplified"],
+            "AMPC": ["amplified bible", "amplified"],
             "MSG": ["the message bible", "the message translation"],
             // "Telugu" alone is an everyday word in a bilingual sermon, so it only counts as a request:
             // "put this in Telugu", "Telugu version", "Telugu lo".
@@ -490,7 +503,12 @@ enum ReferenceParser {
         ]
         var out: [(tokens: [String], id: String)] = []
         for tr in translations {
-            if !tr.id.contains(" "), tr.id != "TELUGU" { out.append(([tr.id.lowercased()], tr.id)) }
+            // An id that is an everyday word ("Easy") only counts with a translation word after it ("I'm not easy." switched).
+            if !tr.id.contains(" "), tr.id != "TELUGU" {
+                if isEnglishWord(tr.id.lowercased()) {
+                    for w in ["version", "bible", "translation", "to read"] { out.append((([tr.id.lowercased()] + w.split(separator: " ").map(String.init)), tr.id)) }
+                } else { out.append(([tr.id.lowercased()], tr.id)) }
+            }
             // Spelled out by the recogniser: "N L T" → ["n", "l", "t"].
             if (2...5).contains(tr.id.count), tr.id.allSatisfy(\.isLetter), tr.id != "TELUGU" { out.append((tr.id.lowercased().map(String.init), tr.id)) }
             for n in names[tr.id] ?? [] { out.append((n.split(separator: " ").map(String.init), tr.id)) }

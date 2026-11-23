@@ -262,7 +262,7 @@ final class SpeechEngine: ObservableObject {
         case .authorized: return true
         case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
         default:
-            problem = "Microphone access is off for Euthus. Open System Settings → Privacy & Security → Microphone and switch it on."
+            problem = "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."
             return false
         }
     }
@@ -297,7 +297,7 @@ final class SpeechEngine: ObservableObject {
                 engine.prepare()
                 try engine.start()
                 if n > 0 {
-                    problem = "Couldn't start your chosen microphone settings, so Euthus is running \(plan.note)."
+                    problem = "Your microphone settings couldn't start. Running \(plan.note)."
                     log("audio fallback: \(plan.note) (first error: \(String(describing: lastError)))")
                 }
                 log("audio engine started: vp=\(plan.voiceProcessing) device=\(plan.device?.name ?? "default") format=\(format)")
@@ -345,7 +345,7 @@ final class SpeechEngine: ObservableObject {
     /// Fetches the speech model at launch, so the first Listen (often mid-service, on a new Mac) doesn't wait for a download.
     func prepareModel() async {
         do { _ = try await makeTranscriber(); if status == "Downloading speech model…" { status = "Idle" } }
-        catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model not downloaded — check the internet connection" } }
+        catch { log("speech model download failed: \(error.localizedDescription)"); if !isListening { status = "Speech model download failed. Check your internet connection." } }
         // Parakeet (~450 MB the first time) too, so the first Listen of a service starts at once.
         guard settings.engine != .apple else { return }
         do { try await pk.load(); log(String(format: "parakeet ready (warm-up decode %.0f ms)", pk.warmupMs)) }
@@ -411,7 +411,7 @@ final class SpeechEngine: ObservableObject {
                     self.onUpdate?(text, result.isFinal)
                 }
             } catch {
-                self?.problem = "Transcription stopped: \(error.localizedDescription)"
+                self?.problem = "Transcription stopped. \(error.localizedDescription)"
                 self?.log("results error: \(error)")
             }
         }
@@ -486,7 +486,7 @@ final class SpeechEngine: ObservableObject {
         if useTE {
             status = "Loading the Telugu model…"
             do { try await te.load() }
-            catch { problem = "The Telugu model couldn't load (\(error.localizedDescription))."; log("telugu load failed: \(error)"); useTE = false }
+            catch { problem = "The Telugu model couldn't load. \(error.localizedDescription)"; log("telugu load failed: \(error)"); useTE = false }
         }
         // The Telugu model replaces Apple for Telugu; both feeding the reference reader at once made them interfere.
         var useApple = useTE ? false : (settings.engine != .parakeet || settings.speaksIndian)
@@ -495,7 +495,7 @@ final class SpeechEngine: ObservableObject {
             status = "Loading Parakeet…"
             do { try await pk.load() }
             catch {
-                problem = "Parakeet isn't available (\(error.localizedDescription)) — using Apple's engine instead."
+                problem = "Parakeet is unavailable. Using Apple instead. \(error.localizedDescription)"
                 log("parakeet load failed: \(error)")
                 usePK = false; useApple = true
             }
@@ -529,7 +529,7 @@ final class SpeechEngine: ObservableObject {
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
             log("listening started (\(settings.localeID)) mode=\(activeMode.rawValue) device=\(settings.deviceUID ?? "default") input=\(engine.inputNode.outputFormat(forBus: 0))")
         } catch {
-            problem = "Couldn't start listening: \(error.localizedDescription)"
+            problem = "Couldn't start listening. \(error.localizedDescription)"
             log("start error: \(error)")
             await teardown()
         }
