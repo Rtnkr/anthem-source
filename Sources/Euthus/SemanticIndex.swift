@@ -72,6 +72,19 @@ final class SemanticIndex: @unchecked Sendable {
         return FileManager.default.fileExists(atPath: cacheURL(translation.id, count: n).path) || bundledURL(translation.id, count: n) != nil
     }
 
+    /// Half-precision floats to Float. vImage, because Swift's Float16 doesn't exist on Intel Macs.
+    static func halfToFloat(_ data: Data) -> [Float] {
+        var out = [Float](repeating: 0, count: data.count / 2)
+        data.withUnsafeBytes { src in
+            out.withUnsafeMutableBytes { dst in
+                var s = vImage_Buffer(data: UnsafeMutableRawPointer(mutating: src.baseAddress), height: 1, width: vImagePixelCount(src.count / 2), rowBytes: src.count)
+                var d = vImage_Buffer(data: dst.baseAddress, height: 1, width: vImagePixelCount(src.count / 2), rowBytes: dst.count)
+                _ = vImageConvert_Planar16FtoPlanarF(&s, &d, 0)
+            }
+        }
+        return out
+    }
+
     /// `progress` is called with 0...1 from background threads while embedding runs.
     static func build(from translation: Translation, progress: @escaping @Sendable (Double) -> Void) -> SemanticIndex {
         let entries = translation.flat
@@ -87,7 +100,7 @@ final class SemanticIndex: @unchecked Sendable {
         }
         // Shipped inside the app (KJV), so a new Mac has meaning search at once instead of minutes of embedding.
         if let url = bundledURL(translation.id, count: n), let data = try? Data(contentsOf: url), data.count == n * dim * 2 {
-            index.vectors = data.withUnsafeBytes { $0.bindMemory(to: Float16.self).map(Float.init) }
+            index.vectors = halfToFloat(data)
             progress(1)
             return index
         }

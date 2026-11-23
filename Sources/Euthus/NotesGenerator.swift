@@ -1,12 +1,14 @@
 import Foundation
 import FoundationModels
 
+@available(macOS 26, *)
 @Generable
 struct ChunkDigest {
     @Guide(description: "3 to 6 short bullet points capturing the main ideas of this part of the sermon")
     var points: [String]
 }
 
+@available(macOS 26, *)
 @Generable
 struct NotesDraft {
     @Guide(description: "A short, engaging sermon title, under 10 words")
@@ -22,7 +24,10 @@ struct NotesDraft {
 }
 
 enum NotesGenerator {
-    static var aiAvailable: Bool { SystemLanguageModel.default.availability == .available }
+    static var aiAvailable: Bool {
+        if #available(macOS 26, *) { return SystemLanguageModel.default.availability == .available }
+        return false  // before macOS 26 there is no on-device model; notes use the basic summary below
+    }
 
     /// Builds sermon notes from the transcript: on-device AI when available, extractive fallback otherwise.
     /// `progress` reports a short status line.
@@ -35,7 +40,7 @@ enum NotesGenerator {
             notes.summary = "Not enough transcript yet to summarise."
             return notes
         }
-        if aiAvailable {
+        if #available(macOS 26, *), aiAvailable {
             do {
                 let draft = try await aiDraft(text, progress: progress)
                 notes.title = draft.title
@@ -55,6 +60,7 @@ enum NotesGenerator {
 
     // MARK: AI (map-reduce over the transcript; the on-device model has a small context window)
 
+    @available(macOS 26, *)
     private static func aiDraft(_ text: String, progress: @escaping @Sendable (String) -> Void) async throws -> NotesDraft {
         let chunks = split(text, maxChars: 5000)
         var digests: [String] = []

@@ -207,7 +207,7 @@ struct LanguageSettings: View {
                 .font(.callout).foregroundStyle(UI.dim).padding(24).frame(maxWidth: .infinity, alignment: .leading)
         }
         .task {
-            let supported = await SpeechTranscriber.supportedLocales
+            let supported = if #available(macOS 26, *) { await SpeechTranscriber.supportedLocales } else { Array(SFSpeechRecognizer.supportedLocales()) }
             locales = supported.sorted { ($0.identifier) < ($1.identifier) }
         }
     }

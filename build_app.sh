@@ -2,12 +2,15 @@
 # Builds Euthus.app (release) next to this script.
 set -e
 cd "$(dirname "$0")"
-swift build -c release
+# Universal: one app for Apple silicon and Intel Macs.
+ARCHS=(--arch arm64 --arch x86_64)
+swift build -c release $ARCHS
+BIN=$(swift build -c release $ARCHS --show-bin-path)
 APP=${APP:-Euthus.app}   # APP=Euthus-AI-Test.app builds a side-by-side test copy
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp .build/release/Euthus "$APP/Contents/MacOS/Euthus"
-cp .build/release/euthus-mcp "$APP/Contents/MacOS/euthus-mcp"
+cp "$BIN/Euthus" "$APP/Contents/MacOS/Euthus"
+cp "$BIN/euthus-mcp" "$APP/Contents/MacOS/euthus-mcp"
 cp Info.plist "$APP/Contents/Info.plist"
 # Public-domain Bibles ship inside the app so a fresh install has something to show.
 mkdir -p "$APP/Contents/Resources/Bibles"
