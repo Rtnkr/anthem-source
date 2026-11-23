@@ -12,7 +12,7 @@ mkdir -p "$STAGE/Anthem Bibles"
 ditto Anthem.app "$STAGE/Anthem.app"
 cp "$BIBLES"/*.xml "$BIBLES"/*.SQLite3 "$STAGE/Anthem Bibles/" 2>/dev/null || true
 cat > "$STAGE/Install.txt" <<TXT
-Anthem $VERSION — install on another Mac (macOS 26 or later)
+Anthem $VERSION — install on another Mac (macOS 14 Sonoma or later, Apple silicon or Intel)
 
 1. Drag Anthem.app into Applications.
 2. Drag the "Anthem Bibles" folder into your Documents folder.

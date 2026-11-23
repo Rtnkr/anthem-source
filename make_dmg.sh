@@ -9,7 +9,7 @@ STAGE=$(mktemp -d)
 ditto Anthem.app "$STAGE/Anthem.app"
 ln -s /Applications "$STAGE/Applications"
 cat > "$STAGE/Read Me First.txt" <<TXT
-Anthem $VERSION — shows Bible verses as they are preached (macOS 26 or later)
+Anthem $VERSION — shows Bible verses as they are preached (macOS 14 Sonoma or later, Apple silicon or Intel)
 
 INSTALL
 1. Drag Anthem onto Applications.
