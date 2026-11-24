@@ -372,7 +372,11 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         ndi.customLibraryPath = UserDefaults.standard.string(forKey: "ndiPath") ?? ""
 
-        for pub in [speech.objectWillChange, themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange, remote.objectWillChange, sync.objectWillChange] {
+        // Only listening on/off and problems from the speech engine: its transcript changes several times a second, and
+        // forwarding those redrew every view and projector. The transcript views observe `speech` directly.
+        let speechState = speech.$isListening.removeDuplicates().map { _ in () }.merge(with: speech.$problem.removeDuplicates().map { _ in () })
+        cancellables.append(speechState.dropFirst(2).sink { [weak self] _ in self?.objectWillChange.send() })
+        for pub in [themes.objectWillChange, ndi.objectWillChange, library.objectWillChange, link.objectWillChange, remote.objectWillChange, sync.objectWillChange] {
             cancellables.append(pub.sink { [weak self] _ in self?.objectWillChange.send() })
         }
         cancellables.append(objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.pushNDI(); self?.publishLink() } })
@@ -1234,6 +1238,7 @@ final class AppState: ObservableObject {
             if let s = plan[i].seconds ?? (sectionLoop ? section : nil), s > 0, slides.count > 1 || sectionLoop { scheduleLoop(s) }
         }
         activeSlides = slides
+        if slides.indices.contains(index + 1), let next = slides[index + 1].media { BackgroundImages.prefetch(next) }   // decoded before the deck gets there
         activeSlideIndex = min(max(index, 0), max(slides.count - 1, 0))
         guard slides.indices.contains(activeSlideIndex) else { return }
         blackout = false

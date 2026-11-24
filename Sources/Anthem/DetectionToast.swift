@@ -19,8 +19,7 @@ struct DetectionToast: View {
                     }
                 }
                 .padding(.horizontal, 14).padding(.vertical, 8)
-                .background(UI.raised.opacity(0.95), in: Capsule())
-                .overlay(Capsule().stroke(UI.stroke))
+                .modifier(ToastBackground())
                 .padding(.bottom, 10)
                 .transition(.move(edge: .bottom).combined(with: .opacity))
             }
@@ -37,6 +36,17 @@ struct DetectionToast: View {
                 try? await Task.sleep(for: .seconds(3))
                 if !Task.isCancelled, shown?.id == d.id { shown = nil }
             }
+        }
+    }
+}
+
+/// Readable over any slide: Liquid Glass on macOS 26+, a material before (a 6% fill was near-transparent over the canvas).
+private struct ToastBackground: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) {
+            content.glassEffect(in: Capsule())
+        } else {
+            content.background(.regularMaterial, in: Capsule()).overlay(Capsule().stroke(UI.stroke))
         }
     }
 }

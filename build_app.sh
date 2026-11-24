@@ -4,6 +4,9 @@ set -e
 cd "$(dirname "$0")"
 # Universal: one app for Apple silicon and Intel Macs.
 ARCHS=(--arch arm64 --arch x86_64)
+# This toolchain stamps the binary "sdk 14.0" (the deployment target), so macOS 26+ draws the old pre-Liquid Glass
+# look. Stamp the real SDK; minos stays 14.0 so older Macs still run it.
+ARCHS+=(-Xlinker -platform_version -Xlinker macos -Xlinker 14.0 -Xlinker $(xcrun --show-sdk-version))
 swift build -c release $ARCHS
 BIN=$(swift build -c release $ARCHS --show-bin-path)
 APP=${APP:-Anthem.app}   # APP=Anthem-Test.app builds a side-by-side test copy

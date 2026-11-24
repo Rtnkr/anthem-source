@@ -180,7 +180,7 @@ struct OutputCanvas: View {
             ZStack {
                 Color.black
                 if VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {
-                    if animated { MediaVideoView() } else { MediaThumb(url: URL(fileURLWithPath: path), fit: true) }
+                    if animated { MediaVideoView() } else { MediaThumb(url: URL(fileURLWithPath: path), fit: true, synchronous: true) }
                 } else if let image = BackgroundImages.image(path) {
                     Image(nsImage: image).resizable().scaledToFit()
                 }
@@ -286,17 +286,38 @@ struct ThemeBackground: View {
 enum BackgroundImages {
     private static var cache: [String: NSImage] = [:]
 
+    private static var loading: Set<String> = []
+
     static func image(_ file: String) -> NSImage? {
         if let hit = cache[file] { return hit }
+        guard let cg = decode(AppPaths.backgroundURL(file)) else { return nil }
+        return store(file, cg)
+    }
+
+    /// Decodes a picture off the main thread before it's needed (pointer over a Media tile, the next slide of a deck),
+    /// so taking it live doesn't stall the projector, which shares the main thread.
+    static func prefetch(_ file: String) {
+        guard cache[file] == nil, !loading.contains(file), !VideoBackgrounds.isVideo(URL(fileURLWithPath: file)) else { return }
+        loading.insert(file)
         let url = AppPaths.backgroundURL(file)
-        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920,
-                                     kCGImageSourceCreateThumbnailWithTransform: true]
-        guard let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) else { return nil }
+        Task.detached(priority: .userInitiated) {
+            let cg = decode(url)
+            await MainActor.run { loading.remove(file); if let cg, cache[file] == nil { _ = store(file, cg) } }
+        }
+    }
+
+    private static func store(_ file: String, _ cg: CGImage) -> NSImage {
         let image = NSImage(cgImage: cg, size: NSSize(width: cg.width, height: cg.height))
         if cache.count > 24 { cache.removeAll() }   // shortcut: whole-cache flush, fine for a folder of backgrounds; revisit if galleries grow large
         cache[file] = image
         return image
+    }
+
+    nonisolated private static func decode(_ url: URL) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: 1920,
+                                     kCGImageSourceCreateThumbnailWithTransform: true, kCGImageSourceShouldCacheImmediately: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
     }
 }
 

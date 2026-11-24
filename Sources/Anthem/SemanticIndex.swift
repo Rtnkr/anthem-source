@@ -57,7 +57,9 @@ final class SemanticIndex: @unchecked Sendable {
     // MARK: Build
 
     private static func cacheURL(_ id: String, count: Int) -> URL {
-        AppPaths.supportDir.appendingPathComponent("semantic-\(id)-\(count).f32")
+        // The embedding model's revision is in the name: vectors from an older model must not be compared with new queries.
+        let rev = NLEmbedding.currentSentenceEmbeddingRevision(for: .english)
+        return AppPaths.supportDir.appendingPathComponent("semantic-\(id)-\(count)-r\(rev).f32")
     }
 
     /// A prebuilt index in the app bundle, only valid for the embedding model revision it was made with.

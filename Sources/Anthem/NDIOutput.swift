@@ -81,7 +81,11 @@ final class NDILibrary {
 }
 
 /// One named NDI source. Frames are straight-alpha BGRA, so transparent themes work as key/fill.
-final class NDISender {
+/// Drawing, conversion and sending run on the sender's own queue; the buffers are only touched there.
+final class NDISender: @unchecked Sendable {
+    private let queue = DispatchQueue(label: "anthem.ndi.send", qos: .userInteractive)
+    private let busy = NSLock()
+    private var inFlight = false
     private let lib: NDILibrary
     private var handle: UnsafeMutableRawPointer?
     private let width: Int, height: Int, fps: Int32
@@ -105,8 +109,19 @@ final class NDISender {
 
     deinit { if let handle { lib.destroy(handle) } }
 
-    /// Draws one frame via `draw`, converts to straight-alpha BGRA and sends it.
-    func send(_ draw: (CGContext) -> Void) {
+    /// Draws one frame via `draw` on the sender's queue, converts to straight-alpha BGRA and sends it. A frame asked for
+    /// while the previous one is still being sent is dropped, so a slow receiver can't pile up work.
+    func sendAsync(_ draw: @escaping @Sendable (CGContext) -> Void) {
+        busy.lock(); defer { busy.unlock() }
+        if inFlight { return }
+        inFlight = true
+        queue.async { [self] in
+            send(draw)
+            busy.lock(); inFlight = false; busy.unlock()
+        }
+    }
+
+    private func send(_ draw: (CGContext) -> Void) {
         guard let handle else { return }
         let info = CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue
         premult.withUnsafeMutableBytes { src in
@@ -116,21 +131,10 @@ final class NDISender {
             ctx.scaleBy(x: CGFloat(width) / OutputCanvas.size.width, y: CGFloat(height) / OutputCanvas.size.height)
             draw(ctx)
             straight.withUnsafeMutableBytes { dst in
-                let count = width * height
-                let sp = src.bindMemory(to: UInt8.self).baseAddress!
-                let dp = dst.bindMemory(to: UInt8.self).baseAddress!
-                for i in 0..<count {
-                    let o = i * 4
-                    let a = Int(sp[o + 3])
-                    if a == 255 || a == 0 {
-                        dp[o] = sp[o]; dp[o + 1] = sp[o + 1]; dp[o + 2] = sp[o + 2]; dp[o + 3] = sp[o + 3]
-                    } else {
-                        dp[o] = UInt8(min(255, Int(sp[o]) * 255 / a))
-                        dp[o + 1] = UInt8(min(255, Int(sp[o + 1]) * 255 / a))
-                        dp[o + 2] = UInt8(min(255, Int(sp[o + 2]) * 255 / a))
-                        dp[o + 3] = UInt8(a)
-                    }
-                }
+                // Premultiplied → straight alpha, vectorised (was a per-pixel loop over 2 million pixels).
+                var s = vImage_Buffer(data: src.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
+                var d = vImage_Buffer(data: dst.baseAddress, height: vImagePixelCount(height), width: vImagePixelCount(width), rowBytes: width * 4)
+                vImageUnpremultiplyData_RGBA8888(&s, &d, vImage_Flags(kvImageNoFlags))   // alpha in the 4th byte, as in BGRA
                 var frame = NDIVideoFrame(
                     xres: Int32(width), yres: Int32(height),
                     fourCC: 0x41524742,                   // 'B','G','R','A'
@@ -159,6 +163,7 @@ final class NDIBroadcaster: ObservableObject {
         var duration = 0.4
         var started = Date.distantPast
         var signature = ""
+        var theme: Theme?
         var error: String?
         var format = OutputFormat.hd60
         var video: String?          // background video file, drawn under the rendered text every frame
@@ -199,8 +204,9 @@ final class NDIBroadcaster: ObservableObject {
     /// Call whenever a channel's content, translation or theme changes.
     func update(channel: String, content: LiveContent?, translation: Translation?, theme: Theme, alert: String? = nil, blackout: Bool = false) {
         guard let src = sources[channel], src.sender != nil else { return }
-        let sig = "\(content?.key ?? "none")|\(translation?.id ?? "")|\(theme)|\(alert ?? "")|\(blackout)"
-        guard sig != src.signature || src.current == nil else { return }
+        let sig = "\(content?.key ?? "none")|\(translation?.id ?? "")|\(alert ?? "")|\(blackout)"
+        guard sig != src.signature || theme != src.theme || src.current == nil else { return }
+        src.theme = theme
         let changedContent = !src.signature.hasPrefix("\(content?.key ?? "none")|")
         src.signature = sig
 
@@ -250,10 +256,11 @@ final class NDIBroadcaster: ObservableObject {
         let kind = src.transition
         let rect = CGRect(origin: .zero, size: OutputCanvas.size)
         let e = CGFloat(t * t * (3 - 2 * t))        // smoothstep
-        let videoFrame = src.video.flatMap { VideoBackgrounds.shared.frame($0) }
+        let videoBuffer = src.video.flatMap { VideoBackgrounds.shared.pixelBuffer($0) }
         let dim = src.videoDim
-        sender.send { ctx in
-            if let videoFrame {
+        nonisolated(unsafe) let buffer = videoBuffer   // read-only on the sender's queue
+        sender.sendAsync { ctx in
+            if let buffer, let videoFrame = VideoBackgrounds.image(from: buffer) {
                 ctx.drawFilling(videoFrame, in: rect)
                 ctx.setFillColor(CGColor(gray: 0, alpha: dim)); ctx.fill(rect)
             }

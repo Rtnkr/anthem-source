@@ -89,6 +89,7 @@ struct ScriptureSettings: View {
 
 struct AudioSettings: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var speech: SpeechEngine   // observed directly: transcript updates don't redraw the whole app
     @State private var devices: [AudioInput] = []
 
     var body: some View {
@@ -104,8 +105,8 @@ struct AudioSettings: View {
                 .labelsHidden().frame(width: 260)
             }
             SettingRow(title: "Test microphone", detail: "") {
-                Button(state.speech.meterRunning ? "Stop Test" : "Start Test") {
-                    Task { if state.speech.meterRunning { state.speech.stopMeter() } else { await state.speech.startMeter() } }
+                Button(speech.meterRunning ? "Stop Test" : "Start Test") {
+                    Task { if speech.meterRunning { speech.stopMeter() } else { await speech.startMeter() } }
                 }.buttonStyle(PillButtonStyle())
             }
             SettingRow(title: "Input volume") {
@@ -114,8 +115,8 @@ struct AudioSettings: View {
                     Text("\(Int(state.settings.speech.gainDB)) dB").font(.body.weight(.medium)).frame(width: 56, alignment: .trailing)
                 }
             }
-            SettingRow(title: "Input level", detail: state.speech.problem ?? "") {
-                LiveLevelMeter(meter: state.speech.meter, bars: 20)
+            SettingRow(title: "Input level", detail: speech.problem ?? "") {
+                LiveLevelMeter(meter: speech.meter, bars: 20)
             }
             SettingRow(title: "Noise cancellation", detail: "") {
                 Toggle("", isOn: $state.settings.speech.noiseCancellation).labelsHidden().toggleStyle(.switch)
@@ -126,14 +127,14 @@ struct AudioSettings: View {
             commands
         }
         .onAppear { devices = AudioDevices.inputs() }
-        .onDisappear { state.speech.stopMeter() }
+        .onDisappear { speech.stopMeter() }
     }
 
     private var engineDetail: String {
         switch state.settings.speech.engine {
         case .apple: return "Built into macOS. Weaker on strong accents."
-        case .parakeet: return "Recommended. Most accurate and fastest. 450 MB download. \(state.speech.pk.status)"
-        case .both: return "Experimental. May show wrong verses in noisy rooms. \(state.speech.pk.status)"
+        case .parakeet: return "Recommended. Most accurate and fastest. 450 MB download. \(speech.pk.status)"
+        case .both: return "Experimental. May show wrong verses in noisy rooms. \(speech.pk.status)"
         }
     }
 
@@ -205,7 +206,13 @@ struct LanguageSettings: View {
             }
         }
         .task {
-            let supported = if #available(macOS 26, *) { await SpeechTranscriber.supportedLocales } else { Array(SFSpeechRecognizer.supportedLocales()) }
+            // Before macOS 26 the list includes server-only languages, which the on-device recogniser then refuses;
+            // Telugu and the other Indian languages stay, as Anthem's own model handles them.
+            let supported = if #available(macOS 26, *) { await SpeechTranscriber.supportedLocales } else {
+                Array(SFSpeechRecognizer.supportedLocales()).filter {
+                    SFSpeechRecognizer(locale: $0)?.supportsOnDeviceRecognition == true || IndicSpeech.lexicon(for: $0.identifier) != nil
+                }
+            }
             locales = supported.sorted { ($0.identifier) < ($1.identifier) }
         }
     }

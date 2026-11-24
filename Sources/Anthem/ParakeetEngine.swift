@@ -16,7 +16,8 @@ final class SampleRing: @unchecked Sendable {
         lock.lock()
         buf.append(contentsOf: samples)
         received += samples.count
-        if buf.count > capacity { buf.removeFirst(buf.count - capacity) }
+        // Trimmed only once it's twice the size: removing from the front shifts the whole buffer (this is the audio thread).
+        if buf.count > 2 * capacity { buf.removeFirst(buf.count - capacity) }
         lock.unlock()
     }
 
@@ -129,6 +130,9 @@ final class ParakeetEngine: ObservableObject {
                 let took = ContinuousClock.now - began
                 let ms = Double(took.components.seconds) * 1000 + Double(took.components.attoseconds) / 1e15
                 decodeMs = decodeMs == 0 ? ms : decodeMs * 0.8 + ms * 0.2      // smoothed, shown in the log
+                // A slow Mac (Intel: no Neural Engine) would otherwise decode back to back and starve the projector windows
+                // of CPU: rest as long as the decode took. Apple silicon (~50-100 ms) never gets here.
+                if decodeMs > 250 { try? await Task.sleep(for: .milliseconds(Int(decodeMs))) }
                 let windowStart = Double(tot - samples.count) / 16000
                 var words: [Word] = []
                 for t in result.tokenTimings ?? [] {

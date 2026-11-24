@@ -77,6 +77,7 @@ struct AnthemApp: App {
         Window("Anthem", id: "operator") {
             MainView()
                 .environmentObject(state)
+                .environmentObject(state.speech)
                 .tint(.blue)   // the app's own accent: a red system accent would make selection look "on air"
                 .frame(minWidth: 1180, minHeight: 720)
         }
@@ -117,10 +118,10 @@ struct AnthemApp: App {
             }
         }
 
-        Settings { SettingsView().environmentObject(state) }
+        Settings { SettingsView().environmentObject(state).environmentObject(state.speech) }
 
         Window("Studio", id: "studio") {
-            SermonsView().environmentObject(state).frame(minWidth: 900, minHeight: 600)
+            SermonsView().environmentObject(state).environmentObject(state.speech).frame(minWidth: 900, minHeight: 600)
         }
         .defaultSize(width: 1100, height: 720)
 

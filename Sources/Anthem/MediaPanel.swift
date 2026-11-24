@@ -60,6 +60,7 @@ struct MediaPanel: View {
                         }
                         ForEach(files, id: \.self) { url in
                             tile(selected: state.backgroundOverride == url) { state.backgroundOverride = url } content: { MediaThumb(url: url) }
+                                .onHover { if $0 { BackgroundImages.prefetch(url.path) } }
                                 .help(url.lastPathComponent)
                                 .draggable("media:" + url.path)
                                 .contextMenu {
@@ -167,6 +168,33 @@ struct MediaThumb: View {
     var fit = false
     @State private var image: CGImage?
 
+    /// `synchronous`: decode now, for off-screen renders (NDI, PDF export, phone remote) where `.task` never runs.
+    init(url: URL, fit: Bool = false, synchronous: Bool = false) {
+        self.url = url; self.fit = fit
+        _image = State(initialValue: Self.cache.object(forKey: url as NSURL)?.image ?? (synchronous ? Self.thumbnailNow(url) : nil))
+    }
+
+    private final class Box { let image: CGImage; init(_ i: CGImage) { image = i } }
+    /// Thumbnails survive the view being recreated (scrolling, tab switches) instead of being decoded again.
+    private static let cache: NSCache<NSURL, Box> = { let c = NSCache<NSURL, Box>(); c.countLimit = 400; return c }()
+    private static func remember(_ url: URL, _ image: CGImage?) -> CGImage? { if let image { cache.setObject(Box(image), forKey: url as NSURL) }; return image }
+
+    private static func thumbnailNow(_ url: URL) -> CGImage? {
+        if VideoBackgrounds.isVideo(url) {
+            let gen = AVAssetImageGenerator(asset: AVURLAsset(url: url))
+            gen.appliesPreferredTrackTransform = true; gen.maximumSize = CGSize(width: 1280, height: 1280)
+            return remember(url, try? gen.copyCGImage(at: CMTime(seconds: 1, preferredTimescale: 600), actualTime: nil))
+        }
+        return remember(url, imageThumb(url, size: 1280))
+    }
+
+    nonisolated private static func imageThumb(_ url: URL, size: Int) -> CGImage? {
+        guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: size,
+                                     kCGImageSourceCreateThumbnailWithTransform: true]
+        return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
+    }
+
     var body: some View {
         ZStack {
             Color.black
@@ -178,7 +206,7 @@ struct MediaThumb: View {
                     .background(.black.opacity(0.6), in: Circle()).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing).padding(4)
             }
         }
-        .task(id: url) { image = await Self.thumbnail(url) }
+        .task(id: url) { if image == nil { image = Self.remember(url, await Self.thumbnail(url)) } }
     }
 
     static func thumbnail(_ url: URL, size: Int = 240) async -> CGImage? {
@@ -187,11 +215,6 @@ struct MediaThumb: View {
             gen.appliesPreferredTrackTransform = true; gen.maximumSize = CGSize(width: size, height: size)
             return try? await gen.image(at: CMTime(seconds: 1, preferredTimescale: 600)).image
         }
-        return await Task.detached(priority: .utility) {
-            guard let src = CGImageSourceCreateWithURL(url as CFURL, nil) else { return nil }
-            let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: size,
-                                         kCGImageSourceCreateThumbnailWithTransform: true]
-            return CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary)
-        }.value
+        return await Task.detached(priority: .utility) { imageThumb(url, size: size) }.value
     }
 }

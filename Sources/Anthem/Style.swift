@@ -78,6 +78,11 @@ struct Panel<Content: View, Trailing: View>: View {
     }
 }
 
+/// Capsules on macOS 26+ to sit with the system's Liquid Glass controls; the rounded rectangles of earlier systems before.
+func controlShape(radius: CGFloat) -> AnyShape {
+    if #available(macOS 26, *) { AnyShape(Capsule()) } else { AnyShape(RoundedRectangle(cornerRadius: radius)) }
+}
+
 struct PillButtonStyle: ButtonStyle {
     var fill: Color = UI.raised
     var foreground: Color = .primary
@@ -86,7 +91,7 @@ struct PillButtonStyle: ButtonStyle {
             .font(.callout.weight(.semibold))
             .foregroundStyle(foreground)
             .padding(.horizontal, 14).padding(.vertical, 9)
-            .background(fill.opacity(configuration.isPressed ? 0.7 : 1), in: RoundedRectangle(cornerRadius: 9))
+            .background(fill.opacity(configuration.isPressed ? 0.7 : 1), in: controlShape(radius: 9))
     }
 }
 
@@ -96,7 +101,7 @@ struct IconButtonStyle: ButtonStyle {
         configuration.label
             .foregroundStyle(active ? UI.accent : .primary)
             .frame(width: 34, height: 34)
-            .background(UI.raised.opacity(configuration.isPressed ? 0.6 : 1), in: RoundedRectangle(cornerRadius: 8))
+            .background(UI.raised.opacity(configuration.isPressed ? 0.6 : 1), in: controlShape(radius: 8))
     }
 }
 

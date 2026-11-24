@@ -12,7 +12,7 @@ final class VideoBackgrounds {
     final class Clip {
         let player: AVPlayer
         let output = AVPlayerItemVideoOutput(pixelBufferAttributes: [kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA])
-        var lastFrame: CGImage?
+        var lastFrame: CVPixelBuffer?
         /// Set when the file can't be decoded or playback broke; the theme's colour shows instead.
         private(set) var failed = false
         private let file: String
@@ -60,13 +60,18 @@ final class VideoBackgrounds {
     }
 
     private var clips: [String: Clip] = [:]
-    private let ci = CIContext(options: [.cacheIntermediates: false])
+    private var checked: [String: Date] = [:]
+    /// Thread-safe: NDI converts frames on its own queue.
+    nonisolated private static let ci = CIContext(options: [.cacheIntermediates: false])
 
     /// The playing clip for a file, or nil when there's nothing to show (missing or undecodable), so callers fall back to the colour.
     func clip(_ file: String) -> Clip? {
         let url = AppPaths.backgroundURL(file)
-        // A deleted file must not keep a player decoding in the background.
-        guard FileManager.default.fileExists(atPath: url.path) else { clips[file] = nil; return nil }
+        // A deleted file must not keep a player decoding in the background. Checked once a second, not every NDI frame.
+        if Date().timeIntervalSince(checked[file] ?? .distantPast) > 1 {
+            checked[file] = Date()
+            guard FileManager.default.fileExists(atPath: url.path) else { clips[file] = nil; return nil }
+        }
         if let c = clips[file] {
             if c.failed { return nil }
             if c.player.timeControlStatus == .paused { c.player.play() }    // e.g. after a system interruption
@@ -80,15 +85,23 @@ final class VideoBackgrounds {
     /// Stops and drops a clip nothing shows any more (a Media video the operator moved away from).
     func release(_ file: String) { clips[file]?.player.pause(); clips[file] = nil }
 
-    /// The frame playing now, for NDI (which renders off-screen and can't use a player layer).
-    func frame(_ file: String) -> CGImage? {
+    /// The frame playing now, for NDI (which renders off-screen and can't use a player layer). Cheap: the pixel buffer
+    /// is only handed over; `image(from:)` does the GPU-to-CPU copy, off the main thread.
+    func pixelBuffer(_ file: String) -> CVPixelBuffer? {
         guard let c = clip(file) else { return nil }
         let time = c.output.itemTime(forHostTime: CACurrentMediaTime())
         if c.output.hasNewPixelBuffer(forItemTime: time), let buffer = c.output.copyPixelBuffer(forItemTime: time, itemTimeForDisplay: nil) {
-            c.lastFrame = ci.createCGImage(CIImage(cvPixelBuffer: buffer), from: CIImage(cvPixelBuffer: buffer).extent)
+            c.lastFrame = buffer
         }
         return c.lastFrame
     }
+
+    nonisolated static func image(from buffer: CVPixelBuffer) -> CGImage? {
+        let ciImage = CIImage(cvPixelBuffer: buffer)
+        return ci.createCGImage(ciImage, from: ciImage.extent)
+    }
+
+    func frame(_ file: String) -> CGImage? { pixelBuffer(file).flatMap(Self.image(from:)) }
 
     static func isVideo(_ url: URL) -> Bool { ["mp4", "mov", "m4v"].contains(url.pathExtension.lowercased()) }
 }

@@ -43,6 +43,7 @@ func when(_ date: Date) -> String {
 
 private struct SermonDetail: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var speech: SpeechEngine   // observed directly: transcript updates don't redraw the whole app
     let session: SermonSession
     @State private var slideIndex = 0
     @State private var showTranscript = false
@@ -75,7 +76,7 @@ private struct SermonDetail: View {
                     .font(.caption).foregroundStyle(.secondary)
 
                 DisclosureGroup("Transcript", isExpanded: $showTranscript) {
-                    Text(live.id == state.currentID && !state.speech.displayText.isEmpty ? state.speech.displayText : live.transcript)
+                    Text(live.id == state.currentID && !speech.displayText.isEmpty ? speech.displayText : live.transcript)
                         .textSelection(.enabled).frame(maxWidth: .infinity, alignment: .leading).padding(8)
                         .background(.quaternary.opacity(0.4), in: RoundedRectangle(cornerRadius: 8))
                 }

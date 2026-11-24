@@ -83,7 +83,7 @@ struct MainView: View {
         ToolbarItem(placement: .navigation) { ListenControl() }
         // On Air, Clear Text and Blank Screen: at the right end, in the right-hand column's part of the bar when it is
         // open (the detail column's items can't reach over it), else here.
-        ToolbarItem(placement: .primaryAction) { if !state.showInspector { LiveControls() } }
+        if !state.showInspector { ToolbarItem(placement: .primaryAction) { LiveControls() } }   // no empty glass platter when hidden
     }
 }
 
@@ -357,7 +357,7 @@ struct SuggestionsPanel: View {
                 if let s = d.score { Text("\(Int(s * 100))%").font(.caption2).foregroundStyle(UI.dim) }
                 Spacer()
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("Live") { if let r = d.ref { state.show(r) } }.buttonStyle(.borderedProminent)
+                Button("Live") { if let r = d.ref { state.show(r) } }.modifier(InspectorProminent())
             }
             if let r = d.ref, let t = state.translation?.text(for: r) {
                 Text(t).font(.caption).foregroundStyle(UI.dim).lineLimit(2)
@@ -394,7 +394,7 @@ struct LiveControls: View {
                 Text(state.outputsLive ? "ON AIR" : "PREVIEW").font(.callout.weight(.heavy))
                     .foregroundStyle(state.outputsLive ? .white : .black)
                     .padding(.horizontal, 8).padding(.vertical, 3)
-                    .background(state.outputsLive ? UI.live : Color.yellow, in: RoundedRectangle(cornerRadius: 5))
+                    .background(state.outputsLive ? UI.live : Color.yellow, in: controlShape(radius: 5))
             }
             .lineLimit(1).fixedSize()
             .padding(.horizontal, 6)
@@ -440,6 +440,7 @@ struct ListenControl: View {
 /// Mic control and status in one row; the transcript itself unfolds on demand.
 struct TranscriptBar: View {
     @EnvironmentObject var state: AppState
+    @EnvironmentObject var speech: SpeechEngine   // observed directly: transcript updates don't redraw the whole app
     var alwaysOpen = false
     @AppStorage("transcriptOpen") private var storedOpen = true
     private var expanded: Bool { alwaysOpen || storedOpen }
@@ -449,15 +450,15 @@ struct TranscriptBar: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Button { state.toggleListening() } label: {
-                        Label(state.speech.isListening ? "Stop" : "Listen",
-                              systemImage: state.speech.isListening ? "stop.circle.fill" : "mic.fill")
-                            .foregroundStyle(state.speech.isListening ? UI.live : .green)
+                        Label(speech.isListening ? "Stop" : "Listen",
+                              systemImage: speech.isListening ? "stop.circle.fill" : "mic.fill")
+                            .foregroundStyle(speech.isListening ? UI.live : .green)
                             .font(.headline)
                     }
                     .buttonStyle(.plain)
-                    Text(state.speech.status).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
+                    Text(speech.status).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
                     Spacer()
-                    LiveLevelMeter(meter: state.speech.meter, bars: 10).scaleEffect(0.8)
+                    LiveLevelMeter(meter: speech.meter, bars: 10).scaleEffect(0.8)
                     if !alwaysOpen { Button { withAnimation(.easeOut(duration: 0.15)) { storedOpen.toggle() } } label: {
                         Image(systemName: expanded ? "chevron.down" : "chevron.up").font(.caption2.weight(.semibold))
                     }
@@ -469,22 +470,22 @@ struct TranscriptBar: View {
                     ScrollViewReader { proxy in
                         ScrollView {
                             VStack(alignment: .leading, spacing: 6) {
-                                if state.speech.displayText.isEmpty {
-                                    Text(state.speech.isListening ? "Listening…" : "Press Listen to detect verses.")
+                                if speech.displayText.isEmpty {
+                                    Text(speech.isListening ? "Listening…" : "Press Listen to detect verses.")
                                         .foregroundStyle(UI.dim)
                                 } else {
-                                    Text(state.speech.displayText).textSelection(.enabled)
+                                    Text(speech.displayText).textSelection(.enabled)
                                 }
                                 Color.clear.frame(height: 1).id("end")
                             }
                             .font(.callout)
                             .frame(maxWidth: .infinity, alignment: .leading).padding(14)
                         }
-                        .onChange(of: state.speech.displayText) { _, _ in proxy.scrollTo("end") }
+                        .onChange(of: speech.displayText) { _, _ in proxy.scrollTo("end") }
                     }
                     .frame(height: 220)
                 }
-                if let p = state.speech.problem {
+                if let p = speech.problem {
                     Text(p).font(.caption).foregroundStyle(UI.live).padding(.horizontal, 14).padding(.bottom, 8)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
@@ -721,5 +722,13 @@ struct ScriptureBrowser: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { state.show(ref) }
         .onTapGesture { state.goTo(ref) }
+    }
+}
+
+/// A prominent button inside the inspector column: on macOS 26+ that column is glass, where `.borderedProminent`
+/// came out pale cyan with white text; the glass style is the system's own for buttons on glass.
+struct InspectorProminent: ViewModifier {
+    func body(content: Content) -> some View {
+        if #available(macOS 26, *) { content.buttonStyle(.glassProminent).tint(.blue) } else { content.buttonStyle(.borderedProminent) }
     }
 }
