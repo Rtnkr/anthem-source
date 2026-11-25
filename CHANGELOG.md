@@ -3,6 +3,13 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.1.0
+- Liquid Glass on macOS 26: the toolbar, buttons and panels use the new look, with a fuller, clearer toolbar.
+- NDI output runs off the main thread, so a busy stream never slows the operator window.
+- Faster media: picture and video backgrounds are ready before you click them.
+- Smoother listening on older and Intel Macs.
+- Anthem for Windows 1.1.0 is attached to this release.
+
 ## 1.0.1
 - Licence and acknowledgements: Anthem is licensed under PolyForm Strict 1.0.0; see Help › Licence & Acknowledgements.
 
