@@ -3,6 +3,10 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.1.1
+- Lower thirds for pictures: a picture slide can carry its own lower-third version. Stream and ATEM outputs show that version over the key colour, while the room screen shows the full picture.
+- Lower-third outputs no longer go blank on picture slides that have a lower-third version.
+
 ## 1.1.0
 - Liquid Glass on macOS 26: the toolbar, buttons and panels use the new look, with a fuller, clearer toolbar.
 - NDI output runs off the main thread, so a busy stream never slows the operator window.
