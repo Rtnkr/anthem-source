@@ -176,7 +176,11 @@ struct OutputCanvas: View {
     /// Live windows play the shared video; thumbnails and previews show a still.
     @ViewBuilder
     private func mediaView(_ slide: Slide) -> some View {
-        if theme.panel == nil || theme.fullMedia == true, let path = slide.media {
+        let keyed = theme.keyed == true || (theme.panel != nil && theme.fullMedia != true)
+        if keyed, let key = slide.keyMedia, let image = BackgroundImages.image(key) {
+            // Keyed feed: the slide's lower-third twin over the key colour, never the full-screen picture.
+            Image(nsImage: image).resizable().scaledToFit()
+        } else if theme.panel == nil || theme.fullMedia == true, let path = slide.media {
             ZStack {
                 Color.black
                 if VideoBackgrounds.isVideo(URL(fileURLWithPath: path)) {

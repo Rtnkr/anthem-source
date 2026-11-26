@@ -51,7 +51,7 @@ protocol HasFiles { mutating func mapFiles(_ f: (String) -> String?) }
 extension Song: HasFiles { mutating func mapFiles(_ f: (String) -> String?) {} }
 extension StageStyle: HasFiles { mutating func mapFiles(_ f: (String) -> String?) {} }
 extension Deck: HasFiles {
-    mutating func mapFiles(_ f: (String) -> String?) { for i in slides.indices { slides[i].media = slides[i].media.flatMap(f) } }
+    mutating func mapFiles(_ f: (String) -> String?) { for i in slides.indices { slides[i].media = slides[i].media.flatMap(f); slides[i].keyMedia = slides[i].keyMedia.flatMap(f) } }
 }
 extension Array: HasFiles where Element == ServiceItem {
     mutating func mapFiles(_ f: (String) -> String?) {

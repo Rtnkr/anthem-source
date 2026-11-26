@@ -142,6 +142,7 @@ extension AppState {
             var o: [String: Any] = ["kind": s.kind.rawValue, "title": s.title, "body": s.body]
             if let r = s.ref { o["ref"] = r.label }
             if let m = s.media { o["media"] = m }
+            if let k = s.keyMedia { o["keyMedia"] = k }
             return o
         }]
     }
@@ -165,6 +166,7 @@ extension AppState {
         var s = Slide(kind: kind, title: raw["title"] as? String ?? "", body: raw["body"] as? String ?? "")
         switch aiRef(raw["ref"]) { case .success(let r): s.ref = r; case .failure(let e): return .failure(e) }
         switch aiMedia(raw["media"]) { case .success(let m): s.media = m; case .failure(let e): return .failure(e) }
+        switch aiMedia(raw["keyMedia"]) { case .success(let k): s.keyMedia = k; case .failure(let e): return .failure(e) }
         if kind == .verse, s.ref == nil { return .failure(AIError("a verse slide needs a ref like \"John 3:16\"")) }
         if kind == .media, s.media == nil { return .failure(AIError("a media slide needs a media file path")) }
         return .success(s)

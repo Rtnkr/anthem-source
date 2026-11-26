@@ -44,6 +44,7 @@ let tools: [[String: Any]] = [
         "slides": ["type": "array", "items": ["type": "object", "properties": [
             "kind": str("title | point | text | verse | media"), "title": str("Heading"), "body": str("Text"),
             "ref": str("Bible reference for verse slides"), "media": str("File path for media slides"),
+            "keyMedia": str("Optional lower-third twin (transparent PNG) shown on keyed outputs such as the ATEM instead of nothing"),
         ]]],
     ], required: ["title", "slides"]),
     tool("anthem_set_service", """

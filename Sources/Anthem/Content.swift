@@ -14,6 +14,8 @@ struct Slide: Identifiable, Codable, Equatable {
     var media: String? = nil
     var muted: Bool? = nil
     var loop: Bool? = nil
+    /// Media slides: the lower-third twin (usually a transparent PNG) that keyed outputs show instead of nothing.
+    var keyMedia: String? = nil
     /// Countdown slides: the moment it counts down to.
     var until: Date? = nil
 }

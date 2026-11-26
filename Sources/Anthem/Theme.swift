@@ -112,6 +112,8 @@ struct Theme: Codable, Identifiable, Equatable {
     var boxPad: Double { textBox == nil ? 0 : textBoxPadding ?? 32 }
     /// Set per output, never saved by the designer: a keyed stream output still shows pictures and videos full screen.
     var fullMedia: Bool?
+    /// Set per output, never saved: this output feeds a keyer (Stream · Key), so a slide's lower-third twin wins.
+    var keyed: Bool?
 
     var transition: Transition = .fade
     var transitionDuration = 0.4

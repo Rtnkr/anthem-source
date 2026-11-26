@@ -281,7 +281,7 @@ final class AppState: ObservableObject {
         var t = themes.theme(outputConfig(id).themeID)
         if let key = outputConfig(id).keyColor {
             // Stream / ATEM: the key colour fills everything behind the words; the switcher keys it out.
-            t.background = .solid; t.color1 = key; t.fullMedia = true
+            t.background = .solid; t.color1 = key; t.fullMedia = true; t.keyed = true
             return t
         }
         if let url = liveItemBackground ?? backgroundOverride, mediaBackgroundsOn(id) {
