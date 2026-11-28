@@ -102,7 +102,7 @@ enum DebugSnapshot {
         // `VC_REPLAY="John 316. Let's go to the next verse.|…"` feeds each line word by word as partials, then as a final
         // (the way the recogniser delivers speech), printing every change to what is live. Starts from Psalms 1:1 when VC_REPLAY_FROM is set.
         if let text = ProcessInfo.processInfo.environment["VC_REPLAY"] {
-            state.settings.verseMode = .auto
+            state.settings.verseMode = ProcessInfo.processInfo.environment["VC_REPLAY_MODE"] == "manual" ? .manual : .auto   // VC_REPLAY_MODE=manual
             if let loc = ProcessInfo.processInfo.environment["VC_LOCALE"] { state.settings.speech.localeID = loc; state.speech.settings = state.settings.speech }   // e.g. te-IN
             // VC_REPLAY_KEEP=1: one continuous sermon — what is on screen carries over from line to line.
             let keep = ProcessInfo.processInfo.environment["VC_REPLAY_KEEP"] != nil
@@ -120,7 +120,8 @@ enum DebugSnapshot {
                     if now != last { print("    \"\(words.prefix(n).joined(separator: " "))\" → \(now)"); last = now }
                 }
                 state.process(line, final: true)
-                print("replay \"\(line)\" → \(state.live.map(\.key) ?? "nil") [\(state.selectedID)]"); fflush(stdout)
+                let card = state.detections.first.map { "\($0.title) · \($0.subtitle)" } ?? "-"
+                print("replay \"\(line)\" → \(state.live.map(\.key) ?? "nil") [\(state.selectedID)] sel=\(state.browseBook):\(state.browseChapter):\(state.selStart ?? 0) card=\(card)"); fflush(stdout)
             }
             NSApp.terminate(nil); return
         }
@@ -428,6 +429,16 @@ enum DebugSnapshot {
                 print("key \(name): selected", state.selStart ?? 0, "| outputsLive", state.outputsLive, "| topic search", state.searchByTopic)
             }
             NSApp.terminate(nil); return
+        }
+        // VC_WINSIZE=1180x720 sizes the window first; VC_SUGGEST=1 fills Suggestions with three long cards (layout checks).
+        if ProcessInfo.processInfo.environment["VC_SUGGEST"] != nil {
+            for r in [VerseRef(book: 19, chapter: 34, start: 15), VerseRef(book: 51, chapter: 1, start: 9, end: 10), VerseRef(book: 18, chapter: 28, start: 20)] {
+                state.detections.insert(Detection(kind: .paraphrase, ref: r, title: r.label, subtitle: "Paraphrase", score: 0.72), at: 0)
+            }
+        }
+        if let sz = ProcessInfo.processInfo.environment["VC_WINSIZE"]?.split(separator: "x").compactMap({ Double($0) }), sz.count == 2 {
+            try? await Task.sleep(for: .seconds(1))
+            NSApp.windows.first(where: { $0.title == "Anthem" })?.setContentSize(NSSize(width: sz[0], height: sz[1]))
         }
         try? await Task.sleep(for: .seconds(2.5))
         guard let window = NSApp.windows.first(where: { $0.title == "Anthem" && $0.isVisible }) ?? NSApp.windows.first(where: { $0.isVisible }),

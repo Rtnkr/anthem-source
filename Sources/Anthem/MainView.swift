@@ -11,7 +11,8 @@ struct MainView: View {
     var body: some View {
         NavigationSplitView {
             PlanSidebar()
-                .navigationSplitViewColumnWidth(min: 220, ideal: 270)
+                .modifier(PinnedToColumn())
+                .navigationSplitViewColumnWidth(min: 220, ideal: 270, max: 360)
                 .safeAreaInset(edge: .bottom) {
                     if state.settings.link, !state.link.peers.isEmpty {
                         Label(state.link.peers.map(\.name).joined(separator: ", "), systemImage: "link")
@@ -22,14 +23,16 @@ struct MainView: View {
         } detail: {
             Group {
                 switch current {
-                case .scriptures: ScripturesView(openLexicon: { state.sheet = .lexicon })
+                // Pinned here only: Songs/Slides size their thumbnail grids from the width and loop under a pin.
+                case .scriptures: ScripturesView(openLexicon: { state.sheet = .lexicon }).modifier(PinnedToColumn())
                 case .slides: SlidesView()
                 case .songs: SongsView()
                 }
             }
             .padding(8)
+            .frame(minWidth: 480)   // pinned content no longer holds the column open; keep the monitors usable
             .inspector(isPresented: $state.showInspector) {
-                InspectorColumn().inspectorColumnWidth(min: 280, ideal: 330, max: 440)
+                InspectorColumn().modifier(PinnedToColumn()).inspectorColumnWidth(min: 280, ideal: 330, max: 440)
                     .modifier(LiveControlsBar())
             }
         }
@@ -84,6 +87,17 @@ struct MainView: View {
         // On Air, Clear Text and Blank Screen: at the right end, in the right-hand column's part of the bar when it is
         // open (the detail column's items can't reach over it), else here.
         if !state.showInspector { ToolbarItem(placement: .primaryAction) { LiveControls() } }   // no empty glass platter when hidden
+    }
+}
+
+/// A column takes exactly the space it is given, top-leading, and clips what does not fit. Without it, a column whose
+/// content needed more height than the window (a new suggestion card, an open Media grid) made SwiftUI centre the
+/// overflow: the whole window slid up under the toolbar and back, with headers and verse text cut off (26 Nov).
+struct PinnedToColumn: ViewModifier {
+    func body(content: Content) -> some View {
+        GeometryReader { geo in
+            content.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading).clipped()
+        }
     }
 }
 
@@ -304,11 +318,21 @@ struct ProgramMonitor: View {
                 Picker("", selection: $which) {
                     ForEach(AppState.outputIDs, id: \.self) { Text(state.outputTitle($0)).tag($0) }
                 }
-                .labelsHidden().pickerStyle(.menu).frame(width: 150)
-                Text(statusLine).font(.caption2).foregroundStyle(UI.dim).lineLimit(1)
-                Spacer()
-                Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill").fixedSize() }
-                    .buttonStyle(PillButtonStyle()).disabled(!state.settings.wordStudy)
+                .labelsHidden().pickerStyle(.menu).frame(minWidth: 96, maxWidth: 150)
+                // Squeezes away first, so a narrow Program column never pushes its controls past its frame.
+                ViewThatFits(in: .horizontal) {
+                    Text(statusLine).font(.caption2).foregroundStyle(UI.dim).lineLimit(1).fixedSize()
+                    Color.clear.frame(width: 0, height: 0)   // hidden rather than a stray letter
+                }
+                .layoutPriority(-1)
+                Spacer(minLength: 0)
+                ViewThatFits(in: .horizontal) {
+                    Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill").fixedSize() }
+                        .buttonStyle(PillButtonStyle())
+                    Button { openLexicon() } label: { Image(systemName: "character.book.closed.fill") }
+                        .buttonStyle(IconButtonStyle()).help("Lexicon")
+                }
+                .disabled(!state.settings.wordStudy)
                 Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
                 Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
             }
@@ -350,18 +374,23 @@ struct SuggestionsPanel: View {
 
     private func card(_ d: Detection) -> some View {
         VStack(alignment: .leading, spacing: 5) {
-            HStack {
-                Text(d.title).font(.headline)
-                Text(d.subtitle).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 2)
-                    .background(UI.selected, in: Capsule()).fixedSize()
-                if let s = d.score { Text("\(Int(s * 100))%").font(.caption2).foregroundStyle(UI.dim) }
-                Spacer()
+            // Every card is the same height whatever the column width: a squeezed title once wrapped a letter per line
+            // ("Psal/ms/34:1/5"), the column grew past the window and the whole window jumped up under the toolbar.
+            HStack(spacing: 6) {
+                Text(d.title).font(.headline).lineLimit(1).truncationMode(.middle).layoutPriority(1)
+                Spacer(minLength: 4)
                 Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
-                Button("Live") { if let r = d.ref { state.show(r) } }.modifier(InspectorProminent())
+                    .help("Add to Queue")
+                Button("Live") { if let r = d.ref { state.show(r) } }.modifier(InspectorProminent()).fixedSize()
             }
-            if let r = d.ref, let t = state.translation?.text(for: r) {
-                Text(t).font(.caption).foregroundStyle(UI.dim).lineLimit(2)
+            HStack(spacing: 6) {
+                Text(d.subtitle).font(.caption2.weight(.medium)).padding(.horizontal, 6).padding(.vertical, 2)
+                    .background(UI.selected, in: Capsule()).lineLimit(1).fixedSize()
+                if let s = d.score { Text("\(Int(s * 100))%").font(.caption2.monospacedDigit()).foregroundStyle(UI.dim).fixedSize() }
             }
+            Text(d.ref.flatMap { state.translation?.text(for: $0) } ?? " ")
+                .font(.caption).foregroundStyle(UI.dim).lineLimit(2, reservesSpace: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())

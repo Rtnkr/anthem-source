@@ -578,8 +578,7 @@ final class AppState: ObservableObject {
             Log.write("reading: \(why) \(ref.label) score=\(String(format: "%.2f", score))")
             heldChapter = nil
             lastRef = (ref, now)
-            goTo(ref)
-            if settings.verseMode == .auto { show(ref) }
+            if voiceMayMove { goTo(ref); show(ref) }
         }
         if let o = orphan {
             if now.timeIntervalSince(o.at) > 25 { orphan = nil }
@@ -687,7 +686,7 @@ final class AppState: ObservableObject {
     func endUtteranceForTest() { consumed = 0; lastRefToken = nil }
 
     func resetForTest() {
-        heldChapter = nil; orphan = nil; chapterMentions = [:]; carry = ""; heardLog = []; lastReadCheck = .distantPast
+        lastSpoken = nil; heldChapter = nil; orphan = nil; chapterMentions = [:]; carry = ""; heardLog = []; lastReadCheck = .distantPast
         live = nil; detections = []; ledger = []; lastRef = nil; consumed = 0; lastRefToken = nil; pkLastAction = 0; pkPrev = []; pkLastTail = ""
         shownAt = .distantPast
         speech.committed = ""; speech.volatile = ""; speech.pkCommitted = ""; speech.pkTail = ""
@@ -696,6 +695,8 @@ final class AppState: ObservableObject {
     /// The chapter on screen (or, failing that, the last one mentioned a moment ago).
     var verseContext: VerseContext? {
         if let h = heldChapter { return VerseContext(book: h.ref.book, chapter: h.ref.chapter) }   // "…30th chapter", then "21st verse"
+        // "Colossians chapter one… verse 9 to 10" with Philippians 4:7 still up (Manual, 26 Nov): the passage just named wins.
+        if let s = lastSpoken, s.at > shownAt, clock().timeIntervalSince(s.at) < 15 { return VerseContext(book: s.ref.book, chapter: s.ref.chapter) }
         if case .verse(let r)? = live {
             // A preacher returns to the sermon's passage after a cross-reference: "verse 17" a while after John 17:21 is
             // Hosea 2:17 when Hosea 2 is the passage being preached (named 3+ times).
@@ -864,16 +865,17 @@ final class AppState: ObservableObject {
         let earlier = ledger.last { $0.source == .apple && $0.ref != nil && $0.ref != ref && abs($0.time - time) < 2.5 }
         _ = claim("ref:\(ref.label)", time: time, source: .parakeet, ref: ref, chapterOnly: chapterOnly)
         if let old = earlier?.ref, let i = detections.firstIndex(where: { $0.ref == old && $0.kind == .spoken }) { detections.remove(at: i) }
-        lastRef = (ref, Date())
-        addDetection(Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: earlier != nil ? "Corrected" : "Spoken"))
-        goTo(ref)
-        if settings.verseMode == .auto { show(ref) }
+        addSpoken(Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: earlier != nil ? "Corrected" : "Spoken"))
+        lastRef = (ref, Date()); lastSpoken = (ref, clock())
+        if voiceMayMove { goTo(ref); show(ref) }
         return true
     }
 
     /// Telugu: a bare chapter ("ముప్పైవ అధ్యాయం") usually has its verse a breath later ("ఇరవై ఒకటవ వచనం"), so it waits
     /// 4 s before going on screen; a verse said meanwhile shows instead, and the chapter never flashes up as verse 1.
     private var heldChapter: (ref: VerseRef, at: Date)?
+    /// The last reference the preacher named aloud (not a quote or a reading), for follow-ups like "verse 9".
+    private var lastSpoken: (ref: VerseRef, at: Date)?
     /// How often each chapter has been referred to this sermon; the most-named (3+) is the passage being preached.
     private var chapterMentions: [String: Int] = [:]
     private var mainPassage: VerseContext? {
@@ -900,12 +902,12 @@ final class AppState: ObservableObject {
         if ledger.contains(where: { $0.source == .parakeet && $0.ref != nil && abs($0.time - moment) < (speech.settings.speaksIndian ? 4 : 2.5) }) { return }
         let refining = lastRefToken == tokenStart
         _ = claim("ref:\(ref.label)", time: speech.audioClock - 0.3, source: .apple, ref: ref, chapterOnly: chapterOnly)
-        lastRef = (ref, clock())
+        let card = Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: "Spoken")
+        if refining, let i = detections.firstIndex(where: { $0.kind == .spoken }) { detections[i] = card } else { addSpoken(card) }
+        lastRef = (ref, clock()); lastSpoken = (ref, clock())
         lastRefToken = tokenStart
         if !refining { chapterMentions["\(ref.book):\(ref.chapter)", default: 0] += 1 }
-        let card = Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: "Spoken")
-        if refining, let i = detections.firstIndex(where: { $0.kind == .spoken }) { detections[i] = card } else { addDetection(card) }
-        goTo(ref)
+        if voiceMayMove { goTo(ref) }
         if chapterOnly, speech.settings.speaksIndian, settings.verseMode == .auto {
             heardLog = []
             heldChapter = (ref, clock())
@@ -913,7 +915,15 @@ final class AppState: ObservableObject {
         }
         heldChapter = nil; orphan = nil
         heardLog = []   // what was read before a new reference belongs to the verse before it
-        if settings.verseMode == .auto { show(ref) }
+        if voiceMayMove { show(ref) }
+    }
+
+    /// "Colossians chapter one." then "verse 9 to 10.": the verse replaces the chapter's card instead of a stray "1:1" card.
+    private func addSpoken(_ d: Detection) {
+        if let r = d.ref, let s = lastSpoken, clock().timeIntervalSince(s.at) < 10, s.ref.book == r.book, s.ref.chapter == r.chapter,
+           s.ref.start == 1, s.ref.end == 1, r != s.ref,
+           let i = detections.firstIndex(where: { $0.kind == .spoken && $0.ref == s.ref }) { detections.remove(at: i) }
+        addDetection(d)
     }
 
     private func addDetection(_ d: Detection) {
@@ -936,7 +946,8 @@ final class AppState: ObservableObject {
         let tail = words.suffix(28).joined(separator: " ")
         suggestTask?.cancel()
         suggestTask = Task.detached(priority: .userInitiated) { [weak self] in
-            let good = index.search(tail, limit: 4).filter { $0.score >= 0.62 && $0.keyword >= 0.25 }
+            // Paraphrases at 64–75% were noise all through the 26 Nov talk (Job 28:20, Proverbs 6:20); quotes keep the lower bar.
+            let good = index.search(tail, limit: 4).filter { $0.score >= ($0.kind == .quote ? 0.62 : 0.76) && $0.keyword >= 0.25 }
             guard !Task.isCancelled, !good.isEmpty, let owner = self else { return }
             await MainActor.run {
                 for hit in good.reversed() where !owner.detections.contains(where: { $0.ref == hit.ref && $0.kind != .spoken }) {
@@ -976,7 +987,16 @@ final class AppState: ObservableObject {
 
     // MARK: Voice commands
 
+    /// Manual means the operator alone moves the selection and the screen; the voice only fills Suggestions.
+    var voiceMayMove: Bool { settings.verseMode == .auto }
+
     func run(_ command: Command) {
+        guard voiceMayMove else {
+            let title: String
+            switch command { case .switchTranslation(let id): title = "Switch to \(id)"; case .action(let a): title = a.rawValue }
+            addDetection(Detection(kind: .command, title: title, subtitle: "Heard · Manual mode"))
+            return
+        }
         switch command {
         case .switchTranslation(var id):
             if id == ReferenceParser.primaryTranslation { id = settings.primaryTranslation }
