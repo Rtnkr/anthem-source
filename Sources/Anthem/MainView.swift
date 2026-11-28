@@ -23,10 +23,9 @@ struct MainView: View {
         } detail: {
             Group {
                 switch current {
-                // Pinned here only: Songs/Slides size their thumbnail grids from the width and loop under a pin.
                 case .scriptures: ScripturesView(openLexicon: { state.sheet = .lexicon }).modifier(PinnedToColumn())
-                case .slides: SlidesView()
-                case .songs: SongsView()
+                case .slides: SlidesView().modifier(PinnedToColumn())
+                case .songs: SongsView()   // not pinned: under a fixed size its layout loops re-parsing ChordPro (to fix separately)
                 }
             }
             .padding(8)
@@ -94,10 +93,18 @@ struct MainView: View {
 /// content needed more height than the window (a new suggestion card, an open Media grid) made SwiftUI centre the
 /// overflow: the whole window slid up under the toolbar and back, with headers and verse text cut off (26 Nov).
 struct PinnedToColumn: ViewModifier {
-    func body(content: Content) -> some View {
-        GeometryReader { geo in
-            content.frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading).clipped()
-        }
+    func body(content: Content) -> some View { PinnedLayout { content }.clipped() }
+}
+
+/// Takes whatever size it is offered and gives exactly that to its content, from the top-leading corner; it never
+/// reports the content's minimum upward. A Layout, not a GeometryReader: nested readers (Scriptures has one inside)
+/// thrash layout, and that froze the Songs tab.
+struct PinnedLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        proposal.replacingUnspecifiedDimensions()
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for s in subviews { s.place(at: bounds.origin, anchor: .topLeading, proposal: ProposedViewSize(bounds.size)) }
     }
 }
 
