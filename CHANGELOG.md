@@ -3,6 +3,13 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.1.2
+- Manual mode is truly manual: verses the mic hears only appear in Suggestions. They no longer change your Selected verse, jump the Bible list or move the screen, and voice commands wait for you too.
+- The window no longer jumps up and down: headers stay below the toolbar and verse text is no longer cut off.
+- Suggestion cards keep one size, and Program's buttons fit in a narrow column.
+- "Colossians chapter one... verse 9 to 10" now suggests Colossians, not the chapter that was on screen.
+- Fewer stray paraphrase suggestions while the preacher is talking.
+
 ## 1.1.1
 - Lower thirds for pictures: a picture slide can carry its own lower-third version. Stream and ATEM outputs show that version over the key colour, while the room screen shows the full picture.
 - Lower-third outputs no longer go blank on picture slides that have a lower-third version.
