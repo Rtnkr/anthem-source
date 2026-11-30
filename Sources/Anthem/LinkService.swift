@@ -47,6 +47,7 @@ final class LinkService: ObservableObject {
             key = Self.key(for: code)
             // Reconnect everyone under the new code once typing has paused, not on every keystroke.
             recode?.cancel()
+            guard running else { return }        // not linked yet (launch): start() uses the new key anyway
             recode = Task { [weak self] in
                 try? await Task.sleep(for: .seconds(1))
                 guard let self, !Task.isCancelled, self.running else { return }
