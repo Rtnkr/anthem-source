@@ -207,6 +207,10 @@ final class AppState: ObservableObject {
     let ndi = NDIBroadcaster()
     let link = LinkService()
     let remote = RemoteControl()
+    private let padMIDI = PadMIDI()
+    @Published var padStatus = "Nothing sent yet"
+    private var padKey: Int?, padSent: Int?
+    private var padFlip: Task<Void, Never>?
     let sync = SyncService()
     /// A .anthem file opened and waiting for the operator to pick what to bring in (the Import sheet).
     @Published var importing: AnthemPackage?
@@ -1239,12 +1243,53 @@ final class AppState: ObservableObject {
 
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
+    /// A song going live notes its key; a song with no key leaves the pad as it was.
+    private func notePadKey(for owner: UUID) {
+        guard let item = plan.first(where: { $0.id == owner }), item.kind == .song,
+              let k = PadMIDI.program(forKey: library.songs.first(where: { $0.id == item.refID })?.key) else { return }
+        padKey = k
+        sendPad()
+    }
+
+    private func emitPad(_ k: Int) {
+        switch settings.padMode {
+        case "note": padMIDI.play(key: k, octave: settings.padOctave, replacing: padSent)
+        case "program": padMIDI.send(program: k)
+        default: padMIDI.solo(key: k, base: settings.padCC, replacing: padSent)
+        }
+        padSent = k
+        padStatus = "Sent \(settings.padMode == "cc" ? "CC \(settings.padCC + k) = 127" : settings.padMode == "note" ? "note on" : "Program \(k)") · IAC Driver \(padMIDI.hasIAC ? "found, sent" : "not found")"
+    }
+
+    /// Settings → Pad test buttons: sends a key now, so Logic can learn it or the pad can be checked without a song.
+    /// In Logic mode the key keeps flipping off/on for 8 s (ending on), so Logic can learn it after the operator switches windows.
+    func padTest(_ k: Int) {
+        emitPad(k)
+        padFlip?.cancel()
+        guard settings.padMode == "cc" else { return }
+        let n = settings.padCC + k
+        padFlip = Task { [padMIDI] in
+            for i in 0..<16 {
+                try? await Task.sleep(nanoseconds: 500_000_000)
+                if Task.isCancelled { return }
+                padMIDI.cc(n, i % 2 == 0 ? 0 : 127)
+            }
+        }
+    }
+
+    /// Sends the key once per change (not per verse). Runs on the Mac that has MainStage, whether the song went live here or on a linked Mac.
+    private func sendPad() {
+        guard settings.padMIDI, let k = padKey, k != padSent else { return }
+        emitPad(k)
+    }
+
     /// `owner`: the plan item these slides come from, when the caller knows it (double-click, the section loop).
     func present(slides: [Slide], at index: Int, owner: UUID? = nil) {
         // New slides belong to the selected plan item only if its song or deck is the one open; stepping keeps the owner.
         if let owner {
             if slides.map(\.body) != activeSlides.map(\.body) || owner != livePlanItemID { itemStart = Date() }
             livePlanItemID = owner
+            notePadKey(for: owner)
         } else if slides != activeSlides {
             if slides.map(\.body) != activeSlides.map(\.body) { itemStart = Date() }   // song order copies get new ids; same words = same item
             let item = plan.first { $0.id == planItemID }
@@ -1423,7 +1468,7 @@ final class AppState: ObservableObject {
     private func publishLink() {
         guard link.running else { return }
         link.publish(LinkState(live: live, outputsLive: outputsLive, blackout: blackout, cleared: cleared, alert: alert,
-                               translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
+                               padKey: padKey, translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
     }
 
     private func applyLinked(_ s: LinkState) {
@@ -1431,6 +1476,7 @@ final class AppState: ObservableObject {
             live = s.live
             if case .verse(let r)? = s.live { goTo(r); Log.write("linked: \(r.label) [\(s.translation)]") }
         }
+        if let k = s.padKey, k != padKey { padKey = k; sendPad() }
         if outputsLive != s.outputsLive { outputsLive = s.outputsLive }
         if blackout != s.blackout { blackout = s.blackout }
         if cleared != (s.cleared ?? false) { cleared = s.cleared ?? false }

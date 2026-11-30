@@ -28,6 +28,10 @@ struct AppSettings: Codable, Equatable {
     var voiceCommands = true
     var custom: [CustomCommand] = []
     var link = true                     // share the live picture with other Anthem Macs on this network
+    var padMode = "cc"                  // "cc" Logic audio drones (Solo per key) · "note" a pad instrument · "program" MainStage patches
+    var padCC = 20                      // first controller number: C = 20 … B = 31
+    var padOctave = 2                   // C2 = MIDI note 36
+    var padMIDI = false                 // send the live song's key to MainStage as a MIDI Program Change
     var remoteControl = false           // OSC + web remote on the local network
     var oscPort = 8000
     var httpPort = 8080
@@ -59,6 +63,10 @@ struct AppSettings: Codable, Equatable {
         custom = try c.decodeIfPresent([CustomCommand].self, forKey: .custom) ?? d.custom
         alertPresets = try c.decodeIfPresent([String].self, forKey: .alertPresets) ?? d.alertPresets
         link = try c.decodeIfPresent(Bool.self, forKey: .link) ?? d.link
+        padMode = try c.decodeIfPresent(String.self, forKey: .padMode) ?? d.padMode
+        padCC = try c.decodeIfPresent(Int.self, forKey: .padCC) ?? d.padCC
+        padOctave = try c.decodeIfPresent(Int.self, forKey: .padOctave) ?? d.padOctave
+        padMIDI = try c.decodeIfPresent(Bool.self, forKey: .padMIDI) ?? d.padMIDI
         remoteControl = try c.decodeIfPresent(Bool.self, forKey: .remoteControl) ?? d.remoteControl
         oscPort = try c.decodeIfPresent(Int.self, forKey: .oscPort) ?? d.oscPort
         httpPort = try c.decodeIfPresent(Int.self, forKey: .httpPort) ?? d.httpPort
@@ -70,7 +78,7 @@ struct AppSettings: Codable, Equatable {
         watchedOutputs = try c.decodeIfPresent([String].self, forKey: .watchedOutputs)
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, padMode, padCC, padOctave, padMIDI, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs
     }
 }
 

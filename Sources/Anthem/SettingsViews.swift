@@ -266,6 +266,25 @@ struct RemoteSettings: View {
                        info: "The phone and web remote need the key in the link. OSC has no key, so anyone on the network can send commands while this is on.") {
                 Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
             }
+            SettingRow(title: "Pads (Logic Pro / MainStage)", detail: "Sends the live song's key to the Mac running the pads. Turn this on on that Mac.",
+                       info: "Choose “Anthem” as a MIDI input. Held note: plays the key's root note (C2 = 36) until the next song, for Logic Pro pads. Program Change: 0 = C … 11 = B, for MainStage patches. Songs need a key set in the song editor.") {
+                Toggle("", isOn: $state.settings.padMIDI).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Pad message", detail: state.settings.padMode == "cc" ? "Controller \(state.settings.padCC) = C … \(state.settings.padCC + 11) = B (127 on, 0 off)" : state.settings.padMode == "note" ? "Root note C\(state.settings.padOctave) … B\(state.settings.padOctave)" : "Program Change 0–11") {
+                HStack {
+                    Picker("", selection: $state.settings.padMode) { Text("Logic: Solo per key").tag("cc"); Text("Held note").tag("note"); Text("Program Change").tag("program") }
+                        .labelsHidden().frame(width: 170)
+                    if state.settings.padMode == "note" { Stepper("Octave \(state.settings.padOctave)", value: $state.settings.padOctave, in: 0...6) }
+                    if state.settings.padMode == "cc" { Stepper("CC \(state.settings.padCC)", value: $state.settings.padCC, in: 0...116) }
+                }
+            }
+            SettingRow(title: "Test the pads", detail: "One click flips that key on/off for 8 seconds, so you can switch to Logic and teach it. \(state.padStatus)") {
+                HStack(spacing: 4) {
+                    ForEach(Array(["C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B"].enumerated()), id: \.offset) { i, n in
+                        Button(n) { state.padTest(i) }.controlSize(.small)
+                    }
+                }
+            }
             SettingRow(title: "Ports", detail: state.remote.summary) {
                 HStack {
                     Text("OSC").font(.callout).foregroundStyle(UI.dim)
