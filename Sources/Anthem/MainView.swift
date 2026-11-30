@@ -204,7 +204,7 @@ struct OtherOutputsPanel: View {
                     Button { addATEM() } label: { Label("ATEM", systemImage: "plus") }.buttonStyle(PillButtonStyle())
                         .help("Add ATEM Screen")
                 }
-                Button { state.sheet = .outputs } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Outputs…")
+                Button { state.sheet = .outputs } label: { Image(systemName: "gearshape") }.buttonStyle(IconButtonStyle()).help("Outputs…").accessibilityLabel("Outputs")
             }
         }) {
             if others.isEmpty {
@@ -245,7 +245,7 @@ struct WatchMenu: View {
             }
         } label: { Image(systemName: "eye") }
         .menuIndicator(.hidden).fixedSize().buttonStyle(IconButtonStyle())
-        .help("Choose Screens")
+        .help("Choose Screens").accessibilityLabel("Choose screens to watch")
     }
 }
 
@@ -264,12 +264,12 @@ struct PreviewMonitor: View {
             QueueStrip()
             Divider().overlay(UI.stroke)
             HStack {
-                Button { state.stepPreview(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                Button { state.stepPreview(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+                Button { state.stepPreview(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Previous verse in Preview")
+                Button { state.stepPreview(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Next verse in Preview")
                 Text(state.preview?.label ?? "No verse selected").font(.caption).foregroundStyle(UI.dim).lineLimit(1)
                 Spacer(minLength: 0)
                 Button { if let p = state.preview { state.addToQueue(p) } } label: { Image(systemName: "text.badge.plus") }
-                    .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to Queue")
+                    .buttonStyle(IconButtonStyle()).disabled(state.preview == nil).help("Add to Queue").accessibilityLabel("Add to queue")
                 Button("Show") { state.showPreview() }
                     .buttonStyle(.borderedProminent).fixedSize()
                     .disabled(state.preview == nil)
@@ -338,11 +338,11 @@ struct ProgramMonitor: View {
                     Button { openLexicon() } label: { Label("Lexicon", systemImage: "character.book.closed.fill").fixedSize() }
                         .buttonStyle(PillButtonStyle())
                     Button { openLexicon() } label: { Image(systemName: "character.book.closed.fill") }
-                        .buttonStyle(IconButtonStyle()).help("Lexicon")
+                        .buttonStyle(IconButtonStyle()).help("Lexicon").accessibilityLabel("Lexicon")
                 }
                 .disabled(!state.settings.wordStudy)
-                Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
+                Button { state.step(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Previous verse")
+                Button { state.step(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Next verse")
             }
             .padding(.horizontal, 14).frame(height: 52)
         }
@@ -366,7 +366,7 @@ struct SuggestionsPanel: View {
 
     var body: some View {
         Panel("Suggestions", trailing: {
-            Button { state.detections.removeAll() } label: { Label("Clear", systemImage: "xmark").font(.caption) }.buttonStyle(.plain)
+            Button { state.clearSuggestions() } label: { Label("Clear", systemImage: "xmark").font(.caption) }.buttonStyle(.plain)
         }) {
             VStack(spacing: 8) {
                 if items.isEmpty {
@@ -387,7 +387,7 @@ struct SuggestionsPanel: View {
             HStack(spacing: 6) {
                 Text(d.title).font(.headline).lineLimit(1).truncationMode(.middle).layoutPriority(1)
                 Spacer(minLength: 4)
-                Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle())
+                Button { if let r = d.ref { state.addToQueue(r) } } label: { Image(systemName: "text.badge.plus") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Add to queue")
                     .help("Add to Queue")
                 Button("Live") { if let r = d.ref { state.show(r) } }.modifier(InspectorProminent()).fixedSize()
             }
@@ -403,6 +403,8 @@ struct SuggestionsPanel: View {
         .padding(10).background(UI.raised.opacity(0.6), in: RoundedRectangle(cornerRadius: 8))
         .contentShape(Rectangle())
         .onTapGesture { if let r = d.ref { state.goTo(r) } }
+        .accessibilityElement(children: .combine).accessibilityAddTraits(.isButton)
+        .accessibilityAction { if let r = d.ref { state.goTo(r) } }
     }
 }
 
@@ -466,6 +468,7 @@ struct ListenControl: View {
             if on { LiveLevelMeter(meter: state.speech.meter, bars: 6).frame(width: 34).scaleEffect(0.8) }
             // The transcript, to check the words are coming through: a small arrow, not another look-alike icon.
             Button { showTranscript.toggle() } label: { Image(systemName: "chevron.down").font(.caption.weight(.semibold)) }
+                .accessibilityLabel(showTranscript ? "Hide transcript" : "Show transcript")
                 .help("Show Transcript")
                 .popover(isPresented: $showTranscript, arrowEdge: .bottom) {
                     TranscriptBar(alwaysOpen: true).frame(width: 420).padding(8)
@@ -548,18 +551,19 @@ struct QueueStrip: View {
                         ForEach(state.queue) { item in
                             HStack(spacing: 5) {
                                 Text(item.title).font(.callout.weight(.medium)).lineLimit(1)
-                                Button { state.queue.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark").font(.caption2) }
+                                Button { state.queue.removeAll { $0.id == item.id } } label: { Image(systemName: "xmark").font(.caption2) }.accessibilityLabel("Remove from queue")
                                     .buttonStyle(.plain).foregroundStyle(UI.dim)
                             }
                             .padding(.horizontal, 9).padding(.vertical, 5)
                             .background(UI.raised, in: Capsule())
                             .contentShape(Capsule())
                             .onTapGesture { state.show(item) }
+                            .accessibilityAddTraits(.isButton).accessibilityAction { state.show(item) }
                             .help("Show \(item.title)")
                         }
                     }
                 }
-                Button { state.queue.removeAll() } label: { Image(systemName: "xmark.circle") }.buttonStyle(.plain).foregroundStyle(UI.dim).help("Clear Queue")
+                Button { state.clearQueue() } label: { Image(systemName: "xmark.circle") }.buttonStyle(.plain).foregroundStyle(UI.dim).help("Clear Queue").accessibilityLabel("Clear queue")
             }
         }
         .padding(.horizontal, 14).frame(height: 36)
@@ -592,13 +596,13 @@ struct ScriptureBrowser: View {
                         .textFieldStyle(.plain).focused($focused)
                         .onSubmit(submit)
                         .onChange(of: field) { _, _ in typed() }
-                    if !field.isEmpty { Button { field = ""; searching = false } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(UI.dim) }
+                    if !field.isEmpty { Button { field = ""; searching = false } label: { Image(systemName: "xmark.circle.fill") }.buttonStyle(.plain).foregroundStyle(UI.dim).accessibilityLabel("Clear search") }
                 }
                 .padding(.horizontal, 12).frame(height: 44)
                 .background(UI.panel, in: RoundedRectangle(cornerRadius: 10)).overlay(RoundedRectangle(cornerRadius: 10).stroke(UI.stroke))
-                Button { state.stepChapter(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle())
-                Button { state.stepChapter(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle())
-                Button { browsing.toggle() } label: { Image(systemName: "books.vertical") }.buttonStyle(IconButtonStyle())
+                Button { state.stepChapter(-1) } label: { Image(systemName: "chevron.left") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Previous chapter")
+                Button { state.stepChapter(1) } label: { Image(systemName: "chevron.right") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Next chapter")
+                Button { browsing.toggle() } label: { Image(systemName: "books.vertical") }.buttonStyle(IconButtonStyle()).accessibilityLabel("Browse books")
                     .help("Browse Books")
                     .popover(isPresented: $browsing, arrowEdge: .bottom) { BookPicker() }
             }
@@ -689,6 +693,7 @@ struct ScriptureBrowser: View {
                     .background(UI.raised.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
                     .contentShape(Rectangle())
                     .onTapGesture { openBook(b) }
+                    .accessibilityAddTraits(.isButton).accessibilityAction { openBook(b) }
                 }
             }
             .padding(.horizontal, 10).padding(.bottom, 10)
@@ -720,6 +725,9 @@ struct ScriptureBrowser: View {
                         .contentShape(Rectangle())
                         .onTapGesture(count: 2) { focused = false; state.selectVerse(n, extend: false); state.showPreview() }
                         .onTapGesture { focused = false; state.selectVerse(n, extend: NSEvent.modifierFlags.contains(.shift)) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { state.selectVerse(n, extend: false) }
+                        .accessibilityAction(named: "Show on screen") { state.selectVerse(n, extend: false); state.showPreview() }
                         .contextMenu {
                             Button("Go Live") { state.show(VerseRef(book: state.browseBook, chapter: state.browseChapter, start: n)) }
                             Button("Add to Queue") { state.addToQueue(VerseRef(book: state.browseBook, chapter: state.browseChapter, start: n)) }
@@ -760,6 +768,9 @@ struct ScriptureBrowser: View {
         .contentShape(Rectangle())
         .onTapGesture(count: 2) { state.show(ref) }
         .onTapGesture { state.goTo(ref) }
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { state.goTo(ref) }
+        .accessibilityAction(named: "Show on screen") { state.show(ref) }
     }
 }
 

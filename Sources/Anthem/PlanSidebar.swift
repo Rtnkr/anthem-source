@@ -40,6 +40,9 @@ struct PlanSidebar: View {
                                                  insert: { insert($0, at: (state.plan.firstIndex { $0.id == item.id } ?? state.plan.count) + 1) }))
                         .onTapGesture(count: 2) { state.goLive(item) }
                         .onTapGesture { click(item) }
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityAction { click(item) }
+                        .accessibilityAction(named: "Go live") { state.goLive(item) }
                         .modifier(UI.SelectedRow(on: state.planSelection.count > 1 ? state.planSelection.contains(item.id)
                                                  : item.id == state.planItemID && item.kind != .section))
                 }
@@ -120,7 +123,7 @@ struct PlanSidebar: View {
                                         .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    Button { deleting = k } label: { Image(systemName: "trash").font(.caption) }
+                                    Button { deleting = k } label: { Image(systemName: "trash").font(.caption) }.accessibilityLabel("Delete service")
                                         .buttonStyle(.plain).foregroundStyle(UI.dim).padding(.horizontal, 6)
                                         .help("Delete Service")
                                     }

@@ -133,9 +133,30 @@ final class AppState: ObservableObject {
     @Published var planSelection: Set<UUID> = []
     func removeSelectedPlanItems() {
         let gone = planSelection.union(planItemID.map { [$0] } ?? [])
+        let before = plan
         plan.removeAll { gone.contains($0.id) }
+        registerUndo(gone.count == 1 ? "Delete Item" : "Delete Items") { $0.plan = before }
         planSelection = []
         if let id = planItemID, gone.contains(id) { planItemID = nil }
+    }
+
+    /// Puts an operator's removal on Edit › Undo (⌘Z).
+    func registerUndo(_ name: String, _ restore: @escaping (AppState) -> Void) {
+        guard let um = NSApp.mainWindow?.undoManager ?? NSApp.keyWindow?.undoManager else { return }
+        um.registerUndo(withTarget: self) { s in MainActor.assumeIsolated { restore(s) } }
+        um.setActionName(name)
+    }
+
+    func clearQueue() {
+        let before = queue
+        queue.removeAll()
+        registerUndo("Clear Queue") { $0.queue = before }
+    }
+
+    func clearSuggestions() {
+        let before = detections
+        detections.removeAll()
+        registerUndo("Clear Suggestions") { $0.detections = before }
     }
 
     /// The item after (or before) the selected one, for "Up next".
