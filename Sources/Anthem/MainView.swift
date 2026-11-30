@@ -29,6 +29,7 @@ struct MainView: View {
                 }
             }
             .padding(8)
+            .overlay(alignment: .top) { OperatorWarnings(speech: state.speech) }
             .frame(minWidth: 480)   // pinned content no longer holds the column open; keep the monitors usable
             .inspector(isPresented: $state.showInspector) {
                 InspectorColumn().modifier(PinnedToColumn()).inspectorColumnWidth(min: 280, ideal: 330, max: 440)
@@ -767,5 +768,33 @@ struct ScriptureBrowser: View {
 struct InspectorProminent: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 26, *) { content.buttonStyle(.glassProminent).tint(.blue) } else { content.buttonStyle(.borderedProminent) }
+    }
+}
+
+/// What the operator must know at once during a service: a projector that's gone, or listening that has stopped
+/// working. Shown over the top of the window (never moving the layout) until it's fixed.
+struct OperatorWarnings: View {
+    @EnvironmentObject var state: AppState
+    @ObservedObject var speech: SpeechEngine
+
+    var body: some View {
+        VStack(spacing: 6) {
+            if !state.outputsWaiting.isEmpty {
+                warning("Not showing: \(state.outputsWaiting.joined(separator: ", ")). Its display isn't connected. Plug it in, or pick another display in Outputs.",
+                        icon: "display.trianglebadge.exclamationmark")
+            }
+            if speech.isListening, let p = speech.problem { warning(p, icon: "mic.slash") }
+        }
+        .padding(.horizontal, 12).padding(.top, 6)
+    }
+
+    private func warning(_ text: String, icon: String) -> some View {
+        Label(text, systemImage: icon)
+            .font(.callout.weight(.medium)).foregroundStyle(.white)
+            .padding(.horizontal, 12).padding(.vertical, 8)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.orange.opacity(0.92), in: RoundedRectangle(cornerRadius: 8))
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isStaticText)
     }
 }

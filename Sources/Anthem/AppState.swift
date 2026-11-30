@@ -217,6 +217,8 @@ final class AppState: ObservableObject {
     /// A linked Mac switched to a translation this Mac doesn't have; keep reporting it rather than overriding theirs.
     private var linkedTranslationMissing: String?
     private let windows = OutputWindows()
+    /// Outputs aimed at a projector that isn't connected right now (shown to the operator as a warning).
+    @Published var outputsWaiting: [String] = []
     private var cancellables: [AnyCancellable] = []
     private var pending: Task<Void, Never>?
     private var suggestTask: Task<Void, Never>?
@@ -427,6 +429,7 @@ final class AppState: ObservableObject {
                 MainActor.assumeIsolated { self?.applyOutputs() }
             }
         }
+        windows.onWaiting = { [weak self] titles in if self?.outputsWaiting != titles { self?.outputsWaiting = titles } }
         installKeyMonitor()
         if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
         reload()

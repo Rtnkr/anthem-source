@@ -41,8 +41,31 @@ final class OutputWindows {
         }
     }
 
+    /// Outputs waiting for a display that isn't there, with the reason, for the operator's warning.
+    var onWaiting: (([String]) -> Void)?
+
+    private static func number(_ s: NSScreen) -> UInt32? { (s.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value }
+
+    /// A display's lasting identity. Its number can change after it's unplugged or the Mac sleeps; this doesn't.
+    static func uuid(_ id: UInt32) -> String? {
+        guard let u = CGDisplayCreateUUIDFromDisplayID(id)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, u) as String?
+    }
+
+    /// Display numbers seen before, with their lasting identity, so a projector that comes back under a new number is found.
+    private var known: [String: String] {
+        get { UserDefaults.standard.dictionary(forKey: "displayUUIDs") as? [String: String] ?? [:] }
+        set { UserDefaults.standard.set(newValue, forKey: "displayUUIDs") }
+    }
+
     private func screen(_ id: UInt32) -> NSScreen? {
-        NSScreen.screens.first { ($0.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber)?.uint32Value == id }
+        if let s = NSScreen.screens.first(where: { Self.number($0) == id }) {
+            if let u = Self.uuid(id), known[String(id)] != u { known[String(id)] = u }
+            return s
+        }
+        // Not under that number any more: the same projector under its new number.
+        guard let want = known[String(id)] else { return nil }
+        return NSScreen.screens.first { s in Self.number(s).flatMap(Self.uuid) == want }
     }
 
     func sync(outputs: [(id: String, title: String, config: OutputConfig)], state: AppState) {
@@ -55,7 +78,7 @@ final class OutputWindows {
             let displayID = cfg.target.hasPrefix("display:") ? UInt32(cfg.target.dropFirst(8)) : nil
             var screen = displayID.flatMap { self.screen($0) }       // nil for a floating window, or a display that isn't connected
             // An output never covers the screen the operator is working on; it waits for the projector to be plugged in.
-            if let d = displayID, d == operatorScreen { screen = nil }
+            if let sc = screen, let n = Self.number(sc), n == operatorScreen { screen = nil }
             if displayID != nil, screen == nil {
                 windows[id]?.orderOut(nil); windows[id] = nil; targets[id] = nil
                 if !waiting.contains(id) {
@@ -64,6 +87,7 @@ final class OutputWindows {
                 }
                 continue
             }
+            waiting.remove(id)
             if let w = windows[id], targets[id] == cfg.target, w.isVisible {
                 if displayID == nil { continue }                     // a plain floating window has nothing to track
                 if let screen {
@@ -91,6 +115,7 @@ final class OutputWindows {
             windows[id] = window
             targets[id] = cfg.target
         }
+        onWaiting?(outputs.filter { waiting.contains($0.id) }.map(\.title))
     }
 
     private func close(_ id: String) {
