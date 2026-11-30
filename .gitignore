@@ -2,6 +2,8 @@
 VerseCast.app
 Anthem.app
 Anthem-Test.app
+# Side-by-side test copies (APP=Anthem-Something.app ./build_app.sh)
+Anthem-*.app/
 dist/
 .DS_Store
 .agents/

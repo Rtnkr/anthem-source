@@ -3,6 +3,18 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## Unreleased
+- Linked Macs pair with a code (Settings › Linked Macs). Type the same code on each Mac; nothing else on the network can change your screens.
+- Stream Deck and lighting-desk (OSC) commands are taken from this Mac and the devices you list as trusted.
+- A setting Anthem can't read no longer resets all your settings, and folder sync never deletes songs on your other Macs because one Mac's library failed to load.
+- Listening tells you when it has stopped hearing, recovers from a lost microphone on its own, and Stop always stops.
+- A chapter said on its own ("Mark 5") waits for the verse instead of showing verse 1.
+- A projector that's unplugged or wakes from sleep comes back by itself; until then a warning says which screen is missing.
+- Deleting a sermon asks first and moves it to the Trash. Removing service items and clearing the Queue or Suggestions can be undone (⌘Z).
+- Pads follow every song that goes live, and let go when pads are switched off or Anthem quits.
+- Manual mode no longer moves slides by voice; Restart Timer counts up from now.
+- VoiceOver reads the verse, queue and service buttons.
+
 ## 1.1.2
 - Manual mode is truly manual: verses the mic hears only appear in Suggestions. They no longer change your Selected verse, jump the Bible list or move the screen, and voice commands wait for you too.
 - The window no longer jumps up and down: headers stay below the toolbar and verse text is no longer cut off.

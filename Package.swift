@@ -18,6 +18,8 @@ let package = Package(
                                          .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager")],
                           path: "Sources/Anthem"),
         // The AI assistant connector (MCP over stdio); ships inside Anthem.app/Contents/MacOS.
-        .executableTarget(name: "anthem-mcp", path: "Sources/AnthemMCP")
+        .executableTarget(name: "anthem-mcp", path: "Sources/AnthemMCP"),
+        // `swift test`: settings that survive upgrades, the network safeguards and the app's own self-checks.
+        .testTarget(name: "AnthemTests", dependencies: ["Anthem"], path: "Tests/AnthemTests")
     ]
 )
