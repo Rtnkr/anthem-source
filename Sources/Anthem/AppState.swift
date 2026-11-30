@@ -412,6 +412,11 @@ final class AppState: ObservableObject {
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
         speech.onTelugu = { [weak self] words in self?.ingestTelugu(words) }
         speech.onTeluguPause = { [weak self] in self?.finishTeluguUtterance() }
+        // Times below run on the audio clock, which starts again at 0 for every session and recovery restart.
+        speech.onSessionStart = { [weak self] in
+            guard let self else { return }
+            pkLastAction = 0; pkPrev = []; pkLastTail = ""; teUtter = []
+        }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush() }
         }
@@ -858,7 +863,9 @@ final class AppState: ObservableObject {
         }
         // Parakeet-only mode has no Apple stream, so the other detectors run on its text — but only on words
         // spoken since the last action, or stale words from the rolling window would pull the display backwards.
-        if speech.settings.engine == .parakeet, !acted {
+        // With the Telugu model listening, Parakeet only looks for references said in English: its phonetic Telugu
+        // would otherwise drive read-along and meaning suggestions with nonsense.
+        if speech.settings.engine == .parakeet, !acted, !speech.teluguListening {
             let fresh = words.filter { $0.time > pkLastAction }
             // Most decodes re-read the same words; searching them again only costs time on a slower Mac.
             if fresh.count >= 5, fresh.suffix(24).map(\.text).joined(separator: " ") != pkLastTail {
@@ -889,7 +896,12 @@ final class AppState: ObservableObject {
         if let old = earlier?.ref, let i = detections.firstIndex(where: { $0.ref == old && $0.kind == .spoken }) { detections.remove(at: i) }
         addSpoken(Detection(kind: .spoken, ref: ref, title: ref.label, subtitle: earlier != nil ? "Corrected" : "Spoken"))
         lastRef = (ref, Date()); lastSpoken = (ref, clock())
-        if voiceMayMove { goTo(ref); show(ref) }
+        if voiceMayMove { goTo(ref) }
+        // A bare chapter ("Mark 5", or "Mark 5 minutes" misheard) never goes on screen as verse 1 by itself: it waits for a
+        // verse number or a verse read aloud from it, as Telugu always has. The browser already shows the chapter.
+        if chapterOnly, settings.verseMode == .auto { heardLog = []; heldChapter = (ref, clock()); return true }
+        heldChapter = nil
+        if voiceMayMove { show(ref) }
         return true
     }
 
@@ -907,7 +919,7 @@ final class AppState: ObservableObject {
     }
     /// The replay harness runs on caption time; the app on the wall clock.
     var clock: () -> Date = Date.init
-    /// A bare Telugu chapter never goes on screen by itself: preachers name the passage in passing ("హోషియా రెండవ
+    /// A bare chapter (English or Telugu) never goes on screen by itself: preachers name the passage in passing ("హోషియా రెండవ
     /// అధ్యాయం") and verse 1 was wrong far more often than right. It stays the context for 30 s, for a verse number or
     /// a verse read aloud from it; the browser already shows the chapter for the operator.
     func flushHeldChapter() {
@@ -930,7 +942,7 @@ final class AppState: ObservableObject {
         lastRefToken = tokenStart
         if !refining { chapterMentions["\(ref.book):\(ref.chapter)", default: 0] += 1 }
         if voiceMayMove { goTo(ref) }
-        if chapterOnly, speech.settings.speaksIndian, settings.verseMode == .auto {
+        if chapterOnly, settings.verseMode == .auto {
             heardLog = []
             heldChapter = (ref, clock())
             return

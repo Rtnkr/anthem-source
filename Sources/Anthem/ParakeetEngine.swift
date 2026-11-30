@@ -41,6 +41,10 @@ final class ParakeetEngine: ObservableObject {
 
     /// Called after every decode with the words in the window (times are seconds since listening started).
     var onWindow: ((_ words: [Word], _ windowEnd: Double) -> Void)?
+    /// Called with a message after several decodes in a row fail, and with nil once decoding works again, so the
+    /// operator never sees a calm "Listening" while nothing is being heard.
+    var onHealth: ((String?) -> Void)?
+    private var failures = 0
 
     nonisolated let ring = SampleRing(seconds: 15)
     private var asr: AsrManager?
@@ -141,9 +145,13 @@ final class ParakeetEngine: ObservableObject {
                     if begins { words.append((piece, windowStart + t.startTime)) }
                     else { words[words.count - 1].text += piece }
                 }
+                if failures >= 3 { onHealth?(nil) }
+                failures = 0
                 onWindow?(words, Double(tot) / 16000)
             } catch {
                 status = "Parakeet couldn't load. \(error.localizedDescription)"
+                failures += 1
+                if failures == 3 { onHealth?("Parakeet has stopped understanding speech. \(error.localizedDescription) Press Listen again, or switch engine in Settings → Speech.") }
             }
         }
     }

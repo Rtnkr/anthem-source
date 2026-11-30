@@ -149,6 +149,9 @@ final class TeluguListener {
     typealias Word = (text: String, time: Double)
     var onWords: (([Word]) -> Void)?
     var onPause: (() -> Void)?
+    /// A message after several failed decodes in a row; nil once decoding works again.
+    var onHealth: ((String?) -> Void)?
+    private var failures = 0
     private(set) var decodeMs = 0.0
 
     nonisolated let ring = SampleRing(seconds: 15)
@@ -184,7 +187,16 @@ final class TeluguListener {
             lastDecoded = tot
             let windowStart = Double(tot - samples.count) / 16000, windowEnd = Double(tot) / 16000
             let began = Date()
-            guard let words = try? await Task.detached(priority: .userInitiated, operation: { try asr.transcribe(samples) }).value else { continue }
+            let decoded = try? await Task.detached(priority: .userInitiated, operation: { try asr.transcribe(samples) }).value
+            // Stopped while that decode ran: its words belong to the finished session, not to the next one.
+            if Task.isCancelled { return }
+            guard let words = decoded else {
+                failures += 1
+                if failures == 3 { onHealth?("The Telugu model has stopped understanding speech. Press Listen again.") }
+                continue
+            }
+            if failures >= 3 { onHealth?(nil) }
+            failures = 0
             let ms = Date().timeIntervalSince(began) * 1000
             decodeMs = decodeMs == 0 ? ms : decodeMs * 0.8 + ms * 0.2
             // Settled: ends a second before the window does, and starts clear of the window's cut-off beginning.

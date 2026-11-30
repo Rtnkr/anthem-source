@@ -486,11 +486,12 @@ enum ReferenceParser {
         let names: [String: [String]] = [
             "KJV": ["king james version", "king james", "kjb", "k james", "kay james"],
             "NKJV": ["new king james version", "new king james", "nkjb", "nkjd", "nkjy", "nkj"],
-            "NIV": ["new international version", "new international", "an iv", "in iv", "a niv"],
+            // "new international" and "new living" alone are everyday English ("a new living hope"): only the full names count.
+            "NIV": ["new international version", "an iv", "in iv", "a niv"],
             "NIRV": ["new international readers version", "niv readers", "nerv"],
             "ESV": ["english standard version", "english standard", "in english standard", "es v"],
             "NASB": ["new american standard bible", "new american standard", "nasp", "nas b"],
-            "NLT": ["new living translation", "new living", "nld", "nlb", "nlte"],
+            "NLT": ["new living translation", "nld", "nlb", "nlte"],
             "AMP": ["amplified bible", "amplified"],
             "AMPC": ["amplified bible", "amplified"],
             "MSG": ["the message bible", "the message translation"],

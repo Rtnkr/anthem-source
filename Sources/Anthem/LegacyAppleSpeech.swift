@@ -77,18 +77,28 @@ final class LegacyAppleSpeech {
         task = recognizer.recognitionTask(with: req) { [weak self] result, error in
             let text = result?.bestTranscription.formattedString, isFinal = result?.isFinal ?? false
             let problem = error?.localizedDescription
-            Task { @MainActor in self?.handle(gen, text, isFinal, problem) }
+            // 1110 is "no speech detected": normal during a pause, never a fault.
+            let silence = (error as NSError?).map { $0.code == 1110 } ?? false
+            Task { @MainActor in self?.handle(gen, text, isFinal, silence ? nil : problem, quiet: silence) }
         }
     }
 
-    private func handle(_ gen: Int, _ text: String?, _ isFinal: Bool, _ problem: String?) {
+    /// Requests in a row that ended in an error without hearing anything. A few mean the recogniser itself is broken.
+    private var failures = 0
+
+    private func handle(_ gen: Int, _ text: String?, _ isFinal: Bool, _ problem: String?, quiet: Bool = false) {
         guard gen == generation else { return }
-        if let text, text != phrase { phrase = text; lastChange = Date(); onPhrase?(text, false) }
-        guard isFinal || problem != nil else { return }
+        if let text, text != phrase { phrase = text; lastChange = Date(); onPhrase?(text, false); failures = 0 }
+        guard isFinal || problem != nil || quiet else { return }
         // A request that fails at once will fail again: report it instead of restarting in a loop.
         if stopping { finish(); return }
         if let problem, phrase.isEmpty, Date().timeIntervalSince(started) < 1 {
             ticker?.cancel(); box.swap(nil); finish(); onProblem?("Transcription stopped: \(problem)"); return
+        }
+        // Failing later, again and again, is no better than failing at once: say so instead of rotating forever.
+        if let problem, phrase.isEmpty {
+            failures += 1
+            if failures == 5 { onProblem?("Apple's recogniser keeps failing (\(problem)). Press Listen again, or switch to Parakeet in Settings → Speech.") }
         }
         rotate()
     }

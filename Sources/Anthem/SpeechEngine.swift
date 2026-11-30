@@ -211,6 +211,8 @@ final class SpeechEngine: ObservableObject {
     private var watchdog: Task<Void, Never>?
     private var recoveries: [Date] = []
 
+    /// Fires when a listening session (or a recovery restart) begins, with the audio clock back at 0.
+    var onSessionStart: (() -> Void)?
     /// Apple: fires on every recognition update with the current phrase (volatile or final).
     var onUpdate: ((_ text: String, _ isFinal: Bool) -> Void)?
     /// Parakeet: fires after every decode with the words in the rolling window (times in audio-clock seconds).
@@ -275,12 +277,13 @@ final class SpeechEngine: ObservableObject {
     private func startWatchdog() {
         watchdog?.cancel()
         watchdog = Task { [weak self] in
-            var warned = false
+            var warned = false, quiet = 0
             while !Task.isCancelled {
                 try? await Task.sleep(for: .seconds(2))
                 guard let self, self.isListening else { return }
                 if self.pipe.secondsSinceSignal > 4 {
-                    if warned { continue }
+                    // Already warned: try the microphone again every 20 s or so, in case it was plugged back in.
+                    if warned { quiet += 1; if quiet % 10 != 0 { continue } }
                     self.recoverMic("no sound for 4 s")
                     try? await Task.sleep(for: .seconds(2.5))
                     if self.isListening, self.pipe.secondsSinceSignal > 2.5 {
@@ -302,12 +305,15 @@ final class SpeechEngine: ObservableObject {
 
     /// The live transcript as shown on screen.
     var displayText: String {
-        if activeMode == .parakeet { return (pkCommitted + " " + pkTail).trimmingCharacters(in: .whitespaces) }
-        return (committed + " " + volatile).trimmingCharacters(in: .whitespaces)
+        // The screen shows the latest few thousand characters; the full transcript is kept for the saved sermon.
+        if activeMode == .parakeet && !sinkTE { return String((pkCommitted + " " + pkTail).trimmingCharacters(in: .whitespaces).suffix(6000)) }
+        return String((committed + " " + volatile).trimmingCharacters(in: .whitespaces).suffix(6000))
     }
 
     /// The most accurate transcript available (Parakeet's when it is running) — used for saved sermons and notes.
     var bestTranscript: String {
+        // Telugu sermons: the Telugu model's words, not Parakeet's English spelling of them.
+        if sinkTE, !committed.isEmpty { return (committed + " " + volatile).trimmingCharacters(in: .whitespaces) }
         let pkText = (pkCommitted + " " + pkTail).trimmingCharacters(in: .whitespaces)
         if activeMode != .apple, !pkText.isEmpty { return pkText }
         return (committed + " " + volatile).trimmingCharacters(in: .whitespaces)
@@ -520,15 +526,32 @@ final class SpeechEngine: ObservableObject {
     private func recoverApple(_ error: Error) {
         guard isListening, !isStarting, !isStopping else { return }
         recoveries = recoveries.filter { Date().timeIntervalSince($0) < 60 }
-        guard recoveries.count < 4 else { problem = "Transcription stopped. \(error.localizedDescription)"; return }
+        guard recoveries.count < 4 else {
+            problem = "Transcription stopped. \(error.localizedDescription) Press Listen to try again."
+            // Apple was the only recogniser: say so plainly instead of showing "Listening" while deaf.
+            if activeMode == .apple { Task { await stop(byUser: false) } }
+            return
+        }
         recoveries.append(Date())
-        Task { await stop(); await start() }
+        let stops = userStops
+        Task {
+            await stop(byUser: false)
+            guard userStops == stops else { return }     // the operator pressed Stop meanwhile
+            await start()
+        }
+    }
+
+    /// A recogniser reports it has stopped (or started again) understanding speech.
+    private func health(_ message: String?) {
+        if let message { problem = message; log(message) }
+        else if problem?.contains("stopped understanding speech") == true { problem = nil }
     }
 
     // MARK: Parakeet transcription
 
     private func startParakeet() {
         pk.onWindow = { [weak self] words, end in self?.handleParakeet(words, end) }
+        pk.onHealth = { [weak self] message in self?.health(message) }
         pk.remoteURL = nil
         pk.start()
         connectSink()
@@ -539,12 +562,13 @@ final class SpeechEngine: ObservableObject {
         te.onWords = { [weak self] words in
             guard let self else { return }
             let text = words.map(\.text).joined(separator: " ")
-            committed = String((committed + (committed.isEmpty ? "" : " ") + text).suffix(4000))
+            committed += (committed.isEmpty ? "" : " ") + text
             volatile = ""
             log(String(format: "telugu (decode %.0f ms): ", te.decodeMs) + text)
             onTelugu?(words)
         }
         te.onPause = { [weak self] in self?.onTeluguPause?() }
+        te.onHealth = { [weak self] message in self?.health(message) }
         te.start()
         connectSink()
     }
@@ -563,7 +587,7 @@ final class SpeechEngine: ObservableObject {
         let cut = windowEnd - 3.5
         var settled = words.filter { $0.time > pkCommittedUntil + 0.1 && $0.time < cut }
         // Word times shift a little between decodes, so also drop any run that repeats the end of what's already committed.
-        let recent = pkCommitted.split(separator: " ").suffix(12).map(String.init)
+        let recent = pkCommitted.suffix(400).split(separator: " ").suffix(12).map(String.init)     // only the end: the transcript grows all sermon
         var overlap = min(recent.count, settled.count)
         while overlap > 0 {
             if Array(recent.suffix(overlap)) == settled.prefix(overlap).map(\.text) { break }
@@ -627,6 +651,10 @@ final class SpeechEngine: ObservableObject {
                 appleFinish = apple?.finish
             }
             pipe.configure(target: apple?.format, feed: apple?.feed, gainDB: settings.gainDB)
+            // The audio clock starts again at 0, so Parakeet's "settled up to" mark must too, or every word of a restarted
+            // session (after a recovery) would be taken as already settled and the transcript would freeze.
+            pkCommittedUntil = -1
+            onSessionStart?()
             if cancelStart { await teardown(); status = "Idle"; return }
             sinkPK = usePK; sinkTE = useTE
             if usePK { startParakeet() }
@@ -645,7 +673,12 @@ final class SpeechEngine: ObservableObject {
         }
     }
 
-    func stop() async {
+    /// Counts the operator's Stop clicks, so a recovery restart that was already under way never starts listening again
+    /// after the operator asked it to stop.
+    private var userStops = 0
+
+    func stop(byUser: Bool = true) async {
+        if byUser { userStops += 1 }
         // Stop while still starting: ask the start to give up at its next checkpoint instead of racing it.
         if isStarting { cancelStart = true; status = "Cancelling…"; return }
         guard isListening, !isStopping else { return }
