@@ -41,11 +41,21 @@ final class PadMIDI {
 
     func cc(_ number: Int, _ value: Int, channel: Int = 0) { emit([UInt8(0xB0 | (channel & 15)), UInt8(number & 127), UInt8(value & 127)]) }
 
+    /// Lets go of a held root note (pads switched off, or Anthem quitting), so nothing keeps sounding.
+    func release(key: Int, octave: Int, channel: Int = 0) {
+        emit([UInt8(0x80 | (channel & 15)), UInt8(min(max(12 * (octave + 1) + key, 0), 127)), 0])
+    }
+
+    /// Why MIDI can't be sent (CoreMIDI refused to set up), or nil when it works.
+    private(set) var setupError: String?
+
     private func emit(_ bytes: [UInt8]) {
         if source == 0 {
-            MIDIClientCreate("Anthem" as CFString, nil, nil, &client)
-            MIDISourceCreate(client, "Anthem" as CFString, &source)
-            MIDIOutputPortCreate(client, "Anthem out" as CFString, &out)
+            guard setupError == nil else { return }       // tried once and failed: don't retry on every message
+            var status = MIDIClientCreate("Anthem" as CFString, nil, nil, &client)
+            if status == noErr { status = MIDISourceCreate(client, "Anthem" as CFString, &source) }
+            if status == noErr { status = MIDIOutputPortCreate(client, "Anthem out" as CFString, &out) }
+            guard status == noErr else { source = 0; setupError = "MIDI couldn't start (error \(status))."; return }
         }
         var list = MIDIPacketList()
         let p = MIDIPacketListInit(&list)

@@ -437,7 +437,7 @@ struct LiveControls: View {
             .help(state.outputsLive ? "On Air (⌘L)" : "Preview Only (⌘L)")
             Button { state.toggleClear() } label: { Label(state.cleared ? "Show Text" : "Clear Text", systemImage: state.cleared ? "text.badge.checkmark" : "xmark.rectangle") }
                 .labelStyle(.titleAndIcon).disabled(state.live == nil)
-                .help(state.cleared ? "Show Text (⌘C)" : "Clear Text (⌘C)")
+                .help(state.cleared ? "Show Text (⌘K)" : "Clear Text (⌘K)")
             Toggle(isOn: $state.blackout) { Label("Blank Screen", systemImage: "rectangle.fill") }
                 .toggleStyle(.button).labelStyle(.titleAndIcon)
                 .help("Blank Screen (⌘B)")

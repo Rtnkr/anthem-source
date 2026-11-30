@@ -418,7 +418,7 @@ final class AppState: ObservableObject {
             pkLastAction = 0; pkPrev = []; pkLastTail = ""; teUtter = []
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush() }
+            MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush(); self?.releasePad() }
         }
         // Displays come and go, and the operator window may move to another screen: outputs follow in both cases.
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
@@ -452,6 +452,11 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
+        // Pads switched off, or their message type, controller or octave changed: release the old pad first.
+        if settings.padMIDI != old.padMIDI || settings.padMode != old.padMode || settings.padCC != old.padCC || settings.padOctave != old.padOctave {
+            releasePad(using: old)
+            if settings.padMIDI { sendPad() }
+        }
         link.code = settings.linkCode
         if settings.link != old.link, DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey, trusted: settings.oscTrusted)
@@ -1286,6 +1291,7 @@ final class AppState: ObservableObject {
         default: padMIDI.solo(key: k, base: settings.padCC, replacing: padSent)
         }
         padSent = k
+        if let e = padMIDI.setupError { padStatus = e; return }
         padStatus = "Sent \(settings.padMode == "cc" ? "CC \(settings.padCC + k) = 127" : settings.padMode == "note" ? "note on" : "Program \(k)") · IAC Driver \(padMIDI.hasIAC ? "found, sent" : "not found")"
     }
 
@@ -1303,6 +1309,19 @@ final class AppState: ObservableObject {
                 padMIDI.cc(n, i % 2 == 0 ? 0 : 127)
             }
         }
+    }
+
+    /// Lets go of whatever the pad is holding (note or Logic Solo), using the settings it was sent with.
+    func releasePad(using s: AppSettings? = nil) {
+        let s = s ?? settings
+        guard let k = padSent else { return }
+        padFlip?.cancel()
+        switch s.padMode {
+        case "note": padMIDI.release(key: k, octave: s.padOctave)
+        case "cc": padMIDI.cc(s.padCC + k, 0)
+        default: break                                   // a Program Change holds nothing
+        }
+        padSent = nil
     }
 
     /// Sends the key once per change (not per verse). Runs on the Mac that has MainStage, whether the song went live here or on a linked Mac.
@@ -1324,6 +1343,8 @@ final class AppState: ObservableObject {
             livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID)
                 || ($0.kind == .countdown && slides.first?.kind == .countdown)
                 || ($0.kind == .media && slides.count == 1 && slides.first?.media == $0.media) ? $0.id : nil }
+            // Take, double-click and slide clicks in Songs reach here without an owner: the pad still follows the song.
+            if let id = livePlanItemID { notePadKey(for: id) }
         }
         loopTask?.cancel()
         if let i = plan.firstIndex(where: { $0.id == livePlanItemID }) {
@@ -1406,7 +1427,8 @@ final class AppState: ObservableObject {
             if overlap >= 2, score > (best?.1 ?? 1.2) { best = (i, score) }
         }
         guard let (i, _) = best else { return }
-        if settings.follow == .auto { present(slides: activeSlides, at: i) } else { slideSuggestion = i }
+        // Manual mode is hands-off: the voice only ever suggests the slide.
+        if settings.follow == .auto, voiceMayMove { present(slides: activeSlides, at: i) } else { slideSuggestion = i }
     }
 
     // MARK: Remote control
