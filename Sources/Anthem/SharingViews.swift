@@ -69,7 +69,7 @@ extension AppState {
                      decks: Dictionary(library.decks.map { ($0.id.uuidString, $0) }) { a, _ in a },
                      plans: library.plans, planNames: library.planNames,
                      themes: Dictionary(themes.custom.map { ($0.id, $0) }) { a, _ in a },
-                     stage: settings.stage, logo: settings.logoFile)
+                     stage: settings.stage, logo: settings.logoFile, unloaded: library.failedToLoad)
     }
 
     func applySync(_ c: SyncChanges) {

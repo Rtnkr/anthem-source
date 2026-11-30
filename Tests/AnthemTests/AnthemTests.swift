@@ -91,3 +91,18 @@ final class SelfChecks: XCTestCase {
     func testIndianLanguageMapping() { XCTAssertTrue(IndicSpeech.selfTest()) }
     func testLicence() { XCTAssertTrue(Licence.selfTest()) }
 }
+
+final class SyncDeletionTests: XCTestCase {
+    /// decks.json failed to load, so the library seeded its default deck: the other decks must not be deleted elsewhere.
+    func testUnloadedCategoryNeverDeletes() {
+        var book: [String: Stamped<String>] = [:]
+        SyncBook.record(["a": "A", "b": "B", "c": "C"], into: &book, now: Date())
+        SyncBook.record(["seed": "Announcements"], into: &book, now: Date(), deletions: false)
+        XCTAssertEqual(book.values.filter { $0.value != nil }.count, 4)
+    }
+
+    @MainActor func testThisMacCountsAsLocalForOSC() {
+        XCTAssertTrue(RemoteControl.ownAddresses().contains("127.0.0.1"))
+        XCTAssertGreaterThan(RemoteControl.ownAddresses().count, 3, "the Mac's own network addresses are included")
+    }
+}

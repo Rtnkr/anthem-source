@@ -90,13 +90,25 @@ final class LibraryStore: ObservableObject {
 
     private func url(_ name: String) -> URL { AppPaths.supportDir.appendingPathComponent(name) }
     private func load<T: Decodable>(_ name: String) -> T? {
+        let existed = FileManager.default.fileExists(atPath: url(name).path)
         let value = AppPaths.loadJSON(T.self, from: url(name))
+        guard value == nil, existed else { return value }
+        // There was a file and it didn't load: what's in memory is not the real library, so sync must not
+        // pass its "missing" entries on as deletions.
+        failedToLoad.insert(name)
         // Still there but unreadable (not set aside as damaged): never write over it from an empty library.
-        if value == nil, FileManager.default.fileExists(atPath: url(name).path) {
+        if FileManager.default.fileExists(atPath: url(name).path) {
             protected.insert(name)
             Log.write("\(name) exists but couldn't be read; Anthem won't save over it")
         }
         return value
+    }
+
+    /// Library files that existed at launch but didn't load ("songs.json"…): sync sends no deletions for them.
+    private(set) var failedToLoad: Set<String> = []
+    /// Files Anthem won't save over (they couldn't be read): changes to them are not being kept. Shown to the operator.
+    var unsaved: [String] {
+        protected.sorted().map { ["songs.json": "Songs", "decks.json": "Slide decks", "plans.json": "Services", "plan-names.json": "Service names"][$0] ?? $0 }
     }
 
     /// Typing in the lyrics editor changes the library on every keystroke: saves wait for a short pause and the

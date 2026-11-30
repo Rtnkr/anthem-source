@@ -284,6 +284,16 @@ struct RemoteSettings: View {
                 TextField("None", text: $state.settings.oscTrusted).textFieldStyle(.roundedBorder).frame(width: 220)
                     .accessibilityLabel("Trusted OSC device addresses")
             }
+            if let ip = state.remote.lastRefused, !state.settings.oscTrusted.contains(ip) {
+                HStack {
+                    Label("OSC commands from \(ip) were ignored.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                    Spacer()
+                    Button("Trust \(ip)") {
+                        state.settings.oscTrusted = (state.settings.oscTrusted.isEmpty ? "" : state.settings.oscTrusted + ", ") + ip
+                    }
+                }
+                .font(.callout).padding(.horizontal, 24).padding(.vertical, 8)
+            }
             SettingRow(title: "Pads (Logic Pro / MainStage)", detail: "Sends the live song's key to the Mac running the pads. Turn this on on that Mac.",
                        info: "Choose “Anthem” as a MIDI input. Held note: plays the key's root note (C2 = 36) until the next song, for Logic Pro pads. Program Change: 0 = C … 11 = B, for MainStage patches. Songs need a key set in the song editor.") {
                 Toggle("", isOn: $state.settings.padMIDI).labelsHidden().toggleStyle(.switch)

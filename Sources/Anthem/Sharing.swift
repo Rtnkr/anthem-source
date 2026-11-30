@@ -207,8 +207,9 @@ struct SyncBook: Codable, Equatable {
     var logo: [String: Stamped<String>] = [:]         // "logo"
 
     /// Anything different from what we last wrote is stamped `now`; anything gone gets a deleted mark.
-    static func record<T>(_ current: [String: T], into book: inout [String: Stamped<T>], now: Date) {
+    static func record<T>(_ current: [String: T], into book: inout [String: Stamped<T>], now: Date, deletions: Bool = true) {
         for (k, v) in current where book[k]?.value != v { book[k] = Stamped(at: now, value: v) }
+        guard deletions else { return }
         // Everything gone at once (two or more entries) is a library that failed to load or a damaged file, not an
         // operator deleting things one by one: never tell the other Macs to delete their copies because of it.
         let live = book.values.filter { $0.value != nil }.count
@@ -228,6 +229,8 @@ struct SyncBook: Codable, Equatable {
 struct SyncSnapshot {
     var songs: [String: Song], decks: [String: Deck], plans: [String: [ServiceItem]], planNames: [String: String]
     var themes: [String: Theme], stage: StageStyle, logo: String?
+    /// Library files that didn't load on this Mac ("songs.json"…): what's missing from them isn't a deletion.
+    var unloaded: Set<String> = []
 }
 
 /// What a sync pass found on the other Macs: entries this Mac should now apply (nil = delete), files already local.
@@ -307,10 +310,10 @@ final class SyncService: ObservableObject {
         let stamp = saved == nil && !names.isEmpty ? Date(timeIntervalSince1970: 0) : now
         book.name = Host.current().localizedName ?? "Mac"
 
-        SyncBook.record(current.songs.mapValues { $0.sharing(into: files) }, into: &book.songs, now: stamp)
-        SyncBook.record(current.decks.mapValues { $0.sharing(into: files) }, into: &book.decks, now: stamp)
-        SyncBook.record(current.plans.mapValues { $0.sharing(into: files) }, into: &book.plans, now: stamp)
-        SyncBook.record(current.planNames, into: &book.planNames, now: stamp)
+        SyncBook.record(current.songs.mapValues { $0.sharing(into: files) }, into: &book.songs, now: stamp, deletions: !current.unloaded.contains("songs.json"))
+        SyncBook.record(current.decks.mapValues { $0.sharing(into: files) }, into: &book.decks, now: stamp, deletions: !current.unloaded.contains("decks.json"))
+        SyncBook.record(current.plans.mapValues { $0.sharing(into: files) }, into: &book.plans, now: stamp, deletions: !current.unloaded.contains("plans.json"))
+        SyncBook.record(current.planNames, into: &book.planNames, now: stamp, deletions: !current.unloaded.contains("plan-names.json"))
         SyncBook.record(current.themes.mapValues { $0.sharing(into: files) }, into: &book.themes, now: stamp)
         SyncBook.record(["stage": current.stage], into: &book.look, now: stamp)
         SyncBook.record(current.logo.map { ["logo": $0.sharing(into: files)] } ?? [:], into: &book.logo, now: stamp)

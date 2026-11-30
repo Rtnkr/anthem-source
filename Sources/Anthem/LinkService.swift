@@ -45,10 +45,17 @@ final class LinkService: ObservableObject {
         didSet {
             guard code != oldValue else { return }
             key = Self.key(for: code)
-            if running { stop(); start() }       // reconnect everyone under the new code
+            // Reconnect everyone under the new code once typing has paused, not on every keystroke.
+            recode?.cancel()
+            recode = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(1))
+                guard let self, !Task.isCancelled, self.running else { return }
+                self.stop(); self.start()
+            }
         }
     }
     private var key = LinkService.key(for: "")
+    private var recode: Task<Void, Never>?
     static func key(for code: String) -> SymmetricKey {
         SymmetricKey(data: SHA256.hash(data: Data(("anthem-link:" + code.uppercased().filter { !$0.isWhitespace }).utf8)))
     }

@@ -1,3 +1,4 @@
+import Darwin
 import Foundation
 import Network
 
@@ -78,16 +79,38 @@ final class RemoteControl: ObservableObject {
         return h.lowercased()
     }
 
+    /// This Mac's own network addresses: Companion on this Mac often sends to the Mac's network address, not 127.0.0.1.
+    static func ownAddresses() -> Set<String> {
+        var out: Set<String> = ["127.0.0.1", "::1", "localhost"]
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return out }
+        defer { freeifaddrs(list) }
+        for p in sequence(first: first, next: { $0.pointee.ifa_next }) {
+            guard let a = p.pointee.ifa_addr, a.pointee.sa_family == UInt8(AF_INET) || a.pointee.sa_family == UInt8(AF_INET6) else { continue }
+            var host = [CChar](repeating: 0, count: Int(NI_MAXHOST))
+            if getnameinfo(a, socklen_t(a.pointee.sa_len), &host, socklen_t(host.count), nil, 0, NI_NUMERICHOST) == 0 {
+                out.insert(normalised(String(cString: host)))
+            }
+        }
+        return out
+    }
+
+    /// The last device whose OSC was ignored, so Settings can offer to trust it with one click.
+    @Published private(set) var lastRefused: String?
+
     /// OSC has no key: it's taken from this Mac (Companion, Stream Deck software) and from the trusted addresses only.
     func oscAllowed(from endpoint: NWEndpoint) -> Bool {
         guard case .hostPort(let host, _) = endpoint else { return false }
         let h = Self.normalised("\(host)")
-        return h == "127.0.0.1" || h == "::1" || h == "localhost" || trusted.contains(h)
+        return trusted.contains(h) || Self.ownAddresses().contains(h)
     }
 
     private func receiveOSC(_ conn: NWConnection) {
         let allowed = oscAllowed(from: conn.endpoint)
-        if !allowed { Log.write("remote osc from \(conn.endpoint) ignored: not this Mac or a trusted address") }
+        if !allowed, case .hostPort(let host, _) = conn.endpoint {
+            let h = Self.normalised("\(host)")
+            if lastRefused != h { lastRefused = h; Log.write("remote osc from \(h) ignored: not this Mac or a trusted address") }
+        }
         conn.receiveMessage { [weak self] data, _, _, error in
             MainActor.assumeIsolated {
                 if allowed, let data, data.count <= 1024, let (address, args) = OSC.parse(data) { self?.handleOSC(address, args) }

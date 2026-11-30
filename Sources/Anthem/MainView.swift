@@ -795,6 +795,10 @@ struct OperatorWarnings: View {
                         icon: "display.trianglebadge.exclamationmark")
             }
             if speech.isListening, let p = speech.problem { warning(p, icon: "mic.slash") }
+            if !state.library.unsaved.isEmpty {
+                warning("\(state.library.unsaved.joined(separator: ", ")) couldn't be read, so changes to them aren't being saved. Quit Anthem and check the Anthem folder in Application Support.",
+                        icon: "externaldrive.badge.exclamationmark")
+            }
         }
         .padding(.horizontal, 12).padding(.top, 6)
     }

@@ -309,9 +309,9 @@ final class AIGraphic: NSObject, WKNavigationDelegate {
         g.done = done
         running.append(g)
         g.web.navigationDelegate = g
-        // Pictures and fonts may come from the web over https, but the page can't call out (fetch, XHR, sockets) or reach
+        // Pictures, fonts and script libraries may come from the web over https, but the page can't call out (fetch, XHR, sockets) or reach
         // plain-http addresses such as devices on the church network.
-        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; font-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'">"#
+        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; font-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:; connect-src 'none'; frame-src 'none'; form-action 'none'">"#
         g.web.loadHTMLString(policy + html, baseURL: nil)
         // shortcut: a page whose pictures never finish loading is drawn as-is after 15 s.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { g.snap() } }
