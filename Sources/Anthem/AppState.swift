@@ -229,6 +229,9 @@ final class AppState: ObservableObject {
     let link = LinkService()
     let remote = RemoteControl()
     private let padMIDI = PadMIDI()
+    /// "builtin" and "files" pads play inside Anthem; the other modes send MIDI to a DAW.
+    private let padPlayer = PadPlayer()
+    private var padPlaysHere: Bool { settings.padMode == "builtin" || settings.padMode == "files" }
     @Published var padStatus = "Nothing sent yet"
     private var padKey: Int?, padSent: Int?
     private var padFlip: Task<Void, Never>?
@@ -450,6 +453,8 @@ final class AppState: ObservableObject {
                 MainActor.assumeIsolated { self?.applyOutputs() }
             }
         }
+        // The "Anthem" MIDI input exists from launch, so a DAW opened afterwards lists it straight away.
+        if settings.padMIDI, !padPlaysHere, DebugSnapshot.path == nil { padMIDI.prepare() }
         windows.onWaiting = { [weak self] titles in if self?.outputsWaiting != titles { self?.outputsWaiting = titles } }
         installKeyMonitor()
         if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
@@ -477,7 +482,9 @@ final class AppState: ObservableObject {
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
         // Pads switched off, or their message type, controller or octave changed: release the old pad first.
-        if settings.padMIDI != old.padMIDI || settings.padMode != old.padMode || settings.padCC != old.padCC || settings.padOctave != old.padOctave {
+        padPlayer.volume = Float(settings.padVolume)
+        if settings.padMIDI != old.padMIDI || settings.padMode != old.padMode || settings.padCC != old.padCC || settings.padOctave != old.padOctave
+            || settings.padFolder != old.padFolder || settings.padOutputUID != old.padOutputUID || settings.padChannel != old.padChannel {
             releasePad(using: old)
             if settings.padMIDI { sendPad() }
         }
@@ -1303,12 +1310,24 @@ final class AppState: ObservableObject {
     /// A song going live notes its key; a song with no key leaves the pad as it was.
     private func notePadKey(for owner: UUID) {
         guard let item = plan.first(where: { $0.id == owner }), item.kind == .song,
-              let k = PadMIDI.program(forKey: library.songs.first(where: { $0.id == item.refID })?.key) else { return }
+              let song = library.songs.first(where: { $0.id == item.refID }),
+              // No key typed in: the song's chords say which key it's in.
+              let k = PadMIDI.program(forKey: song.key) ?? PadPlayer.key(fromChords: song.lyrics) else { return }
         padKey = k
         sendPad()
     }
 
     private func emitPad(_ k: Int) {
+        if padPlaysHere {
+            let source: PadPlayer.Source = settings.padMode == "files" ? .files(settings.padFolder.map { URL(fileURLWithPath: $0) }) : .builtIn
+            padPlayer.volume = Float(settings.padVolume)
+            if let problem = padPlayer.play(key: k, source: source, outputUID: settings.padOutputUID, firstChannel: settings.padChannel) {
+                padStatus = problem; Log.write("pad: \(problem)"); return
+            }
+            padSent = k
+            padStatus = "Playing \(PadPlayer.names[k])"
+            return
+        }
         switch settings.padMode {
         case "note": padMIDI.play(key: k, octave: settings.padOctave, replacing: padSent)
         case "program": padMIDI.send(program: k)
@@ -1335,12 +1354,17 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Output › Stop Pad: fades the pad out until the next song with a key goes live.
+    func stopPad() { releasePad(); padKey = nil }
+    var padIsOn: Bool { padSent != nil }
+
     /// Lets go of whatever the pad is holding (note or Logic Solo), using the settings it was sent with.
     func releasePad(using s: AppSettings? = nil) {
         let s = s ?? settings
         guard let k = padSent else { return }
         padFlip?.cancel()
         switch s.padMode {
+        case "builtin", "files": padPlayer.stop(); padStatus = "Stopped"
         case "note": padMIDI.release(key: k, octave: s.padOctave)
         case "cc": padMIDI.cc(s.padCC + k, 0)
         default: break                                   // a Program Change holds nothing

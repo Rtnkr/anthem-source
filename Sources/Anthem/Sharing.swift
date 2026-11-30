@@ -128,7 +128,7 @@ struct AnthemPackage: Codable {
             p.outputThemes = state.outputs.mapValues(\.themeID)
         }
         if settings {
-            var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""; s.linkCode = ""; s.oscTrusted = ""
+            var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""; s.linkCode = ""; s.oscTrusted = ""; s.padFolder = nil; s.padOutputUID = nil
             s.quickScreens = s.quickScreens.filter { $0.media == nil }   // shortcut: picture quick screens stay on this Mac; carry their files if churches ask
             p.settings = s
         }

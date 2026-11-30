@@ -33,10 +33,14 @@ struct AppSettings: Codable, Equatable {
     static func newCode() -> String { String((0..<6).map { _ in "ABCDEFGHJKMNPQRSTUVWXYZ23456789".randomElement()! }) }
     /// OSC carries no key, so it's accepted from this Mac and from these addresses only (comma-separated IPs, e.g. a lighting desk).
     var oscTrusted = ""
-    var padMode = "cc"                  // "cc" Logic audio drones (Solo per key) · "note" a pad instrument · "program" MainStage patches
+    var padMode = "builtin"             // "builtin" Anthem's own warm pad · "files" the operator's recordings · "note" held note to any DAW · "program" patches · "cc" Logic drone tracks (Solo per key)
     var padCC = 20                      // first controller number: C = 20 … B = 31
     var padOctave = 2                   // C2 = MIDI note 36
-    var padMIDI = false                 // send the live song's key to MainStage as a MIDI Program Change
+    var padMIDI = false                 // pads follow the live song's key (by MIDI to Logic/MainStage, or Anthem plays them)
+    var padFolder: String?              // "files" mode: a folder of pad recordings, one per key ("C.wav", "Pad C#.m4a"…)
+    var padVolume = 0.8
+    var padOutputUID: String?           // where Anthem plays the pads (nil = the Mac's sound output)
+    var padChannel = 0                  // first of the two output channels (0 = 1-2, 2 = 3-4…), e.g. a mixer's USB return
     var remoteControl = false           // OSC + web remote on the local network
     var oscPort = 8000
     var httpPort = 8080
@@ -83,10 +87,14 @@ struct AppSettings: Codable, Equatable {
         quickScreens = c.lenientArray(.quickScreens) as [Slide]? ?? []
         watchedOutputs = c.lenient(.watchedOutputs) as [String]?
         linkCode = c.lenient(.linkCode) as String? ?? d.linkCode
+        padFolder = c.lenient(.padFolder) as String?
+        padVolume = c.lenient(.padVolume) as Double? ?? d.padVolume
+        padOutputUID = c.lenient(.padOutputUID) as String?
+        padChannel = c.lenient(.padChannel) as Int? ?? d.padChannel
         oscTrusted = c.lenient(.oscTrusted) as String? ?? d.oscTrusted
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, padMode, padCC, padOctave, padMIDI, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs, linkCode, oscTrusted
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, padMode, padCC, padOctave, padMIDI, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs, linkCode, oscTrusted, padFolder, padVolume, padOutputUID, padChannel
     }
 }
 

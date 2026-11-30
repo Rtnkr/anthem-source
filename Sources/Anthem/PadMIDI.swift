@@ -49,14 +49,20 @@ final class PadMIDI {
     /// Why MIDI can't be sent (CoreMIDI refused to set up), or nil when it works.
     private(set) var setupError: String?
 
+    /// Creates the "Anthem" MIDI input now, so Logic and MainStage list it as soon as they open, not only after the
+    /// first song has gone live.
+    @discardableResult func prepare() -> Bool {
+        if source != 0 { return true }
+        guard setupError == nil else { return false }       // tried once and failed: don't retry on every message
+        var status = MIDIClientCreate("Anthem" as CFString, nil, nil, &client)
+        if status == noErr { status = MIDISourceCreate(client, "Anthem" as CFString, &source) }
+        if status == noErr { status = MIDIOutputPortCreate(client, "Anthem out" as CFString, &out) }
+        guard status == noErr else { source = 0; setupError = "MIDI couldn't start (error \(status))."; return false }
+        return true
+    }
+
     private func emit(_ bytes: [UInt8]) {
-        if source == 0 {
-            guard setupError == nil else { return }       // tried once and failed: don't retry on every message
-            var status = MIDIClientCreate("Anthem" as CFString, nil, nil, &client)
-            if status == noErr { status = MIDISourceCreate(client, "Anthem" as CFString, &source) }
-            if status == noErr { status = MIDIOutputPortCreate(client, "Anthem out" as CFString, &out) }
-            guard status == noErr else { source = 0; setupError = "MIDI couldn't start (error \(status))."; return }
-        }
+        guard prepare() else { return }
         var list = MIDIPacketList()
         let p = MIDIPacketListInit(&list)
         _ = MIDIPacketListAdd(&list, MemoryLayout<MIDIPacketList>.size, p, 0, bytes.count, bytes)

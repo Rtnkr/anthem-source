@@ -11,6 +11,8 @@ Each version's section is shown in the update window, so keep it short and writt
 - A chapter said on its own ("Mark 5") waits for the verse instead of showing verse 1.
 - A projector that's unplugged or wakes from sleep comes back by itself; until then a warning says which screen is missing.
 - Deleting a sermon asks first and moves it to the Trash. Removing service items and clearing the Queue or Suggestions can be undone (⌘Z).
+- Pads without a DAW: Anthem plays a built-in warm pad, or your own pad recordings (one file per key), and fades to each new song's key. Send it to your mixer's USB channels (e.g. Soundcraft) or this Mac's output. Output › Stop Pad (⇧⌘P) fades it out.
+- A song with no key set takes its key from its chords. Logic Pro, Ableton Live and MainStage still work over MIDI, and see Anthem as a MIDI input as soon as they open.
 - Pads follow every song that goes live, and let go when pads are switched off or Anthem quits.
 - Manual mode no longer moves slides by voice; Restart Timer counts up from now.
 - VoiceOver reads the verse, queue and service buttons.

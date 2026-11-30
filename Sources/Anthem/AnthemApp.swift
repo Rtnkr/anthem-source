@@ -95,6 +95,7 @@ struct AnthemApp: App {
                 Divider()
                 Button(state.timerStart == nil ? "Start Timer" : "Restart Timer") { state.timerLength = nil; state.timerStart = Date() }     // counts up from now, not an old cue's countdown.keyboardShortcut("r", modifiers: [.command, .shift])
                 Button("Stop Timer") { state.timerStart = nil }.disabled(state.timerStart == nil).keyboardShortcut("r", modifiers: [.command, .shift, .option])
+                Button("Stop Pad") { state.stopPad() }.disabled(!state.padIsOn).keyboardShortcut("p", modifiers: [.command, .shift])
                 Divider()
                 Button("Next Verse") { state.step(1) }.keyboardShortcut("]")
                 Button("Previous Verse") { state.step(-1) }.keyboardShortcut("[")

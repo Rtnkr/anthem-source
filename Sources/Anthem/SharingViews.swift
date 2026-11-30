@@ -60,6 +60,7 @@ extension AppState {
             s.link = settings.link; s.linkCode = settings.linkCode; s.remoteControl = settings.remoteControl
             s.oscPort = settings.oscPort; s.httpPort = settings.httpPort; s.oscTrusted = settings.oscTrusted
             s.padMIDI = settings.padMIDI; s.padMode = settings.padMode; s.padCC = settings.padCC; s.padOctave = settings.padOctave
+            s.padFolder = settings.padFolder; s.padVolume = settings.padVolume; s.padOutputUID = settings.padOutputUID; s.padChannel = settings.padChannel
             settings = s
         }
     }
