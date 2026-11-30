@@ -28,6 +28,11 @@ struct AppSettings: Codable, Equatable {
     var voiceCommands = true
     var custom: [CustomCommand] = []
     var link = true                     // share the live picture with other Anthem Macs on this network
+    /// Linked Macs must share this code; a new install makes its own, so nothing links until the operator pairs them.
+    var linkCode = AppSettings.newCode()
+    static func newCode() -> String { String((0..<6).map { _ in "ABCDEFGHJKMNPQRSTUVWXYZ23456789".randomElement()! }) }
+    /// OSC carries no key, so it's accepted from this Mac and from these addresses only (comma-separated IPs, e.g. a lighting desk).
+    var oscTrusted = ""
     var padMode = "cc"                  // "cc" Logic audio drones (Solo per key) · "note" a pad instrument · "program" MainStage patches
     var padCC = 20                      // first controller number: C = 20 … B = 31
     var padOctave = 2                   // C2 = MIDI note 36
@@ -47,38 +52,41 @@ struct AppSettings: Codable, Equatable {
 
     init() {}
 
-    // Settings saved by an older version keep their values and take defaults for anything new.
+    // Settings saved by an older version keep their values and take defaults for anything new. A value this version
+    // can't read (a newer version's option, a damaged entry) falls back to its default on its own: it never resets the rest.
     init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: Keys.self)
         let d = AppSettings()
-        verseMode = try c.decodeIfPresent(VerseMode.self, forKey: .verseMode) ?? d.verseMode
-        primaryTranslation = try c.decodeIfPresent(String.self, forKey: .primaryTranslation) ?? d.primaryTranslation
-        wordStudy = try c.decodeIfPresent(Bool.self, forKey: .wordStudy) ?? d.wordStudy
-        autoQuotes = try c.decodeIfPresent(Bool.self, forKey: .autoQuotes) ?? d.autoQuotes
-        followChapter = try c.decodeIfPresent(Bool.self, forKey: .followChapter) ?? d.followChapter
-        meaningSuggestions = try c.decodeIfPresent(Bool.self, forKey: .meaningSuggestions) ?? d.meaningSuggestions
-        follow = try c.decodeIfPresent(FollowMode.self, forKey: .follow) ?? d.follow
-        speech = try c.decodeIfPresent(SpeechSettings.self, forKey: .speech) ?? d.speech
-        voiceCommands = try c.decodeIfPresent(Bool.self, forKey: .voiceCommands) ?? d.voiceCommands
-        custom = try c.decodeIfPresent([CustomCommand].self, forKey: .custom) ?? d.custom
-        alertPresets = try c.decodeIfPresent([String].self, forKey: .alertPresets) ?? d.alertPresets
-        link = try c.decodeIfPresent(Bool.self, forKey: .link) ?? d.link
-        padMode = try c.decodeIfPresent(String.self, forKey: .padMode) ?? d.padMode
-        padCC = try c.decodeIfPresent(Int.self, forKey: .padCC) ?? d.padCC
-        padOctave = try c.decodeIfPresent(Int.self, forKey: .padOctave) ?? d.padOctave
-        padMIDI = try c.decodeIfPresent(Bool.self, forKey: .padMIDI) ?? d.padMIDI
-        remoteControl = try c.decodeIfPresent(Bool.self, forKey: .remoteControl) ?? d.remoteControl
-        oscPort = try c.decodeIfPresent(Int.self, forKey: .oscPort) ?? d.oscPort
-        httpPort = try c.decodeIfPresent(Int.self, forKey: .httpPort) ?? d.httpPort
-        remoteKey = try c.decodeIfPresent(String.self, forKey: .remoteKey) ?? d.remoteKey
-        mediaFolder = try c.decodeIfPresent(String.self, forKey: .mediaFolder)
-        stage = try c.decodeIfPresent(StageStyle.self, forKey: .stage) ?? StageStyle()
-        logoFile = try c.decodeIfPresent(String.self, forKey: .logoFile)
-        quickScreens = try c.decodeIfPresent([Slide].self, forKey: .quickScreens) ?? []
-        watchedOutputs = try c.decodeIfPresent([String].self, forKey: .watchedOutputs)
+        verseMode = c.lenient(.verseMode) as VerseMode? ?? d.verseMode
+        primaryTranslation = c.lenient(.primaryTranslation) as String? ?? d.primaryTranslation
+        wordStudy = c.lenient(.wordStudy) as Bool? ?? d.wordStudy
+        autoQuotes = c.lenient(.autoQuotes) as Bool? ?? d.autoQuotes
+        followChapter = c.lenient(.followChapter) as Bool? ?? d.followChapter
+        meaningSuggestions = c.lenient(.meaningSuggestions) as Bool? ?? d.meaningSuggestions
+        follow = c.lenient(.follow) as FollowMode? ?? d.follow
+        speech = c.lenient(.speech) as SpeechSettings? ?? d.speech
+        voiceCommands = c.lenient(.voiceCommands) as Bool? ?? d.voiceCommands
+        custom = c.lenientArray(.custom) as [CustomCommand]? ?? d.custom
+        alertPresets = c.lenient(.alertPresets) as [String]? ?? d.alertPresets
+        link = c.lenient(.link) as Bool? ?? d.link
+        padMode = c.lenient(.padMode) as String? ?? d.padMode
+        padCC = c.lenient(.padCC) as Int? ?? d.padCC
+        padOctave = c.lenient(.padOctave) as Int? ?? d.padOctave
+        padMIDI = c.lenient(.padMIDI) as Bool? ?? d.padMIDI
+        remoteControl = c.lenient(.remoteControl) as Bool? ?? d.remoteControl
+        oscPort = c.lenient(.oscPort) as Int? ?? d.oscPort
+        httpPort = c.lenient(.httpPort) as Int? ?? d.httpPort
+        remoteKey = c.lenient(.remoteKey) as String? ?? d.remoteKey
+        mediaFolder = c.lenient(.mediaFolder) as String?
+        stage = c.lenient(.stage) as StageStyle? ?? StageStyle()
+        logoFile = c.lenient(.logoFile) as String?
+        quickScreens = c.lenientArray(.quickScreens) as [Slide]? ?? []
+        watchedOutputs = c.lenient(.watchedOutputs) as [String]?
+        linkCode = c.lenient(.linkCode) as String? ?? d.linkCode
+        oscTrusted = c.lenient(.oscTrusted) as String? ?? d.oscTrusted
     }
     private enum Keys: String, CodingKey {
-        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, padMode, padCC, padOctave, padMIDI, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs
+        case verseMode, primaryTranslation, wordStudy, autoQuotes, followChapter, meaningSuggestions, follow, speech, voiceCommands, custom, alertPresets, link, padMode, padCC, padOctave, padMIDI, remoteControl, oscPort, httpPort, remoteKey, mediaFolder, stage, logoFile, quickScreens, watchedOutputs, linkCode, oscTrusted
     }
 }
 
@@ -217,4 +225,16 @@ struct QueueItem: Identifiable, Equatable {
     let id = UUID()
     var content: LiveContent
     var title: String
+}
+
+/// Decodes a value, or nil when it's missing or unreadable, without failing the container around it.
+struct Lenient<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
+}
+
+extension KeyedDecodingContainer {
+    func lenient<T: Decodable>(_ key: Key) -> T? { ((try? decodeIfPresent(Lenient<T>.self, forKey: key)) ?? nil)?.value }
+    /// The readable elements of a list; one unreadable element (say an action from a newer version) drops only itself.
+    func lenientArray<T: Decodable>(_ key: Key) -> [T]? { ((try? decodeIfPresent([Lenient<T>].self, forKey: key)) ?? nil)?.compactMap(\.value) }
 }

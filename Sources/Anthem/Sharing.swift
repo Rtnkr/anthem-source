@@ -128,7 +128,7 @@ struct AnthemPackage: Codable {
             p.outputThemes = state.outputs.mapValues(\.themeID)
         }
         if settings {
-            var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""
+            var s = state.settings; s.logoFile = nil; s.mediaFolder = nil; s.remoteKey = ""; s.linkCode = ""; s.oscTrusted = ""
             s.quickScreens = s.quickScreens.filter { $0.media == nil }   // shortcut: picture quick screens stay on this Mac; carry their files if churches ask
             p.settings = s
         }
@@ -162,6 +162,11 @@ struct AnthemPackage: Codable {
         let tmp = fm.temporaryDirectory.appendingPathComponent("anthem-import-\(UUID().uuidString)")
         defer { try? fm.removeItem(at: tmp) }
         try run("/usr/bin/ditto", ["-x", "-k", url.path, tmp.path])
+        // A link inside the archive could point anywhere on this Mac: refuse the file rather than follow it.
+        let links = fm.enumerator(at: tmp, includingPropertiesForKeys: [.isSymbolicLinkKey])?.contains { item in
+            ((item as? URL).flatMap { try? $0.resourceValues(forKeys: [.isSymbolicLinkKey]).isSymbolicLink }) == true
+        } ?? false
+        guard !links else { throw Failure("This file isn't an Anthem export.") }
         guard let data = try? Data(contentsOf: tmp.appendingPathComponent("manifest.json")),
               var p = try? JSONDecoder().decode(AnthemPackage.self, from: data) else { throw Failure("This file isn't an Anthem export, or needs a newer version of Anthem.") }
         let files = tmp.appendingPathComponent("files")
@@ -204,6 +209,10 @@ struct SyncBook: Codable, Equatable {
     /// Anything different from what we last wrote is stamped `now`; anything gone gets a deleted mark.
     static func record<T>(_ current: [String: T], into book: inout [String: Stamped<T>], now: Date) {
         for (k, v) in current where book[k]?.value != v { book[k] = Stamped(at: now, value: v) }
+        // Everything gone at once (two or more entries) is a library that failed to load or a damaged file, not an
+        // operator deleting things one by one: never tell the other Macs to delete their copies because of it.
+        let live = book.values.filter { $0.value != nil }.count
+        if current.isEmpty && live >= 2 { Log.write("sync: \(T.self) list is empty here but had \(live); not sending deletions"); return }
         for (k, s) in book where s.value != nil && current[k] == nil { book[k] = Stamped(at: now, value: nil) }
     }
 

@@ -355,19 +355,23 @@ final class AppState: ObservableObject {
         let fresh = SermonSession(title: Self.defaultTitle())
         currentID = fresh.id
         sessions = [fresh] + SessionStore.loadAll()
-        if let data = UserDefaults.standard.data(forKey: "settings-v2"), let s = try? JSONDecoder().decode(AppSettings.self, from: data) { settings = s }
-        // Settings assigned in init don't trigger didSet, so save once: a freshly made remote key must survive a relaunch
-        // (the phone link and Companion buttons depend on it).
-        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
-        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        if let data = UserDefaults.standard.data(forKey: "settings-v2") {
+            if let s = Self.decodeOrKeep(AppSettings.self, data, key: "settings-v2") { settings = s }
+        }
         // Once, on upgrade to 0.8: Parakeet beat Apple on every voice in the many-voice test (88/90 vs 87/90 on six accents,
         // 13/15 vs 6/15 on a distorted voice) and shows verses about a second sooner. Apple stays as the fallback.
         if !UserDefaults.standard.bool(forKey: "engineMovedToParakeet") {
             settings.speech.engine = .parakeet
             UserDefaults.standard.set(true, forKey: "engineMovedToParakeet")
         }
-        if let data = UserDefaults.standard.data(forKey: "outputs-v2"), let o = try? JSONDecoder().decode([String: OutputConfig].self, from: data) {
-            outputs = Self.defaultOutputs.merging(o) { $1 }      // outputs added in a later version start switched off
+        // Settings assigned in init don't trigger didSet, so save once (after the migration above): a freshly made remote
+        // key must survive a relaunch (the phone link and Companion buttons depend on it).
+        // Snapshot/test runs share the real app's defaults and must not save what their hooks changed.
+        if DebugSnapshot.path == nil, let data = try? JSONEncoder().encode(settings) { UserDefaults.standard.set(data, forKey: "settings-v2") }
+        if let data = UserDefaults.standard.data(forKey: "outputs-v2"),
+           let o = Self.decodeOrKeep([String: Lenient<OutputConfig>].self, data, key: "outputs-v2") {
+            // Outputs added in a later version start switched off; one this version can't read keeps its default.
+            outputs = Self.defaultOutputs.merging(o.compactMapValues(\.value)) { $1 }
         }
         // A floating test window never pops up on its own at launch; pick it again in Outputs to see it.
         for (id, c) in outputs where c.target == "window" { outputs[id]?.target = "none" }
@@ -390,6 +394,7 @@ final class AppState: ObservableObject {
         NotificationCenter.default.addObserver(forName: AppDelegate.openFiles, object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.openPendingFiles() }
         }
+        link.code = settings.linkCode
         if settings.link, isPro, DebugSnapshot.path == nil { link.start() }      // test runs never join the real Macs
         remote.perform = { [weak self] action, value in
             guard let self else { return "not ready" }
@@ -402,7 +407,7 @@ final class AppState: ObservableObject {
             guard let self else { return done(["ok": false, "error": "not ready"]) }
             self.aiRequest(body, done: done)
         }
-        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey, trusted: settings.oscTrusted)
         speech.onUpdate = { [weak self] text, isFinal in self?.ingest(text, isFinal: isFinal) }
         speech.onParakeetWindow = { [weak self] words, end in self?.ingestParakeet(words, windowEnd: end) }
         speech.onTelugu = { [weak self] words in self?.ingestTelugu(words) }
@@ -424,6 +429,16 @@ final class AppState: ObservableObject {
         openPendingFiles()      // a .anthem file double-clicked while Anthem wasn't running
     }
 
+    /// Decodes saved settings; when they can't be read at all, the raw data is kept under `<key>-unreadable-<time>` before
+    /// defaults are used, so an upgrade or a damaged file never silently throws away the operator's setup.
+    static func decodeOrKeep<T: Decodable>(_ type: T.Type, _ data: Data, key: String) -> T? {
+        do { return try JSONDecoder().decode(T.self, from: data) } catch {
+            if DebugSnapshot.path == nil { UserDefaults.standard.set(data, forKey: "\(key)-unreadable-\(Int(Date().timeIntervalSince1970))") }
+            Log.write("\(key) could not be read (\(error)); kept a copy and started from defaults")
+            return nil
+        }
+    }
+
     static func defaultTitle() -> String { "Sermon · " + Date().formatted(date: .abbreviated, time: .shortened) }
 
     private func settingsChanged(old: AppSettings) {
@@ -432,8 +447,9 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
+        link.code = settings.linkCode
         if settings.link != old.link, DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() }
-        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey)
+        remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey, trusted: settings.oscTrusted)
     }
 
     private func outputsChanged() {
@@ -1049,7 +1065,7 @@ final class AppState: ObservableObject {
 
     func stepChapter(_ delta: Int, showIt: Bool = false) {
         guard let tr = translation else { return }
-        var book = browseBook, chapter = browseChapter + delta
+        var book = browseBook, chapter = browseChapter + min(max(delta, -1), 1)
         if chapter < 1 {
             guard book > 1, tr.lastChapter(book - 1) > 0 else { return }
             book -= 1; chapter = tr.lastChapter(book)
@@ -1432,7 +1448,7 @@ final class AppState: ObservableObject {
             let ns = v.split(separator: "-").compactMap { Int($0) }
             guard let a = ns.first else { return "select needs a verse number" }
             selStart = min(a, ns.last ?? a); selEnd = max(a, ns.last ?? a)
-        case "chapter": stepChapter(Int(v) ?? 1)
+        case "chapter": stepChapter(min(max(Int(v) ?? 1, -1), 1))      // one chapter either way; a huge number can't overflow
         case "showselected":
             guard let p = preview else { return "pick a verse first" }
             show(p)

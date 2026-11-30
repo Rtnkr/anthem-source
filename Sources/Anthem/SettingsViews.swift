@@ -233,13 +233,27 @@ struct LinkSettings: View {
                 Toggle("", isOn: $state.settings.link).labelsHidden().toggleStyle(.switch).disabled(!state.isPro)
             }
             if !state.isPro { ProNote(text: "Linking Macs requires Anthem Pro.") }
+            SettingRow(title: "Pairing code", detail: "Type the same code on every Mac you want to link. Devices without it can't change your screens.",
+                       info: "Each Mac starts with its own code, so nothing links until you pair them. Change the code if someone you don't trust has seen it.") {
+                HStack {
+                    TextField("", text: Binding(get: { state.settings.linkCode },
+                                                set: { state.settings.linkCode = String($0.uppercased().filter { $0.isLetter || $0.isNumber }.prefix(12)) }))
+                        .textFieldStyle(.roundedBorder).font(.body.monospaced()).frame(width: 110)
+                        .accessibilityLabel("Pairing code")
+                    Button("New Code") { state.settings.linkCode = AppSettings.newCode() }
+                }
+            }
             VStack(alignment: .leading, spacing: 10) {
                 Text("This Mac: \(state.link.name)").font(.headline)
                 if !state.settings.link {
                     Text("Linking is off.").font(.body).foregroundStyle(UI.dim)
                 } else if state.link.peers.isEmpty {
-                    Text("Searching… Open Anthem on the other Mac, on the same network. If macOS asks about local network access, choose Allow.")
+                    Text("Searching… Open Anthem on the other Mac, on the same network, and give it the same pairing code. If macOS asks about local network access, choose Allow.")
                         .font(.body).foregroundStyle(UI.dim)
+                }
+                if state.settings.link, state.link.unpaired > 0 {
+                    Label("\(state.link.unpaired) other Anthem \(state.link.unpaired == 1 ? "Mac uses" : "Macs use") a different pairing code and won't link.",
+                          systemImage: "exclamationmark.triangle").font(.callout).foregroundStyle(.orange)
                 }
                 ForEach(state.link.peers) { p in
                     HStack {
@@ -263,8 +277,12 @@ struct RemoteSettings: View {
     var body: some View {
         VStack(spacing: 0) {
             SettingRow(title: "Allow remote control", detail: "Phones, Stream Deck and lighting desks on this network.",
-                       info: "The phone and web remote need the key in the link. OSC has no key, so anyone on the network can send commands while this is on.") {
+                       info: "The phone and web remote need the key in the link. OSC has no key, so it's only taken from this Mac and the trusted devices below.") {
                 Toggle("", isOn: $state.settings.remoteControl).labelsHidden().toggleStyle(.switch)
+            }
+            SettingRow(title: "Trusted OSC devices", detail: "OSC from this Mac (Companion, Stream Deck) always works. Add other devices by address, e.g. 192.168.1.20, 192.168.1.21.") {
+                TextField("None", text: $state.settings.oscTrusted).textFieldStyle(.roundedBorder).frame(width: 220)
+                    .accessibilityLabel("Trusted OSC device addresses")
             }
             SettingRow(title: "Pads (Logic Pro / MainStage)", detail: "Sends the live song's key to the Mac running the pads. Turn this on on that Mac.",
                        info: "Choose “Anthem” as a MIDI input. Held note: plays the key's root note (C2 = 36) until the next song, for Logic Pro pads. Program Change: 0 = C … 11 = B, for MainStage patches. Songs need a key set in the song editor.") {

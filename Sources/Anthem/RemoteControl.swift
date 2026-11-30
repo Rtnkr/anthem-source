@@ -23,6 +23,7 @@ final class RemoteControl: ObservableObject {
     private var http: NWListener?
     private var oscPort: UInt16 = 0, httpPort: UInt16 = 0
     private var key = ""
+    private var trusted: Set<String> = []
     private var openHTTP = 0
     /// Connections waiting on a slow AI request (a graphic takes a few seconds), spared the 5-second cut-off.
     private var slow = Set<ObjectIdentifier>()
@@ -31,8 +32,9 @@ final class RemoteControl: ObservableObject {
                           "nextslide", "prevslide", "alert", "hidealert",
                           "plan", "slide", "browse", "select", "chapter", "showselected", "toggleclear"]
 
-    func configure(enabled: Bool, oscPort: Int, httpPort: Int, key: String) {
+    func configure(enabled: Bool, oscPort: Int, httpPort: Int, key: String, trusted: String = "") {
         self.key = key     // a changed key applies at once, without restarting the listeners
+        self.trusted = Set(trusted.split(whereSeparator: { $0 == "," || $0.isWhitespace }).map { Self.normalised(String($0)) })
         let o = UInt16(clamping: oscPort), h = UInt16(clamping: httpPort)
         if enabled, osc != nil, http != nil, o == self.oscPort, h == self.httpPort { return }
         stop()
@@ -69,10 +71,26 @@ final class RemoteControl: ObservableObject {
 
     // MARK: OSC
 
+    /// "::ffff:192.168.1.5%en0" → "192.168.1.5", so the trusted list can hold plain addresses.
+    static func normalised(_ host: String) -> String {
+        var h = host.split(separator: "%").first.map(String.init) ?? host
+        if h.lowercased().hasPrefix("::ffff:") { h = String(h.dropFirst(7)) }
+        return h.lowercased()
+    }
+
+    /// OSC has no key: it's taken from this Mac (Companion, Stream Deck software) and from the trusted addresses only.
+    func oscAllowed(from endpoint: NWEndpoint) -> Bool {
+        guard case .hostPort(let host, _) = endpoint else { return false }
+        let h = Self.normalised("\(host)")
+        return h == "127.0.0.1" || h == "::1" || h == "localhost" || trusted.contains(h)
+    }
+
     private func receiveOSC(_ conn: NWConnection) {
+        let allowed = oscAllowed(from: conn.endpoint)
+        if !allowed { Log.write("remote osc from \(conn.endpoint) ignored: not this Mac or a trusted address") }
         conn.receiveMessage { [weak self] data, _, _, error in
             MainActor.assumeIsolated {
-                if let data, data.count <= 1024, let (address, args) = OSC.parse(data) { self?.handleOSC(address, args) }
+                if allowed, let data, data.count <= 1024, let (address, args) = OSC.parse(data) { self?.handleOSC(address, args) }
                 if error == nil { self?.receiveOSC(conn) } else { conn.cancel() }
             }
         }
@@ -104,7 +122,8 @@ final class RemoteControl: ObservableObject {
     }
 
     // An AI graphic's HTML or a long song can be a few hundred KB.
-    private static let headerLimit = 8_192, requestLimit = 8_192 + 1_048_576
+    private static let headerLimit = 8_192, requestLimit = 8_192 + maxBody
+    nonisolated static let maxBody = 1_048_576
 
     private func receiveHTTP(_ conn: NWConnection, buffer: Data) {
         conn.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
@@ -260,7 +279,8 @@ struct HTTPRequest {
             return kv.count == 2 ? (kv[0].lowercased(), kv[1].trimmingCharacters(in: .whitespaces)) : nil
         }
         let fields = Dictionary(pairs, uniquingKeysWith: { $1 })
-        let length = fields["content-length"].flatMap { Int($0) } ?? 0
+        // A negative or absurd length is a broken (or hostile) request, not a crash: treat it as no body.
+        let length = min(max(fields["content-length"].flatMap { Int($0) } ?? 0, 0), RemoteControl.maxBody)
         let body = data[split.upperBound...]
         guard body.count >= length else { return nil }
         method = String(first[0]).uppercased()

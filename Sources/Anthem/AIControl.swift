@@ -309,9 +309,19 @@ final class AIGraphic: NSObject, WKNavigationDelegate {
         g.done = done
         running.append(g)
         g.web.navigationDelegate = g
-        g.web.loadHTMLString(html, baseURL: nil)
+        // Pictures and fonts may come from the web over https, but the page can't call out (fetch, XHR, sockets) or reach
+        // plain-http addresses such as devices on the church network.
+        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; font-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline'; connect-src 'none'; frame-src 'none'; form-action 'none'">"#
+        g.web.loadHTMLString(policy + html, baseURL: nil)
         // shortcut: a page whose pictures never finish loading is drawn as-is after 15 s.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { g.snap() } }
+    }
+
+    /// Only the page itself loads: links, redirects and scripted navigation elsewhere are refused.
+    nonisolated func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        let url = action.request.url?.absoluteString ?? ""
+        let allow = url.hasPrefix("about:") || url.hasPrefix("data:")
+        MainActor.assumeIsolated { decisionHandler(allow ? .allow : .cancel) }      // WebKit calls this on the main thread
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {

@@ -180,17 +180,20 @@ enum SlideImport {
     /// Keynote opens .pptx/.ppt/.key and exports a PDF (macOS asks once for permission to control Keynote).
     static func keynoteToPDF(_ url: URL) async -> URL? {
         let out = dir.appendingPathComponent(UUID().uuidString + ".pdf")
+        // The paths travel as arguments, never inside the script text, so no file name can change what the script does.
         let script = """
-        tell application "Keynote"
-            set d to open (POSIX file "\(url.path.replacingOccurrences(of: "\"", with: "\\\""))")
-            export d to (POSIX file "\(out.path)") as PDF
-            close d saving no
-        end tell
+        on run argv
+            tell application "Keynote"
+                set d to open (POSIX file (item 1 of argv))
+                export d to (POSIX file (item 2 of argv)) as PDF
+                close d saving no
+            end tell
+        end run
         """
         return await Task.detached {
             let p = Process()
             p.executableURL = URL(fileURLWithPath: "/usr/bin/osascript")
-            p.arguments = ["-e", script]
+            p.arguments = ["-e", script, url.path, out.path]
             p.standardError = FileHandle.nullDevice
             guard (try? p.run()) != nil else { return nil }
             p.waitUntilExit()

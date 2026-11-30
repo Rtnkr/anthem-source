@@ -56,6 +56,10 @@ extension AppState {
             // This Mac keeps its own microphone, remote key, folders and look.
             s.remoteKey = settings.remoteKey; s.mediaFolder = settings.mediaFolder; s.logoFile = settings.logoFile
             s.stage = settings.stage; s.speech.deviceUID = settings.speech.deviceUID; s.speech.gainDB = settings.speech.gainDB
+            // …and its own network and pad setup: a shared file must never open ports, link Macs or start pads here.
+            s.link = settings.link; s.linkCode = settings.linkCode; s.remoteControl = settings.remoteControl
+            s.oscPort = settings.oscPort; s.httpPort = settings.httpPort; s.oscTrusted = settings.oscTrusted
+            s.padMIDI = settings.padMIDI; s.padMode = settings.padMode; s.padCC = settings.padCC; s.padOctave = settings.padOctave
             settings = s
         }
     }

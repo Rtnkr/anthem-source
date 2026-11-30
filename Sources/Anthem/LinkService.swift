@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Network
 
@@ -37,6 +38,23 @@ final class LinkService: ObservableObject {
     @Published private(set) var peers: [Peer] = []
     @Published private(set) var running = false
     var onReceive: ((LinkState) -> Void)?
+
+    /// Macs link only when they share this code (Settings › Linked Macs). Every message is signed with it, so a device on
+    /// the network that doesn't know it can't change what the screens show.
+    var code = "" {
+        didSet {
+            guard code != oldValue else { return }
+            key = Self.key(for: code)
+            if running { stop(); start() }       // reconnect everyone under the new code
+        }
+    }
+    private var key = LinkService.key(for: "")
+    static func key(for code: String) -> SymmetricKey {
+        SymmetricKey(data: SHA256.hash(data: Data(("anthem-link:" + code.uppercased().filter { !$0.isWhitespace }).utf8)))
+    }
+    /// Other Anthem Macs that answered with a different code, so the operator can see why they don't link.
+    @Published private(set) var unpaired = 0
+    private var rejected = Set<ObjectIdentifier>()
 
     let instance = UUID().uuidString
     let name = Host.current().localizedName ?? "Mac"
@@ -85,7 +103,7 @@ final class LinkService: ObservableObject {
         listener?.cancel(); listener = nil
         browser?.cancel(); browser = nil
         connections.forEach { $0.cancel() }
-        connections = []; peerOf = [:]; peers = []
+        connections = []; peerOf = [:]; peers = []; rejected = []; unpaired = 0
     }
 
     /// Called whenever this Mac's live state may have changed (including after applying a peer's state,
@@ -132,12 +150,13 @@ final class LinkService: ObservableObject {
     }
 
     private func drop(_ c: NWConnection) {
+        if rejected.remove(ObjectIdentifier(c)) != nil { unpaired = rejected.count }
         if let peer = peerOf.removeValue(forKey: ObjectIdentifier(c)) { peers.removeAll { $0.id == peer } }
         connections.removeAll { $0 === c }
         c.cancel()
     }
 
-    // MARK: Messages (4-byte length + JSON)
+    // MARK: Messages (4-byte length + 32-byte HMAC-SHA256 of the JSON + JSON)
 
     private func message() -> LinkMessage {
         LinkMessage(from: instance, name: name, at: changedAt, listening: listening, state: state)
@@ -150,8 +169,9 @@ final class LinkService: ObservableObject {
 
     private func send(_ m: LinkMessage, on c: NWConnection) {
         guard let body = try? JSONEncoder().encode(m) else { return }
-        var len = UInt32(body.count).bigEndian
+        var len = UInt32(body.count + 32).bigEndian
         var frame = Data(bytes: &len, count: 4)
+        frame.append(Data(HMAC<SHA256>.authenticationCode(for: body, using: key)))
         frame.append(body)
         c.send(content: frame, completion: .contentProcessed { _ in })
     }
@@ -162,11 +182,18 @@ final class LinkService: ObservableObject {
                 guard let self, let c else { return }
                 guard error == nil, !done, let head, head.count == 4 else { self.drop(c); return }
                 let len = Int(head.reduce(UInt32(0)) { $0 << 8 | UInt32($1) })
-                guard len > 0, len < 4_000_000 else { self.drop(c); return }
-                c.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak c] body, _, _, error in
+                guard len > 32, len < 4_000_000 else { self.drop(c); return }
+                c.receive(minimumIncompleteLength: len, maximumLength: len) { [weak self, weak c] frame, _, _, error in
                     MainActor.assumeIsolated {
                         guard let self, let c else { return }
-                        guard error == nil, let body, let m = try? JSONDecoder().decode(LinkMessage.self, from: body) else { self.drop(c); return }
+                        guard error == nil, let frame, frame.count == len else { self.drop(c); return }
+                        let mac = frame.prefix(32), body = frame.dropFirst(32)
+                        guard HMAC<SHA256>.isValidAuthenticationCode(mac, authenticating: body, using: self.key) else {
+                            // Another Anthem with a different code (or not Anthem at all): ignore it, keep listening, count it once.
+                            if self.rejected.insert(ObjectIdentifier(c)).inserted { self.unpaired = self.rejected.count; Log.write("link: message with the wrong code ignored") }
+                            self.receive(on: c); return
+                        }
+                        guard let m = try? JSONDecoder().decode(LinkMessage.self, from: body) else { self.drop(c); return }
                         self.handle(m, from: c)
                         self.receive(on: c)
                     }
@@ -179,7 +206,8 @@ final class LinkService: ObservableObject {
         peerOf[ObjectIdentifier(c)] = m.from
         let peer = Peer(id: m.from, name: m.name, listening: m.listening, seen: Date())
         if let i = peers.firstIndex(where: { $0.id == m.from }) { peers[i] = peer } else { peers.append(peer) }
-        guard m.at > changedAt, m.state != state else { return }
+        // A clock far ahead would win every "newest wins" comparison from then on: ignore such a message's state.
+        guard m.at > changedAt, m.at < Date().timeIntervalSince1970 + 120, m.state != state else { return }
         changedAt = m.at
         state = m.state
         onReceive?(m.state)
