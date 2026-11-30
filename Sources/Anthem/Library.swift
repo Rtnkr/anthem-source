@@ -89,9 +89,42 @@ final class LibraryStore: ObservableObject {
     }
 
     private func url(_ name: String) -> URL { AppPaths.supportDir.appendingPathComponent(name) }
-    private func load<T: Decodable>(_ name: String) -> T? { AppPaths.loadJSON(T.self, from: url(name)) }
+    private func load<T: Decodable>(_ name: String) -> T? {
+        let value = AppPaths.loadJSON(T.self, from: url(name))
+        // Still there but unreadable (not set aside as damaged): never write over it from an empty library.
+        if value == nil, FileManager.default.fileExists(atPath: url(name).path) {
+            protected.insert(name)
+            Log.write("\(name) exists but couldn't be read; Anthem won't save over it")
+        }
+        return value
+    }
+
+    /// Typing in the lyrics editor changes the library on every keystroke: saves wait for a short pause and the
+    /// file is written off the main thread, so the projectors never stall on disk.
+    private var pending: [String: DispatchWorkItem] = [:]
+    private var protected: Set<String> = []
+    private static let disk = DispatchQueue(label: "anthem.library.save")
+
     private func save<T: Encodable>(_ value: T, _ name: String) {
-        guard loaded, let data = try? JSONEncoder().encode(value) else { return }
-        try? data.write(to: url(name), options: .atomic)
+        guard loaded, !protected.contains(name) else { return }
+        pending[name]?.cancel()
+        let item = DispatchWorkItem { [weak self] in MainActor.assumeIsolated { self?.write(value, name) } }
+        pending[name] = item
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4, execute: item)
+    }
+
+    private func write<T: Encodable>(_ value: T, _ name: String) {
+        pending[name] = nil
+        guard let data = try? JSONEncoder().encode(value) else { return }
+        let url = url(name)
+        Self.disk.async {
+            do { try data.write(to: url, options: .atomic) } catch { Log.write("\(name) could not be saved: \(error)") }
+        }
+    }
+
+    /// Writes anything still waiting, and waits for it (on quit).
+    func flush() {
+        for item in Array(pending.values) { item.perform() }
+        Self.disk.sync {}
     }
 }

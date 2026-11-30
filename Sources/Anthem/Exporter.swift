@@ -89,6 +89,7 @@ enum Exporter {
         let panel = NSSavePanel()
         panel.nameFieldStringValue = suggestedName
         panel.allowedContentTypes = [type]
-        if panel.runModal() == .OK, let url = panel.url { try? data.write(to: url) }
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        do { try data.write(to: url, options: .atomic) } catch { NSAlert(error: error).runModal() }
     }
 }

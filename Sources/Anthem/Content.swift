@@ -66,17 +66,20 @@ enum SessionStore {
 
     static func loadAll() -> [SermonSession] {
         let files = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-        let decoder = JSONDecoder()
+        // A sermon file that can't be read is set aside (kept beside the others), never skipped and later overwritten.
         return files.filter { $0.pathExtension == "json" }
-            .compactMap { try? decoder.decode(SermonSession.self, from: Data(contentsOf: $0)) }
+            .compactMap { AppPaths.loadJSON(SermonSession.self, from: $0) }
             .sorted { $0.started > $1.started }
     }
 
     static func save(_ s: SermonSession) {
-        if let data = try? JSONEncoder().encode(s) { try? data.write(to: dir.appendingPathComponent("\(s.id).json")) }
+        do { try JSONEncoder().encode(s).write(to: dir.appendingPathComponent("\(s.id).json"), options: .atomic) }
+        catch { Log.write("sermon \(s.id) could not be saved: \(error)") }
     }
 
+    /// Deleted sermons go to the Trash, so a wrong click can be undone in Finder.
     static func delete(_ s: SermonSession) {
-        try? FileManager.default.removeItem(at: dir.appendingPathComponent("\(s.id).json"))
+        let url = dir.appendingPathComponent("\(s.id).json")
+        do { try FileManager.default.trashItem(at: url, resultingItemURL: nil) } catch { try? FileManager.default.removeItem(at: url) }
     }
 }

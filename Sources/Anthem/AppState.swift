@@ -413,7 +413,7 @@ final class AppState: ObservableObject {
         speech.onTelugu = { [weak self] words in self?.ingestTelugu(words) }
         speech.onTeluguPause = { [weak self] in self?.finishTeluguUtterance() }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.persistCurrent() }
+            MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush() }
         }
         // Displays come and go, and the operator window may move to another screen: outputs follow in both cases.
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
@@ -1537,8 +1537,8 @@ final class AppState: ObservableObject {
 
     // MARK: Sermons
 
-    func newSession() {
-        persistCurrent()
+    func newSession(keepingCurrent: Bool = true) {
+        if keepingCurrent { persistCurrent() }
         if speech.isListening { toggleListening() }
         let fresh = SermonSession(title: Self.defaultTitle())
         sessions.insert(fresh, at: 0)
@@ -1565,7 +1565,7 @@ final class AppState: ObservableObject {
         guard let s = sessions.first(where: { $0.id == id }) else { return }
         SessionStore.delete(s)
         sessions.removeAll { $0.id == id }
-        if id == currentID { newSession() }
+        if id == currentID { newSession(keepingCurrent: false) }     // the deleted sermon must not be saved again as "Untitled"
     }
 
     func generateNotes(for id: UUID) {

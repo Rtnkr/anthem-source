@@ -4,6 +4,7 @@ import UniformTypeIdentifiers
 struct SermonsView: View {
     @EnvironmentObject var state: AppState
     @State private var selection: UUID?
+    @State private var deleting: UUID?
 
     var body: some View {
         HSplitView {
@@ -16,9 +17,14 @@ struct SermonsView: View {
                     Text(when(s.started)).font(.caption).foregroundStyle(.secondary)
                 }
                 .tag(s.id)
-                .contextMenu { Button("Delete", role: .destructive) { state.delete(s.id) } }
+                .contextMenu { Button("Delete…", role: .destructive) { deleting = s.id } }
             }
             .frame(minWidth: 220, maxWidth: 280)
+            .confirmationDialog("Delete this sermon?", isPresented: Binding(get: { deleting != nil }, set: { if !$0 { deleting = nil } })) {
+                Button("Move to Trash", role: .destructive) { if let id = deleting { state.delete(id) }; deleting = nil }
+            } message: {
+                Text("Its transcript and notes go to the Trash, so you can still get them back from Finder.")
+            }
             .safeAreaInset(edge: .bottom) {
                 Button { state.newSession() } label: { Label("New Sermon", systemImage: "plus") }.padding(8)
             }
