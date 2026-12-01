@@ -9,8 +9,8 @@ let package = Package(
         .package(url: "https://github.com/FluidInference/FluidAudio.git", exact: "0.17.7"),
         // In-app updates from GitHub Releases (EdDSA-signed appcast; no Apple Developer Program needed).
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.10.0"),
-        // Runs the Telugu speech model (AI4Bharat IndicConformer, MIT) on-device. MIT.
-        .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", exact: "1.19.2")
+        // Runs the Telugu speech model (AI4Bharat IndicConformer, MIT) on-device. MIT. Vendored: the upstream repo and binaries are gone.
+        .package(path: "Vendor/onnxruntime-swift-package-manager")
     ],
     targets: [
         .executableTarget(name: "Anthem",

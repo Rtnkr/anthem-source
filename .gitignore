@@ -19,3 +19,4 @@ tools/asr-lab/models/
 # App bundles built before the rename
 Euthus.app
 Euthus-AI-Test.app
+Vendor/onnxruntime-swift-package-manager/binaries/
