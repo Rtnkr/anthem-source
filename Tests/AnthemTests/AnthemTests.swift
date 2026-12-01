@@ -77,49 +77,11 @@ final class SyncTests: XCTestCase {
 }
 
 final class SelfChecks: XCTestCase {
-    func testPadKeys() {
-        XCTAssertEqual(PadMIDI.program(forKey: "C"), 0)
-        XCTAssertEqual(PadMIDI.program(forKey: "Bb"), 10)
-        XCTAssertEqual(PadMIDI.program(forKey: "F#m"), 6)
-        XCTAssertEqual(PadMIDI.program(forKey: "Cb"), 11)
-        XCTAssertNil(PadMIDI.program(forKey: "H"))
-        XCTAssertNil(PadMIDI.program(forKey: nil))
-    }
-
     // The checks the app already carried, now run on every change instead of only by hand.
     func testServicePlan() { XCTAssertTrue(ServicePlan.selfTest()) }
     func testChordPro() { XCTAssertTrue(ChordPro.selfTest()) }
     func testIndianLanguageMapping() { XCTAssertTrue(IndicSpeech.selfTest()) }
     func testLicence() { XCTAssertTrue(Licence.selfTest()) }
-}
-
-final class PadTests: XCTestCase {
-    func testKeyFromFileName() {
-        XCTAssertEqual(PadPlayer.key(forFileName: "C.wav"), 0)
-        XCTAssertEqual(PadPlayer.key(forFileName: "Pad C#.m4a"), 1)
-        XCTAssertEqual(PadPlayer.key(forFileName: "Worship Pad - Db.aif"), 1)
-        XCTAssertEqual(PadPlayer.key(forFileName: "F sharp.wav"), 6)
-        XCTAssertEqual(PadPlayer.key(forFileName: "Em pad.wav"), 4)
-        XCTAssertEqual(PadPlayer.key(forFileName: "A Warm Pad - E.wav"), 4, "the last key word wins")
-        XCTAssertEqual(PadPlayer.key(forFileName: "Bb.mp3"), 10)
-        XCTAssertNil(PadPlayer.key(forFileName: "Warm pad.wav"))
-    }
-
-    func testKeyFromChords() {
-        XCTAssertEqual(PadPlayer.key(fromChords: "[G]Amazing [C]grace how [G]sweet the [D]sound"), 7)
-        XCTAssertEqual(PadPlayer.key(fromChords: "Verse 1:\nD    A    Bm   G\nWords here\nD    A    G"), 2)
-        XCTAssertEqual(PadPlayer.key(fromChords: "[Chorus]\n[F#m]Words [D]more"), 6, "a section label isn't a chord; ties go to the first chord")
-        XCTAssertNil(PadPlayer.key(fromChords: "Just words\nno chords"))
-    }
-
-    /// The built-in pad's sound (General MIDI Warm Pad) is in the instrument bank every Mac ships with.
-    func testBuiltInPadSoundLoads() throws {
-        let engine = AVAudioEngine(), sampler = AVAudioUnitSampler()
-        engine.attach(sampler)
-        engine.connect(sampler, to: engine.mainMixerNode, format: nil)
-        let bank = URL(fileURLWithPath: "/System/Library/Components/CoreAudio.component/Contents/Resources/gs_instruments.dls")
-        XCTAssertNoThrow(try sampler.loadSoundBankInstrument(at: bank, program: 89, bankMSB: UInt8(kAUSampler_DefaultMelodicBankMSB), bankLSB: UInt8(kAUSampler_DefaultBankLSB)))
-    }
 }
 
 final class SyncDeletionTests: XCTestCase {

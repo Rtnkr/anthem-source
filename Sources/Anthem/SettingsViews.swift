@@ -294,7 +294,6 @@ struct RemoteSettings: View {
                 }
                 .font(.callout).padding(.horizontal, 24).padding(.vertical, 8)
             }
-            PadSettings()
             SettingRow(title: "Ports", detail: state.remote.summary) {
                 HStack {
                     Text("OSC").font(.callout).foregroundStyle(UI.dim)

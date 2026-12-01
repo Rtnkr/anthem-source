@@ -10,7 +10,6 @@ struct LinkState: Codable, Equatable {
     var blackout = false
     var cleared: Bool?      // optional so a Mac on the previous build still decodes our messages
     var alert: String?
-    var padKey: Int?        // key of the song on Program (0 = C … 11 = B), so the Mac with MainStage can play the pad
     var translation = ""
 }
 

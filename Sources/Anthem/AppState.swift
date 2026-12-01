@@ -228,13 +228,6 @@ final class AppState: ObservableObject {
     let ndi = NDIBroadcaster()
     let link = LinkService()
     let remote = RemoteControl()
-    private let padMIDI = PadMIDI()
-    /// "builtin" and "files" pads play inside Anthem; the other modes send MIDI to a DAW.
-    private let padPlayer = PadPlayer()
-    private var padPlaysHere: Bool { settings.padMode == "builtin" || settings.padMode == "files" }
-    @Published var padStatus = "Nothing sent yet"
-    private var padKey: Int?, padSent: Int?
-    private var padFlip: Task<Void, Never>?
     let sync = SyncService()
     /// A .anthem file opened and waiting for the operator to pick what to bring in (the Import sheet).
     @Published var importing: AnthemPackage?
@@ -444,7 +437,7 @@ final class AppState: ObservableObject {
             pkLastAction = 0; pkPrev = []; pkLastTail = ""; teUtter = []
         }
         NotificationCenter.default.addObserver(forName: NSApplication.willTerminateNotification, object: nil, queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush(); self?.releasePad() }
+            MainActor.assumeIsolated { self?.persistCurrent(); self?.library.flush() }
         }
         // Displays come and go, and the operator window may move to another screen: outputs follow in both cases.
         for name in [NSApplication.didChangeScreenParametersNotification, NSWindow.didChangeScreenNotification] {
@@ -453,8 +446,6 @@ final class AppState: ObservableObject {
                 MainActor.assumeIsolated { self?.applyOutputs() }
             }
         }
-        // The "Anthem" MIDI input exists from launch, so a DAW opened afterwards lists it straight away.
-        if settings.padMIDI, !padPlaysHere, DebugSnapshot.path == nil { padMIDI.prepare() }
         windows.onWaiting = { [weak self] titles in if self?.outputsWaiting != titles { self?.outputsWaiting = titles } }
         installKeyMonitor()
         if DebugSnapshot.path == nil { Task { await speech.prepareModel() } }
@@ -481,13 +472,6 @@ final class AppState: ObservableObject {
         speech.settings = settings.speech
         if settings.speech.gainDB != old.speech.gainDB { speech.setGain(settings.speech.gainDB) }
         if settings.primaryTranslation != old.primaryTranslation { selectedID = settings.primaryTranslation }
-        // Pads switched off, or their message type, controller or octave changed: release the old pad first.
-        padPlayer.volume = Float(settings.padVolume)
-        if settings.padMIDI != old.padMIDI || settings.padMode != old.padMode || settings.padCC != old.padCC || settings.padOctave != old.padOctave
-            || settings.padFolder != old.padFolder || settings.padOutputUID != old.padOutputUID || settings.padChannel != old.padChannel {
-            releasePad(using: old)
-            if settings.padMIDI { sendPad() }
-        }
         link.code = settings.linkCode
         if settings.link != old.link, DebugSnapshot.path == nil { settings.link && isPro ? link.start() : link.stop() }
         remote.configure(enabled: settings.remoteControl, oscPort: settings.oscPort, httpPort: settings.httpPort, key: settings.remoteKey, trusted: settings.oscTrusted)
@@ -1307,92 +1291,18 @@ final class AppState: ObservableObject {
 
     func addToQueue(_ ref: VerseRef) { queue.append(QueueItem(content: .verse(ref), title: ref.label)) }
 
-    /// A song going live notes its key; a song with no key leaves the pad as it was.
-    private func notePadKey(for owner: UUID) {
-        guard let item = plan.first(where: { $0.id == owner }), item.kind == .song,
-              let song = library.songs.first(where: { $0.id == item.refID }),
-              // No key typed in: the song's chords say which key it's in.
-              let k = PadMIDI.program(forKey: song.key) ?? PadPlayer.key(fromChords: song.lyrics) else { return }
-        padKey = k
-        sendPad()
-    }
-
-    private func emitPad(_ k: Int) {
-        if padPlaysHere {
-            let source: PadPlayer.Source = settings.padMode == "files" ? .files(settings.padFolder.map { URL(fileURLWithPath: $0) }) : .builtIn
-            padPlayer.volume = Float(settings.padVolume)
-            if let problem = padPlayer.play(key: k, source: source, outputUID: settings.padOutputUID, firstChannel: settings.padChannel) {
-                padStatus = problem; Log.write("pad: \(problem)"); return
-            }
-            padSent = k
-            padStatus = "Playing \(PadPlayer.names[k])"
-            return
-        }
-        switch settings.padMode {
-        case "note": padMIDI.play(key: k, octave: settings.padOctave, replacing: padSent)
-        case "program": padMIDI.send(program: k)
-        default: padMIDI.solo(key: k, base: settings.padCC, replacing: padSent)
-        }
-        padSent = k
-        if let e = padMIDI.setupError { padStatus = e; return }
-        padStatus = "Sent \(settings.padMode == "cc" ? "CC \(settings.padCC + k) = 127" : settings.padMode == "note" ? "note on" : "Program \(k)") · IAC Driver \(padMIDI.hasIAC ? "found, sent" : "not found")"
-    }
-
-    /// Settings → Pad test buttons: sends a key now, so Logic can learn it or the pad can be checked without a song.
-    /// In Logic mode the key keeps flipping off/on for 8 s (ending on), so Logic can learn it after the operator switches windows.
-    func padTest(_ k: Int) {
-        emitPad(k)
-        padFlip?.cancel()
-        guard settings.padMode == "cc" else { return }
-        let n = settings.padCC + k
-        padFlip = Task { [padMIDI] in
-            for i in 0..<16 {
-                try? await Task.sleep(nanoseconds: 500_000_000)
-                if Task.isCancelled { return }
-                padMIDI.cc(n, i % 2 == 0 ? 0 : 127)
-            }
-        }
-    }
-
-    /// Output › Stop Pad: fades the pad out until the next song with a key goes live.
-    func stopPad() { releasePad(); padKey = nil }
-    var padIsOn: Bool { padSent != nil }
-
-    /// Lets go of whatever the pad is holding (note or Logic Solo), using the settings it was sent with.
-    func releasePad(using s: AppSettings? = nil) {
-        let s = s ?? settings
-        guard let k = padSent else { return }
-        padFlip?.cancel()
-        switch s.padMode {
-        case "builtin", "files": padPlayer.stop(); padStatus = "Stopped"
-        case "note": padMIDI.release(key: k, octave: s.padOctave)
-        case "cc": padMIDI.cc(s.padCC + k, 0)
-        default: break                                   // a Program Change holds nothing
-        }
-        padSent = nil
-    }
-
-    /// Sends the key once per change (not per verse). Runs on the Mac that has MainStage, whether the song went live here or on a linked Mac.
-    private func sendPad() {
-        guard settings.padMIDI, let k = padKey, k != padSent else { return }
-        emitPad(k)
-    }
-
     /// `owner`: the plan item these slides come from, when the caller knows it (double-click, the section loop).
     func present(slides: [Slide], at index: Int, owner: UUID? = nil) {
         // New slides belong to the selected plan item only if its song or deck is the one open; stepping keeps the owner.
         if let owner {
             if slides.map(\.body) != activeSlides.map(\.body) || owner != livePlanItemID { itemStart = Date() }
             livePlanItemID = owner
-            notePadKey(for: owner)
         } else if slides != activeSlides {
             if slides.map(\.body) != activeSlides.map(\.body) { itemStart = Date() }   // song order copies get new ids; same words = same item
             let item = plan.first { $0.id == planItemID }
             livePlanItemID = item.flatMap { ($0.kind == .song && tab == .songs && $0.refID == songID) || ($0.kind == .deck && tab == .slides && $0.refID == deckID)
                 || ($0.kind == .countdown && slides.first?.kind == .countdown)
                 || ($0.kind == .media && slides.count == 1 && slides.first?.media == $0.media) ? $0.id : nil }
-            // Take, double-click and slide clicks in Songs reach here without an owner: the pad still follows the song.
-            if let id = livePlanItemID { notePadKey(for: id) }
         }
         loopTask?.cancel()
         if let i = plan.firstIndex(where: { $0.id == livePlanItemID }) {
@@ -1566,7 +1476,7 @@ final class AppState: ObservableObject {
     private func publishLink() {
         guard link.running else { return }
         link.publish(LinkState(live: live, outputsLive: outputsLive, blackout: blackout, cleared: cleared, alert: alert,
-                               padKey: padKey, translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
+                               translation: linkedTranslationMissing ?? selectedID), listening: speech.isListening)
     }
 
     private func applyLinked(_ s: LinkState) {
@@ -1574,7 +1484,6 @@ final class AppState: ObservableObject {
             live = s.live
             if case .verse(let r)? = s.live { goTo(r); Log.write("linked: \(r.label) [\(s.translation)]") }
         }
-        if let k = s.padKey, k != padKey { padKey = k; sendPad() }
         if outputsLive != s.outputsLive { outputsLive = s.outputsLive }
         if blackout != s.blackout { blackout = s.blackout }
         if cleared != (s.cleared ?? false) { cleared = s.cleared ?? false }
