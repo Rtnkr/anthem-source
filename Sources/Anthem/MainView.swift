@@ -782,18 +782,14 @@ struct InspectorProminent: ViewModifier {
     }
 }
 
-/// What the operator must know at once during a service: a projector that's gone, or listening that has stopped
-/// working. Shown over the top of the window (never moving the layout) until it's fixed.
+/// What the operator must know at once during a service: listening that has stopped working, or library files that
+/// can't be saved. Shown over the top of the window (never moving the layout) until it's fixed.
 struct OperatorWarnings: View {
     @EnvironmentObject var state: AppState
     @ObservedObject var speech: SpeechEngine
 
     var body: some View {
         VStack(spacing: 6) {
-            if !state.outputsWaiting.isEmpty {
-                warning("Not showing: \(state.outputsWaiting.joined(separator: ", ")). Its display isn't connected. Plug it in, or pick another display in Outputs.",
-                        icon: "display.trianglebadge.exclamationmark")
-            }
             if speech.isListening, let p = speech.problem { warning(p, icon: "mic.slash") }
             if !state.library.unsaved.isEmpty {
                 warning("\(state.library.unsaved.joined(separator: ", ")) couldn't be read, so changes to them aren't being saved. Quit Anthem and check the Anthem folder in Application Support.",
