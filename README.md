@@ -35,9 +35,11 @@ swift build            # debug binary in .build/debug/Anthem
 ```
 
 Microsoft removed the onnxruntime Swift package and its binary downloads, so its source is vendored under
-`Vendor/`. The two prebuilt ONNX Runtime 1.19.2 xcframeworks (about 240 MB) are not in git: put
-`onnxruntime.xcframework` and `onnxruntime_extensions.xcframework` in
-`Vendor/onnxruntime-swift-package-manager/binaries/` before building.
+`Vendor/`. The two prebuilt ONNX Runtime 1.19.2 xcframeworks (about 240 MB) are not in git; before the first build run
+
+```
+sh tools/fetch-onnxruntime.sh   # downloads them from this repo's releases and checks their SHA-256
+```
 
 ## Licence
 

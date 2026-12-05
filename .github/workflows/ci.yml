@@ -9,7 +9,11 @@ jobs:
     runs-on: macos-26
     steps:
       - uses: actions/checkout@v4
+      - name: ONNX Runtime binaries
+        run: sh tools/fetch-onnxruntime.sh
       - name: Build
         run: swift build
       - name: Test
         run: swift test
+      - name: MCP connector self-test
+        run: sh checks/mcp-selftest.sh
