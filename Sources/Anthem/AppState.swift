@@ -506,6 +506,8 @@ final class AppState: ObservableObject {
 
     func toggleListening() {
         Task {
+            if speech.isStopping { return }                  // already shutting down: a click now would only race it
+            if speech.isStarting { await speech.stop(); return }   // second click while starting = cancel
             if speech.isListening {
                 await speech.stop()
                 persistCurrent()

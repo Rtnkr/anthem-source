@@ -1,3 +1,4 @@
+import AppKit
 import AVFoundation
 import AudioToolbox
 import Speech
@@ -15,6 +16,7 @@ final class AudioPipe: @unchecked Sendable {
     private var gain: Float = 1
     private var smoothed: Float = 0
     private var secondsFed = 0.0
+    private var lastSignalAt = Date()                    // last time the mic delivered any sound (even room noise)
 
     var onLevel: (@Sendable (Float) -> Void)?
     var onDiag: (@Sendable (String) -> Void)?
@@ -32,8 +34,13 @@ final class AudioPipe: @unchecked Sendable {
         pkConverter = nil
         gain = Float(pow(10, gainDB / 20))
         secondsFed = 0
+        lastSignalAt = Date()
         lock.unlock()
     }
+
+    /// Seconds since the mic last delivered any sound. A live mic always has room noise, so a long stretch of
+    /// exact silence (or no buffers at all) means the input has stalled.
+    var secondsSinceSignal: Double { lock.lock(); defer { lock.unlock() }; return Date().timeIntervalSince(lastSignalAt) }
 
     func setSink(_ f: (@Sendable ([Float]) -> Void)?) { lock.lock(); sink = f; lock.unlock() }
     func setGain(db: Double) { lock.lock(); gain = Float(pow(10, db / 20)); lock.unlock() }
@@ -89,6 +96,7 @@ final class AudioPipe: @unchecked Sendable {
                 sum += p[i] * p[i]
             }
             let rms = n > 0 ? (sum / Float(n)).squareRoot() : 0
+            if rms > 0.000_01 { lock.lock(); lastSignalAt = Date(); lock.unlock() }
             let db = 20 * log10(max(rms, 0.000_01))
             let level = max(0, min(1, (db + 60) / 60))
             smoothed = max(level, smoothed * 0.85)
@@ -196,6 +204,12 @@ final class SpeechEngine: ObservableObject {
     @Published var pkCommitted = ""       // Parakeet: settled words
     @Published var pkTail = ""            // Parakeet: words still subject to change
     @Published var meterRunning = false
+    /// Listen was clicked and the recogniser is still getting ready / is shutting down. Clicks in between never start a second session.
+    @Published var isStarting = false
+    @Published var isStopping = false
+    private var cancelStart = false
+    private var watchdog: Task<Void, Never>?
+    private var recoveries: [Date] = []
 
     /// Apple: fires on every recognition update with the current phrase (volatile or final).
     var onUpdate: ((_ text: String, _ isFinal: Bool) -> Void)?
@@ -228,6 +242,57 @@ final class SpeechEngine: ObservableObject {
         pipe.onLevel = { [weak self] level in Task { @MainActor in self?.meter.value = level } }
         pipe.onDiag = { [weak self] line in Task { @MainActor in self?.log(line) } }
         pkObserver = pk.objectWillChange.sink { [weak self] _ in self?.objectWillChange.send() }
+        // The mic changed under us (device switched, Bluetooth, sample rate) or the Mac woke from sleep: rebuild it.
+        let nc = NotificationCenter.default
+        configObserver = nc.addObserver(forName: .AVAudioEngineConfigurationChange, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverMic("audio configuration changed") }
+        }
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(forName: NSWorkspace.didWakeNotification, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.recoverMic("Mac woke from sleep") }
+        }
+    }
+    private var configObserver: Any?
+    private var wakeObserver: Any?
+
+    /// Rebuilds the microphone while keeping the recognisers and the transcript running. Used by the watchdog and by
+    /// system notifications. Gives up (with a visible message) if it keeps failing, so it can never loop forever.
+    private func recoverMic(_ why: String) {
+        guard isListening || meterRunning else { return }
+        recoveries = recoveries.filter { Date().timeIntervalSince($0) < 60 }
+        guard recoveries.count < 4 else {
+            problem = "The microphone keeps stopping. Check the input in Settings → Audio, then press Listen again."
+            return
+        }
+        recoveries.append(Date())
+        log("mic recovery: \(why)")
+        engine.stop()
+        engine.inputNode.removeTap(onBus: 0)
+        do { try startEngine() } catch { problem = "The microphone couldn't restart. \(error.localizedDescription)"; log("mic recovery failed: \(error)") }
+    }
+
+    /// While listening, a mic that goes quiet for good (no sound at all for 4 s) is rebuilt; if it still delivers
+    /// nothing, say so instead of showing a calm "Listening".
+    private func startWatchdog() {
+        watchdog?.cancel()
+        watchdog = Task { [weak self] in
+            var warned = false
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(2))
+                guard let self, self.isListening else { return }
+                if self.pipe.secondsSinceSignal > 4 {
+                    if warned { continue }
+                    self.recoverMic("no sound for 4 s")
+                    try? await Task.sleep(for: .seconds(2.5))
+                    if self.isListening, self.pipe.secondsSinceSignal > 2.5 {
+                        self.problem = "Anthem can't hear the microphone. Check the input device in Settings → Audio."
+                        warned = true
+                    }
+                } else if warned || self.problem?.hasPrefix("Anthem can't hear") == true {
+                    warned = false
+                    if self.problem?.hasPrefix("Anthem can't hear") == true { self.problem = nil }
+                }
+            }
+        }
     }
 
     /// Seconds of audio heard since listening started. Both engines time their events against this clock.
@@ -260,7 +325,10 @@ final class SpeechEngine: ObservableObject {
     private func ensureMicAccess() async -> Bool {
         switch AVCaptureDevice.authorizationStatus(for: .audio) {
         case .authorized: return true
-        case .notDetermined: return await AVCaptureDevice.requestAccess(for: .audio)
+        case .notDetermined:
+            if await AVCaptureDevice.requestAccess(for: .audio) { return true }
+            problem = "Microphone access was declined. Turn it on in System Settings → Privacy & Security → Microphone."
+            return false
         default:
             problem = "Microphone access is off. Turn it on in System Settings → Privacy & Security → Microphone."
             return false
@@ -274,10 +342,10 @@ final class SpeechEngine: ObservableObject {
     /// cancellation won't start, we fall back step by step and say what was dropped.
     private func startEngine() throws {
         let wantDevice = settings.deviceUID.flatMap { uid in AudioDevices.inputs().first { $0.uid == uid } }
-        var plans: [(voiceProcessing: Bool, device: AudioInput?, note: String)] = [(settings.noiseCancellation, wantDevice, "")]
-        if settings.noiseCancellation { plans.append((false, wantDevice, "without noise cancellation")) }
+        // Voice processing ("noise cancellation") is never used: macOS lowers every other app's volume while it runs
+        // and it can hand back a stalled or silent input. The setting is kept only so old saved settings still decode.
+        var plans: [(voiceProcessing: Bool, device: AudioInput?, note: String)] = [(false, wantDevice, "")]
         if wantDevice != nil { plans.append((false, nil, "with the default microphone")) }
-        if plans.count == 1 && wantDevice == nil && !settings.noiseCancellation { /* nothing to fall back to */ }
         var lastError: Error?
         for (n, plan) in plans.enumerated() {
             engine.stop()
@@ -323,7 +391,7 @@ final class SpeechEngine: ObservableObject {
     // MARK: Microphone test
 
     func startMeter() async {
-        guard !isListening, !meterRunning, await ensureMicAccess() else { return }
+        guard !isListening, !isStarting, !meterRunning, await ensureMicAccess() else { return }
         problem = nil
         pipe.configure(target: nil, feed: nil, gainDB: settings.gainDB)
         do { try startEngine(); meterRunning = true } catch { problem = error.localizedDescription; return }
@@ -405,7 +473,9 @@ final class SpeechEngine: ObservableObject {
         // VC_LEGACY=1 tries the pre-macOS 26 path on a newer Mac.
         if #available(macOS 26, *), ProcessInfo.processInfo.environment["VC_LEGACY"] == nil {
             let transcriber = try await makeTranscriber()
-            let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber])
+            guard let format = await SpeechAnalyzer.bestAvailableAudioFormat(compatibleWith: [transcriber]) else {
+                throw NSError(domain: "Anthem", code: 3, userInfo: [NSLocalizedDescriptionKey: "Apple's recogniser has no audio format for this language."])
+            }
             let (stream, c) = AsyncStream.makeStream(of: AnalyzerInput.self)
             let analyzer = SpeechAnalyzer(modules: [transcriber])
             try await analyzer.setContext(makeContext())
@@ -440,10 +510,19 @@ final class SpeechEngine: ObservableObject {
                     self.appleResult(String(result.text.characters).trimmingCharacters(in: .whitespaces), result.isFinal)
                 }
             } catch {
-                self?.problem = "Transcription stopped. \(error.localizedDescription)"
                 self?.log("results error: \(error)")
+                self?.recoverApple(error)
             }
         }
+    }
+
+    /// Apple's analyzer ended with an error: restart the whole listen session once or twice rather than carrying on deaf.
+    private func recoverApple(_ error: Error) {
+        guard isListening, !isStarting, !isStopping else { return }
+        recoveries = recoveries.filter { Date().timeIntervalSince($0) < 60 }
+        guard recoveries.count < 4 else { problem = "Transcription stopped. \(error.localizedDescription)"; return }
+        recoveries.append(Date())
+        Task { await stop(); await start() }
     }
 
     // MARK: Parakeet transcription
@@ -503,7 +582,9 @@ final class SpeechEngine: ObservableObject {
     // MARK: Start / stop
 
     func start() async {
-        guard !isListening else { return }
+        guard !isListening, !isStarting, !isStopping else { return }
+        isStarting = true; cancelStart = false
+        defer { isStarting = false; cancelStart = false }
         stopMeter()
         problem = nil
         guard await ensureMicAccess() else { return }
@@ -530,6 +611,7 @@ final class SpeechEngine: ObservableObject {
             }
         }
         activeMode = usePK ? (useApple ? .both : .parakeet) : .apple
+        if cancelStart { status = "Idle"; return }
 
         do {
             status = "Preparing…"
@@ -545,6 +627,7 @@ final class SpeechEngine: ObservableObject {
                 appleFinish = apple?.finish
             }
             pipe.configure(target: apple?.format, feed: apple?.feed, gainDB: settings.gainDB)
+            if cancelStart { await teardown(); status = "Idle"; return }
             sinkPK = usePK; sinkTE = useTE
             if usePK { startParakeet() }
             if useTE { startTelugu() }
@@ -552,6 +635,7 @@ final class SpeechEngine: ObservableObject {
             // Listening must never be slowed by App Nap (Anthem behind other windows, or launched without one).
             napGuard = ProcessInfo.processInfo.beginActivity(options: [.userInitiated, .latencyCritical], reason: "Listening for scripture")
             isListening = true
+            startWatchdog()
             status = "Listening (\(activeMode == .both ? "Apple + Parakeet" : activeMode.rawValue))"
             log("listening started (\(settings.localeID)) mode=\(activeMode.rawValue) device=\(settings.deviceUID ?? "default") input=\(engine.inputNode.outputFormat(forBus: 0))")
         } catch {
@@ -562,7 +646,11 @@ final class SpeechEngine: ObservableObject {
     }
 
     func stop() async {
-        guard isListening else { return }
+        // Stop while still starting: ask the start to give up at its next checkpoint instead of racing it.
+        if isStarting { cancelStart = true; status = "Cancelling…"; return }
+        guard isListening, !isStopping else { return }
+        isStopping = true
+        defer { isStopping = false }
         isListening = false
         status = "Finishing…"
         await teardown()
@@ -572,6 +660,7 @@ final class SpeechEngine: ObservableObject {
     private var napGuard: NSObjectProtocol?
 
     private func teardown() async {
+        watchdog?.cancel(); watchdog = nil
         if let g = napGuard { ProcessInfo.processInfo.endActivity(g); napGuard = nil }
         pk.stop()
         te.stop()

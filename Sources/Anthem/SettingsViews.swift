@@ -118,9 +118,6 @@ struct AudioSettings: View {
             SettingRow(title: "Input level", detail: speech.problem ?? "") {
                 LiveLevelMeter(meter: speech.meter, bars: 20)
             }
-            SettingRow(title: "Noise cancellation", detail: "") {
-                Toggle("", isOn: $state.settings.speech.noiseCancellation).labelsHidden().toggleStyle(.switch)
-            }
             SettingRow(title: "Voice commands", detail: "") {
                 Toggle("", isOn: $state.settings.voiceCommands).labelsHidden().toggleStyle(.switch)
             }

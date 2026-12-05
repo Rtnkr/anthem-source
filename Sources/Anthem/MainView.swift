@@ -456,7 +456,8 @@ struct ListenControl: View {
         let on = state.speech.isListening
         HStack(spacing: 6) {
             Button { state.toggleListening() } label: {
-                Label(on ? "Listening" : "Listen", systemImage: on ? "record.circle.fill" : "mic")
+                Label(state.speech.isStarting ? "Starting…" : state.speech.isStopping ? "Stopping…" : on ? "Listening" : "Listen",
+                      systemImage: on ? "record.circle.fill" : "mic")
                     .foregroundStyle(on ? UI.live : .primary)
             }
             .labelStyle(.titleAndIcon)
@@ -486,7 +487,7 @@ struct TranscriptBar: View {
             VStack(spacing: 0) {
                 HStack(spacing: 10) {
                     Button { state.toggleListening() } label: {
-                        Label(speech.isListening ? "Stop" : "Listen",
+                        Label(speech.isStarting ? "Cancel" : speech.isStopping ? "Stopping…" : speech.isListening ? "Stop" : "Listen",
                               systemImage: speech.isListening ? "stop.circle.fill" : "mic.fill")
                             .foregroundStyle(speech.isListening ? UI.live : .green)
                             .font(.headline)
