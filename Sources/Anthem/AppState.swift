@@ -5,13 +5,12 @@ import SwiftUI
 
 @MainActor
 final class AppState: ObservableObject {
-    /// Where to look for Bibles before the operator picks a folder: the original toolkit folder, or the
-    /// "Anthem Bibles" folder the release zip carries (copied into Documents on a second Mac).
+    /// Where to look for Bibles before the operator picks a folder: Documents/Anthem Bibles (a saved folder setting wins).
     static var defaultFolder: String {
         let docs = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Documents")
         // "Euthus Bibles" and "VerseCast Bibles": folders copied into Documents under the app's older names.
-        let candidates = ["Church & Ministry/media-tool-kit-xml-bibles", "Anthem Bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
-        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[1]
+        let candidates = ["Anthem Bibles", "Euthus Bibles", "VerseCast Bibles"].map { docs.appendingPathComponent($0).path }
+        return candidates.first { FileManager.default.fileExists(atPath: $0) } ?? candidates[0]
     }
     static let outputIDs = ["main", "out2", "out3", "out4"]
     static let defaultOutputs: [String: OutputConfig] = [

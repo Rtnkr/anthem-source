@@ -53,6 +53,12 @@ enum DebugSnapshot {
             print(SharingSelfTest.run() ? "sharetest: all pass" : "sharetest: FAILURES"); fflush(stdout)
             NSApp.terminate(nil); return
         }
+        // `VC_BIBLETEST=1` checks the app's bundled Bibles against ALLOWED.txt; `VC_BIBLETEST=<repo>/Resources` checks the source tree.
+        if let spec = ProcessInfo.processInfo.environment["VC_BIBLETEST"] {
+            let dir = spec == "1" ? Bundle.main.resourceURL! : URL(fileURLWithPath: spec)
+            print(BibleLoader.allowlistTest(resources: dir) ? "bibletest: all pass" : "bibletest: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
         var waited = 0
         while state.translations.isEmpty || state.index == nil {
             try? await Task.sleep(for: .milliseconds(300))

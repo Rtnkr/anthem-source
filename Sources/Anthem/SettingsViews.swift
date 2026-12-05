@@ -61,7 +61,10 @@ struct ScriptureSettings: View {
                 ForEach(state.translations) { t in
                     HStack {
                         Text(t.id).font(.headline).frame(width: 70, alignment: .leading)
-                        Text(t.name).font(.body).foregroundStyle(UI.dim).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(t.name).font(.body).foregroundStyle(UI.dim).lineLimit(1)
+                            if let credit = BibleLoader.credits[t.id] { Text(credit).font(.caption).foregroundStyle(UI.dim).lineLimit(2) }
+                        }
                         Spacer()
                         Text("\(t.flat.count) verses").font(.subheadline).foregroundStyle(UI.dim)
                         Image(systemName: "checkmark.circle").foregroundStyle(.green)

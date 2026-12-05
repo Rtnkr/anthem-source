@@ -1,0 +1,9 @@
+# Every file in Resources/Bibles and Resources/Index must be listed here with its licence (VC_BIBLETEST checks).
+# Check the licence on the source's own copyright page first. Never add a commercial translation, or an index built from one.
+ALLOWED.txt	this list
+KJV.xml	public domain (https://ebible.org/eng-kjv2006/copyright.htm; Crown rights for printing in the UK)
+WEB.xml	public domain (https://ebible.org/eng-web/copyright.htm)
+BSB.xml	public domain (https://ebible.org/engbsb/copyright.htm)
+ASV.xml	public domain (https://ebible.org/eng-asv/copyright.htm)
+TEL-IRV.xml	CC BY-SA 4.0, © 2017, 2019 Bridge Connectivity Solutions (https://ebible.org/tel2017/copyright.htm)
+semantic-KJV-31100-r1.f16	derived from the public-domain KJV

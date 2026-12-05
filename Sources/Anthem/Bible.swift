@@ -155,12 +155,38 @@ private final class BibleXMLParser: NSObject, XMLParserDelegate {
 }
 
 enum BibleLoader {
+    /// Credit lines the bundled Bibles' licences ask for (NOTICE has the full list).
+    static let credits: [String: String] = [
+        "TEL-IRV": "© 2017, 2019 Bridge Connectivity Solutions · CC BY-SA 4.0 · ebible.org/tel2017",
+    ]
+
     private static let shortNames: [String: String] = [
         "amp_2001": "AMP",
         "the holy bible, new international version®": "NIV",
         "telov": "TELUGU",
         "erv-te": "TEL ERV",
     ]
+
+    /// `VC_BIBLETEST`: every file in `<resources>/Bibles` and `<resources>/Index` is on Bibles/ALLOWED.txt (no commercial
+    /// text, nor an index built from one, can ship), and every listed Bible loads as a whole Bible.
+    static func allowlistTest(resources: URL) -> Bool {
+        let fm = FileManager.default, bibles = resources.appendingPathComponent("Bibles")
+        guard let list = try? String(contentsOf: bibles.appendingPathComponent("ALLOWED.txt"), encoding: .utf8) else {
+            print("bibletest: no Bibles/ALLOWED.txt in \(resources.path)"); return false
+        }
+        let allowed = Set(list.split(separator: "\n").filter { !$0.hasPrefix("#") }.compactMap { $0.split(separator: "\t").first.map(String.init) })
+        var ok = true
+        for dir in ["Bibles", "Index"] {
+            let files = (try? fm.contentsOfDirectory(atPath: resources.appendingPathComponent(dir).path)) ?? []
+            if files.isEmpty { print("bibletest: \(dir) is empty or missing"); ok = false }
+            for f in files where !f.hasPrefix(".") && !allowed.contains(f) { print("bibletest: NOT ALLOWED \(dir)/\(f)"); ok = false }
+        }
+        for f in allowed where f.hasSuffix(".xml") {
+            let n = load(bibles.appendingPathComponent(f))?.flat.count ?? 0
+            if n < 30000 { print("bibletest: \(f) has \(n) verses"); ok = false }
+        }
+        return ok
+    }
 
     /// Collapses whitespace and drops the "౹" verse-end mark some Telugu files carry.
     static func clean(_ raw: String) -> String {
