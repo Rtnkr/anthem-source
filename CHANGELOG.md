@@ -3,7 +3,7 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
-## Unreleased
+## 1.2.0
 - Linked Macs pair with a code (Settings › Linked Macs). Type the same code on each Mac; nothing else on the network can change your screens.
 - Stream Deck and lighting-desk (OSC) commands are taken from this Mac and the devices you list as trusted.
 - A setting Anthem can't read no longer resets all your settings, and folder sync never deletes songs on your other Macs because one Mac's library failed to load.
