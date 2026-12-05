@@ -10,7 +10,7 @@ that dialog.
 Each release:
 1. Bump `CFBundleShortVersionString` and `CFBundleVersion` in `Info.plist`. Quit Anthem.
 2. `NOTES="what changed" ./publish_release.sh` — builds the app and DMG, signs the DMG with our Sparkle EdDSA key
-   (private key in this Mac's login keychain; back it up once with `.build/sparkle-tools/bin/generate_keys -x ~/Documents/Personal/Credentials/euthus-sparkle-key.txt`; that backup kept its pre-rename file name
+   (private key in this Mac's login keychain; back it up once with `.build/sparkle-tools/bin/generate_keys -x <a private folder>/sparkle-key.txt`
    and keep that file somewhere safe, never in the repo), writes `appcast.xml`, and creates the GitHub release
    `v<version>` with both files.
 3. Installed copies read `https://github.com/Rtnkr/anthem/releases/latest/download/appcast.xml` on launch

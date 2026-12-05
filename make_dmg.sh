@@ -1,6 +1,6 @@
 #!/bin/zsh
-# Builds dist/Anthem-<version>.dmg for anyone to download: the app (with the public-domain KJV inside),
-# an Applications shortcut and first-run notes. No licensed Bibles go in — each church adds its own.
+# Builds dist/Anthem-<version>.dmg for anyone to download: the app (with the open-licensed Bibles in Resources/Bibles),
+# an Applications shortcut and first-run notes. No commercial Bibles go in — each church adds its own.
 set -e
 cd "$(dirname "$0")"
 ./build_app.sh
@@ -18,7 +18,7 @@ INSTALL
    Privacy & Security, scroll down and click "Open Anyway", then confirm.
 
 BIBLES
-Anthem includes the King James Version. To add more translations, put Bible files
+Anthem includes the KJV, WEB, BSB, ASV and Telugu IRV. To add more translations, put Bible files
 (Zefania/OpenSong XML or MyBible .SQLite3) in Documents › Anthem Bibles, or choose
 any folder in Settings → Scripture. Only use translations you are licensed to use.
 
@@ -29,6 +29,10 @@ the sermon, and in Settings → Audio pick the microphone and run "Test micropho
 a quiet input is the most common reason verses are slow to appear (raise Gain).
 To link two Macs, open Anthem on both on the same network and allow "find devices
 on your local network".
+
+LICENCE
+Anthem is open source under MIT or Apache-2.0 (LICENSE-MIT, LICENSE-APACHE); see NOTICE for
+the components and Bibles it includes. Source: https://github.com/Rtnkr/anthem-source
 TXT
 mkdir -p dist
 rm -f "dist/Anthem-$VERSION.dmg"
