@@ -11,16 +11,18 @@ Chords may be inline ChordPro ("[G]Amazing [C]grace"). arrangement is an optiona
 """
 
 func str(_ d: String) -> [String: Any] { ["type": "string", "description": d] }
-func tool(_ name: String, _ desc: String, _ props: [String: Any], required: [String] = []) -> [String: Any] {
-    ["name": name, "description": desc, "inputSchema": ["type": "object", "properties": props, "required": required]]
+func tool(_ name: String, _ desc: String, _ props: [String: Any], required: [String] = [], readOnly: Bool = false, destructive: Bool = false) -> [String: Any] {
+    var t: [String: Any] = ["name": name, "description": desc, "inputSchema": ["type": "object", "properties": props, "required": required]]
+    if readOnly { t["annotations"] = ["readOnlyHint": true] } else if destructive { t["annotations"] = ["destructiveHint": true] }
+    return t
 }
 
 let tools: [[String: Any]] = [
     tool("anthem_overview", """
     Start here. Returns the service plan for a date (default: the one open in Anthem), the songs and decks in the library \
     (with ids), themes, Bible translations, and what is on screen.
-    """, ["date": str("Service date yyyy-MM-dd (optional)")]),
-    tool("anthem_get", "A song's full lyrics, or a deck's slides, by id.", ["id": str("Song or deck id")], required: ["id"]),
+    """, ["date": str("Service date yyyy-MM-dd (optional)")], readOnly: true),
+    tool("anthem_get", "A song's full lyrics, or a deck's slides, by id.", ["id": str("Song or deck id")], required: ["id"], readOnly: true),
     tool("anthem_save_song", "Add a song (title + lyrics), or change one when id is given (fields left out stay as they are). " + lyricsHelp, [
         "id": str("Existing song id to replace (omit for a new song)"), "title": str("Title"), "author": str("Author"),
         "key": str("Musical key, e.g. G"), "ccli": str("CCLI number"), "lyrics": str("Lyrics, see description"),
@@ -30,7 +32,7 @@ let tools: [[String: Any]] = [
     Search Ultimate Guitar for a worship song's chords and lyrics (the same search as Anthem's Import button). \
     Returns up to 10 versions with rating and votes; pick the best-rated "Chords" match for the right artist.
     """, ["query": str("Song title only (Ultimate Guitar finds nothing when the artist is mixed in)"),
-          "artist": str("Artist, to keep only their versions (optional)")], required: ["query"]),
+          "artist": str("Artist, to keep only their versions (optional)")], required: ["query"], readOnly: true),
     tool("anthem_import_song", """
     Import a song found with anthem_find_song into the library (chords and lyrics, sections labelled). Returns its id and \
     section names; set a song order afterwards with anthem_save_song (id + arrangement) if the user asks for one. \
@@ -60,7 +62,7 @@ let tools: [[String: Any]] = [
             "seconds": ["type": "integer", "description": "Seconds per slide (decks, looping sections)"],
             "at": str("Countdown target time HH:mm"), "media": str("File path"),
         ], "required": ["kind"]]],
-    ], required: ["date", "items"]),
+    ], required: ["date", "items"], destructive: true),
     tool("anthem_make_graphic", """
     Design a 1920×1080 slide graphic (announcement, sermon title, event promo) as one self-contained HTML page and Anthem \
     draws it to a PNG. Use <body style="margin:0;width:1920px;height:1080px;overflow:hidden">, inline CSS; Google Fonts and \
@@ -70,7 +72,7 @@ let tools: [[String: Any]] = [
     """, [
         "html": str("Complete HTML page"), "title": str("Slide name"), "deck": str("Deck id or title to add it to (optional)"),
     ], required: ["html"]),
-    tool("anthem_delete", "Delete a song or deck from the library (the library is backed up first).", ["id": str("Song or deck id")], required: ["id"]),
+    tool("anthem_delete", "Delete a song or deck from the library (the library is backed up first).", ["id": str("Song or deck id")], required: ["id"], destructive: true),
     tool("anthem_control", """
     Drive the live screens. Actions: plan (value = service item id: show it), slide (value = "<song or deck id>:<index from 0>"), \
     goto (value = Bible reference: show it), next, prev, nextslide, prevslide, show, hide, black (on/off), live (on/off), \
@@ -78,7 +80,7 @@ let tools: [[String: Any]] = [
     """, ["action": str("Action name"), "value": str("Value, when the action takes one")], required: ["action"]),
     tool("anthem_look", """
     See a picture: what the main screen shows now (default), or one slide of a song/deck (id + index), or a service item (item).
-    """, ["id": str("Song or deck id"), "index": ["type": "integer", "description": "Slide index from 0"], "item": str("Service item id")]),
+    """, ["id": str("Song or deck id"), "index": ["type": "integer", "description": "Slide index from 0"], "item": str("Service item id")], readOnly: true),
 ]
 
 // MARK: Talking to Anthem
@@ -101,8 +103,13 @@ struct Remote {
         return .success(Remote(base: "http://127.0.0.1:\(s["httpPort"] as? Int ?? 8080)", key: s["remoteKey"] as? String ?? ""))
     }
 
-    func call(_ path: String, json: [String: Any]? = nil) -> Result<Data, Failure> {
-        var req = URLRequest(url: URL(string: base + path)!, timeoutInterval: 40)
+    func call(_ path: String, query: [String: String] = [:], json: [String: Any]? = nil) -> Result<Data, Failure> {
+        // URLComponents percent-encodes ids and items; a malformed ANTHEM_URL is an error, not a crash.
+        guard var parts = URLComponents(string: base) else { return .failure(Failure("bad Anthem address \(base)")) }
+        parts.path = path
+        if !query.isEmpty { parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
+        guard let url = parts.url else { return .failure(Failure("bad Anthem address \(base)\(path)")) }
+        var req = URLRequest(url: url, timeoutInterval: 40)
         req.setValue(key, forHTTPHeaderField: "X-Anthem-Key")
         if let json {
             req.httpMethod = "POST"
@@ -154,7 +161,7 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
         var (content, err) = text(r)
         // Show the assistant its own work, so it can fix text that is cut off or hard to read.
         if case .success(let d) = r, let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any],
-           let deck = o["deck"] as? String, let i = o["index"] as? Int, let pic = image(remote.call("/api/thumb.jpg?id=\(deck)&i=\(i)")) {
+           let deck = o["deck"] as? String, let i = o["index"] as? Int, let pic = image(remote.call("/api/thumb.jpg", query: ["id": deck, "i": "\(i)"])) {
             content.append(pic)
         } else if !err {
             content.append(["type": "text", "text": "(no preview: pass deck to see it)"]); err = false
@@ -163,11 +170,10 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
     case "anthem_control":
         return text(remote.call("/api/control", json: ["action": args["action"] ?? "", "value": args["value"].map { "\($0)" } ?? ""]))
     case "anthem_look":
-        let path: String
-        if let item = args["item"] as? String { path = "/api/thumb.jpg?item=\(item)" }
-        else if let id = args["id"] as? String { path = "/api/thumb.jpg?id=\(id)&i=\(args["index"] as? Int ?? 0)" }
-        else { path = "/api/screen.jpg?which=program" }
-        let r = remote.call(path)
+        let r: Result<Data, Failure>
+        if let item = args["item"] as? String { r = remote.call("/api/thumb.jpg", query: ["item": item]) }
+        else if let id = args["id"] as? String { r = remote.call("/api/thumb.jpg", query: ["id": id, "i": "\(args["index"] as? Int ?? 0)"]) }
+        else { r = remote.call("/api/screen.jpg", query: ["which": "program"]) }
         if let pic = image(r) { return ([pic], false) }
         return text(r)
     default: return ([["type": "text", "text": "unknown tool \(name)"]], true)
@@ -189,9 +195,12 @@ while let line = readLine(strippingNewline: true) {
     let params = msg["params"] as? [String: Any] ?? [:]
     switch method {
     case "initialize":
-        reply(id, result: ["protocolVersion": params["protocolVersion"] as? String ?? "2025-06-18",
+        let asked = params["protocolVersion"] as? String ?? ""
+        // Bundle.main is the enclosing Anthem.app when this helper runs from its Contents/MacOS.
+        let version = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "dev"
+        reply(id, result: ["protocolVersion": ["2025-06-18", "2025-03-26", "2024-11-05"].contains(asked) ? asked : "2025-06-18",
                            "capabilities": ["tools": [:]],
-                           "serverInfo": ["name": "anthem", "version": "1.0"],
+                           "serverInfo": ["name": "anthem", "version": version],
                            "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call anthem_overview first."])
     case "ping": reply(id, result: [:])
     case "tools/list": reply(id, result: ["tools": tools])
