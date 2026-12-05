@@ -81,6 +81,13 @@ let tools: [[String: Any]] = [
     tool("anthem_look", """
     See a picture: what the main screen shows now (default), or one slide of a song/deck (id + index), or a service item (item).
     """, ["id": str("Song or deck id"), "index": ["type": "integer", "description": "Slide index from 0"], "item": str("Service item id")], readOnly: true),
+    tool("anthem_verse", "The text of a Bible reference in one of Anthem's translations (default: the one selected).",
+         ["ref": str("Bible reference, e.g. John 3:16-18"), "translation": str("Translation id from anthem_overview (optional)")],
+         required: ["ref"], readOnly: true),
+    tool("anthem_suggestions", "What Anthem heard while listening: its newest 10 suggestions (verses, quotes, commands) and the last words of the transcript.",
+         [:], readOnly: true),
+    tool("anthem_listen", "Start (on: true) or stop (on: false) listening to the sermon. Returns whether Anthem is listening.",
+         ["on": ["type": "boolean", "description": "true to listen, false to stop"]], required: ["on"]),
 ]
 
 // MARK: Talking to Anthem
@@ -176,6 +183,9 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
         else { r = remote.call("/api/screen.jpg", query: ["which": "program"]) }
         if let pic = image(r) { return ([pic], false) }
         return text(r)
+    case "anthem_verse": return ai(args.merging(["op": "verse"]) { $1 })
+    case "anthem_suggestions": return ai(["op": "detections"])
+    case "anthem_listen": return ai(["op": "listen", "on": args["on"] as? Bool ?? false])
     default: return ([["type": "text", "text": "unknown tool \(name)"]], true)
     }
 }

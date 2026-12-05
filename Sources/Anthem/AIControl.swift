@@ -109,6 +109,32 @@ extension AppState {
                           "sections": song.sectionNames, "slides": song.slides.count])
                 } catch { done(["ok": false, "error": error.localizedDescription]) }
             }
+        case "verse":
+            let tr = (req["translation"] as? String).flatMap { id in translations.first { $0.id.lowercased() == id.lowercased() } } ?? translation
+            guard let tr else { return done(["ok": false, "error": "no Bible translations loaded"]) }
+            guard let t = req["ref"] as? String, let ref = ReferenceParser.find(in: t, translation: tr).first else {
+                return done(["ok": false, "error": "not a Bible reference: \(req["ref"] as? String ?? "")"])
+            }
+            let text = tr.text(for: ref)
+            done(text.isEmpty ? ["ok": false, "error": "\(tr.id) has no text for \(ref.label)"] : ["ok": true, "ref": ref.label, "translation": tr.id, "text": text])
+        case "detections":
+            done(["ok": true, "listening": speech.isListening, "transcript": String(speech.displayText.suffix(500)),
+                  "suggestions": detections.prefix(10).map { d -> [String: Any] in   // newest first
+                      var o: [String: Any] = ["title": d.title, "kind": "\(d.kind)"]
+                      if let s = d.score { o["score"] = s }
+                      if let r = d.ref { o["ref"] = r.label }
+                      return o
+                  }])
+        case "listen":
+            let on = req["on"] as? Bool ?? false
+            // A toggle while already starting (or stopping) would cancel it; otherwise toggle once and wait for it to settle.
+            if on != speech.isListening, !(on ? speech.isStarting : speech.isStopping) { toggleListening() }
+            Task { @MainActor in
+                for _ in 0..<40 where speech.isListening != on || speech.isStarting || speech.isStopping {
+                    try? await Task.sleep(for: .milliseconds(250))
+                }
+                done(["ok": true, "isListening": speech.isListening, "status": speech.status])
+            }
         default: done(["ok": false, "error": "unknown op \(op)"])
         }
     }
