@@ -448,7 +448,8 @@ final class AppState: ObservableObject {
                 self.translations = loaded
                 self.unreadableBibles = failed
                 self.speech.vocabulary = SpeechEngine.vocabulary(translationIDs: loaded.map(\.id))
-                if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first { self.selectedID = first.id }
+                // A fresh install starts on KJV, not on whichever bundled Bible sorts first.
+                if !loaded.contains(where: { $0.id == self.selectedID }), let first = loaded.first(where: { $0.id == "KJV" }) ?? loaded.first { self.selectedID = first.id }
                 self.loading = false
                 self.buildIndex()
                 self.buildQuotes()
