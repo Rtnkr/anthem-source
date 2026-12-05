@@ -160,6 +160,9 @@ final class RemoteControl: ObservableObject {
             else { body = json(["ok": true]) }
         case ("GET", "/api/library"), ("GET", "/api/slides"), ("GET", "/api/chapter"):
             if let obj = data(req.path, req.query) { body = json(obj) } else { code = 404; body = json(["ok": false, "error": "not found"]) }
+        case ("POST", "/api/ai") where !Self.isLoopback(conn.endpoint):
+            // The assistant's edits (create, delete, replace the service, render HTML) come only from anthem-mcp on this Mac.
+            code = 403; body = json(["ok": false, "error": "the AI connector works only from this Mac"])
         case ("POST", "/api/ai"):
             let id = ObjectIdentifier(conn)
             slow.insert(id)
@@ -180,9 +183,19 @@ final class RemoteControl: ObservableObject {
              cache: req.path == "/api/thumb.jpg" && req.query["v"] != nil ? "private, max-age=86400" : "no-store")
     }
 
+    static func isLoopback(_ endpoint: NWEndpoint) -> Bool {
+        guard case .hostPort(let host, _) = endpoint else { return false }
+        switch host {
+        case .ipv4(let a): return a.isLoopback
+        case .ipv6(let a): return a.isLoopback || a.asIPv4?.isLoopback == true   // ::ffff:127.0.0.1 from a dual-stack listener
+        case .name(let n, _): return n == "localhost"
+        @unknown default: return false
+        }
+    }
+
     private func send(_ conn: NWConnection, code: Int, type: String, body: Data, cache: String) {
         // No Access-Control-Allow-Origin: a web page open on this network must not be able to drive the screen.
-        let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
+        let reason = [200: "OK", 400: "Bad Request", 401: "Unauthorized", 403: "Forbidden", 404: "Not Found", 405: "Method Not Allowed"][code] ?? "Error"
         let head = "HTTP/1.1 \(code) \(reason)\r\n"
             + "Content-Type: \(type)\r\nContent-Length: \(body.count)\r\nCache-Control: \(cache)\r\nConnection: close\r\n\r\n"
         conn.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in conn.cancel() })
