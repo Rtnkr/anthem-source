@@ -6,7 +6,7 @@
 set -e
 cd "$(dirname "$0")/.."
 DEST=${ONNX_DEST:-Vendor/onnxruntime-swift-package-manager/binaries}
-URL=${ONNX_URL:-https://github.com/Rtnkr/anthem/releases/download/deps-onnxruntime-1.19.2/onnxruntime-1.19.2-xcframeworks.zip}
+URL=${ONNX_URL:-https://github.com/Rtnkr/anthem-source/releases/download/deps-onnxruntime-1.19.2/onnxruntime-1.19.2-xcframeworks.zip}
 SHA=ed5dc62819d76cd506e3bf62468ab7e718a11df3938155409257aa3ec0fe8a6c
 if [ -d "$DEST/onnxruntime.xcframework" ] && [ -d "$DEST/onnxruntime_extensions.xcframework" ]; then
   echo "ONNX Runtime xcframeworks already in $DEST"; exit 0
