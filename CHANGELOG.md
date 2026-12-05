@@ -3,6 +3,9 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.3.1
+- The About window shows the licence in one short line: "Copyright © 2026 the Anthem authors. MIT OR Apache-2.0."
+
 ## 1.3.0
 - Anthem for Mac is now open source, under the MIT or Apache-2.0 licence. The code is at github.com/Rtnkr/anthem-source.
 - More Bibles built in: World English Bible, Berean Standard Bible, American Standard Version and the Telugu Indian Revised Version, alongside the King James Version.
