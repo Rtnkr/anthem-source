@@ -20,3 +20,16 @@ tools/asr-lab/models/
 Euthus.app
 Euthus-AI-Test.app
 Vendor/onnxruntime-swift-package-manager/binaries/
+# Any built app bundle
+*.app
+# Local agent and session output; never published
+agent-session.jsonl
+build-activity.log
+attachments/
+capture/
+inbox/
+investigation.cany/
+craft.json
+feed.json
+questions.json
+usage.json

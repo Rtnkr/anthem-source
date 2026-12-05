@@ -5,7 +5,7 @@ set -e
 cd "$(dirname "$0")"
 ./build_app.sh
 VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.plist)
-BIBLES="${BIBLES:-$HOME/Documents/Church & Ministry/media-tool-kit-xml-bibles}"
+BIBLES="${BIBLES:?set BIBLES to the folder of Bibles your church is licensed to use}"
 STAGE=dist/Anthem-$VERSION
 rm -rf "$STAGE" "$STAGE.zip"
 mkdir -p "$STAGE/Anthem Bibles"
