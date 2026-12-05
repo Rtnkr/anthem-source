@@ -3,16 +3,19 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
-## 1.2.0
+## 1.3.0
 - Anthem for Mac is now open source, under the MIT or Apache-2.0 licence. The code is at github.com/Rtnkr/anthem-source.
 - More Bibles built in: World English Bible, Berean Standard Bible, American Standard Version and the Telugu Indian Revised Version, alongside the King James Version.
 - The AI assistant can design looping motion backgrounds (it records them to a video and can set them on a theme), read any verse, see what Anthem heard, and start or stop listening.
+- The banner saying a screen's display isn't connected is gone; a projector that comes back still picks up again by itself.
+
+## 1.2.0
 - Linked Macs pair with a code (Settings › Linked Macs). Type the same code on each Mac; nothing else on the network can change your screens.
 - Stream Deck and lighting-desk (OSC) commands are taken from this Mac and the devices you list as trusted.
 - A setting Anthem can't read no longer resets all your settings, and folder sync never deletes songs on your other Macs because one Mac's library failed to load.
 - Listening tells you when it has stopped hearing, recovers from a lost microphone on its own, and Stop always stops.
 - A chapter said on its own ("Mark 5") waits for the verse instead of showing verse 1.
-- A projector that's unplugged or wakes from sleep comes back by itself.
+- A projector that's unplugged or wakes from sleep comes back by itself; until then a warning says which screen is missing.
 - Deleting a sermon asks first and moves it to the Trash. Removing service items and clearing the Queue or Suggestions can be undone (⌘Z).
 - Manual mode no longer moves slides by voice; Restart Timer counts up from now.
 - VoiceOver reads the verse, queue and service buttons.
