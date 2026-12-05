@@ -309,18 +309,23 @@ final class AIGraphic: NSObject, WKNavigationDelegate {
         g.done = done
         running.append(g)
         g.web.navigationDelegate = g
-        // Pictures, fonts and script libraries may come from the web over https, but the page can't call out (fetch, XHR, sockets) or reach
-        // plain-http addresses such as devices on the church network.
-        let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; font-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:; connect-src 'none'; frame-src 'none'; form-action 'none'">"#
         g.web.loadHTMLString(policy + html, baseURL: nil)
         // shortcut: a page whose pictures never finish loading is drawn as-is after 15 s.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { g.snap() } }
     }
 
+    /// Pictures, fonts and script libraries may come from the web over https, but the page can't call out (fetch, XHR, sockets) or reach
+    /// plain-http addresses such as devices on the church network. AIMotion pages get the same.
+    static let policy = #"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https: data:; font-src https: data:; style-src 'unsafe-inline' https:; script-src 'unsafe-inline' https:; connect-src 'none'; frame-src 'none'; form-action 'none'">"#
+
     /// Only the page itself loads: links, redirects and scripted navigation elsewhere are refused.
-    nonisolated func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+    nonisolated static func allowed(_ action: WKNavigationAction) -> Bool {
         let url = action.request.url?.absoluteString ?? ""
-        let allow = url.hasPrefix("about:") || url.hasPrefix("data:")
+        return url.hasPrefix("about:") || url.hasPrefix("data:")
+    }
+
+    nonisolated func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        let allow = Self.allowed(action)
         MainActor.assumeIsolated { decisionHandler(allow ? .allow : .cancel) }      // WebKit calls this on the main thread
     }
 
@@ -402,7 +407,7 @@ final class AIMotion: NSObject, WKNavigationDelegate {
         current = m
         jobs[m.id] = Job()
         m.web.navigationDelegate = m
-        m.web.loadHTMLString(html, baseURL: nil)
+        m.web.loadHTMLString(AIGraphic.policy + html, baseURL: nil)
         // shortcut: a page whose pictures never finish loading is recorded as-is after 15 s.
         DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { m.begin() } }
         return .success(m.id)
@@ -420,6 +425,11 @@ final class AIMotion: NSObject, WKNavigationDelegate {
         let config = WKWebViewConfiguration()
         config.userContentController.addUserScript(WKUserScript(source: Self.clock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080), configuration: config)
+    }
+
+    nonisolated func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping @MainActor @Sendable (WKNavigationActionPolicy) -> Void) {
+        let allow = AIGraphic.allowed(action)
+        MainActor.assumeIsolated { decisionHandler(allow ? .allow : .cancel) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
