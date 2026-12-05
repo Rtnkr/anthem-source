@@ -24,7 +24,7 @@ cp Resources/Bibles/* "$APP/Contents/Resources/Bibles/"
 ditto Resources/Index "$APP/Contents/Resources/Index"
 cp Resources/AppIcon.icns "$APP/Contents/Resources/AppIcon.icns"
 # Licence and third-party notices (shown in Help › Licence & Acknowledgements); Credits.html feeds the About panel.
-cp LICENSE.md THIRD-PARTY-NOTICES.md Resources/Credits.html "$APP/Contents/Resources/"
+cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES.md Resources/Credits.html "$APP/Contents/Resources/"
 # Sparkle is a binary framework: it has to travel inside the bundle, and the executable has to know where.
 FW=$(find .build/artifacts -path "*macos*" -name Sparkle.framework -type d 2>/dev/null | head -1)
 [[ -d "$FW" ]] || { echo "Sparkle.framework not found under .build/artifacts (run swift build first)"; exit 1; }

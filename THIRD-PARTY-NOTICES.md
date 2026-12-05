@@ -1,6 +1,7 @@
 # Third-Party Notices — Anthem for Mac
 
-Anthem is © 2026 Ratnakar Boddu and is licensed under the PolyForm Strict License 1.0.0 (see LICENSE.md).
+Anthem is © 2026 the Anthem authors and is licensed under MIT or Apache-2.0, at your option (see LICENSE-MIT,
+LICENSE-APACHE and NOTICE).
 It includes, links or downloads the third-party components below. Each is used under its own licence,
 reproduced in full in the appendices. Nothing here changes the terms of those licences.
 
@@ -20,7 +21,11 @@ reproduced in full in the appendices. Nothing here changes the terms of those li
 | NVIDIA Parakeet TDT 0.6B v2 (Core ML conversion by FluidInference) | v2 | Downloaded on first use | CC-BY-4.0 |
 | AI4Bharat IndicConformer 600M multilingual (Telugu subset) | anthem-te-1 | Downloaded on first use | MIT |
 | King James Version | — | Bundled text | Public domain |
-| Meaning index for the KJV | r1 | Bundled data, made by Anthem with Apple's NaturalLanguage framework | Anthem |
+| World English Bible | eBible.org eng-web | Bundled text | Public domain |
+| Berean Standard Bible | eBible.org engbsb | Bundled text | Public domain |
+| American Standard Version (1901) | eBible.org eng-asv | Bundled text | Public domain |
+| Telugu Indian Revised Version (IRV) | eBible.org tel2017 | Bundled text | CC BY-SA 4.0 |
+| Meaning index for the KJV | r1 | Bundled data, made by Anthem with Apple's NaturalLanguage framework | MIT OR Apache-2.0 |
 | NDI® runtime | — | Not included; loaded from the user's own NDI installation | NDI licence (user's install) |
 
 Apple system frameworks (SwiftUI, Speech, Core ML, NaturalLanguage and others) are part of macOS and are not
@@ -160,6 +165,12 @@ OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR
   the rights are vested in the Crown and administered by Cambridge University Press.
 - The meaning index (Resources/Index) is made by Anthem from the KJV text with Apple's NaturalLanguage sentence
   embedding, which is part of macOS.
+- World English Bible, Berean Standard Bible and American Standard Version (1901): public domain, per their
+  eBible.org copyright pages. "World English Bible" is a trademark of eBible.org.
+- Telugu Indian Revised Version (IRV): copyright © 2017, 2019 Bridge Connectivity Solutions (https://bridgeconn.com/),
+  licensed under Creative Commons Attribution-ShareAlike 4.0 (https://creativecommons.org/licenses/by-sa/4.0/).
+  Source: https://ebible.org/tel2017/. Converted from USFX to Zefania XML; footnotes, cross references and headings
+  are left out. The converted file is shared under the same licence.
 - Other Bible translations are added by each user and are used under the user's own licences.
 
 ## NDI

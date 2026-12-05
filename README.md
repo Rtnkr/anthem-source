@@ -20,8 +20,10 @@ Download the latest DMG from [Releases](https://github.com/Rtnkr/anthem/releases
 macOS will say it cannot verify the developer: open System Settings → Privacy & Security and click **Open Anyway**.
 That happens once; later versions arrive through **Anthem → Check for Updates…**.
 
-The app includes the public-domain King James Version. Put other Bibles (Zefania/OpenSong XML or MyBible SQLite)
-in Documents › Anthem Bibles, or choose a folder in Settings → Scripture. Use only translations you are licensed to use.
+The app bundles open-licensed Bibles only: KJV, WEB, BSB and ASV (public domain) and the Telugu IRV (CC BY-SA 4.0).
+Commercial translations (NIV, ESV, NKJV…) are not included: load your own Zefania/OpenSong XML or MyBible SQLite
+files from Documents › Anthem Bibles, or choose a folder in Settings → Scripture. Use only translations you are
+licensed to use.
 
 ## Build
 
@@ -31,5 +33,15 @@ Open `Package.swift` in Xcode, or:
 swift build            # debug binary in .build/debug/Anthem
 ./build_app.sh         # Anthem.app (ad-hoc signed)
 ```
+
+Microsoft removed the onnxruntime Swift package and its binary downloads, so its source is vendored under
+`Vendor/`. The two prebuilt ONNX Runtime 1.19.2 xcframeworks (about 240 MB) are not in git: put
+`onnxruntime.xcframework` and `onnxruntime_extensions.xcframework` in
+`Vendor/onnxruntime-swift-package-manager/binaries/` before building.
+
+## Licence
+
+Licensed under MIT or Apache-2.0, at your option (`LICENSE-MIT`, `LICENSE-APACHE`). Third-party components, speech
+models and the bundled Bibles keep their own licences: see `NOTICE` and `THIRD-PARTY-NOTICES.md`.
 
 Releases: `docs/SHIPPING.md`. Design notes: `docs/superpowers/specs/`.

@@ -1,0 +1,36 @@
+Anthem for Mac
+Copyright (c) 2026 the Anthem authors
+
+Licensed under MIT or Apache-2.0, at your option (LICENSE-MIT, LICENSE-APACHE).
+
+Anthem includes, links or downloads the third-party components below, each under its own licence.
+The full licence texts and the components' own notices are in THIRD-PARTY-NOTICES.md.
+
+Software
+- FluidAudio 0.17.7 (FluidInference), linked: Apache-2.0. FluidAudio ships no NOTICE file; its own
+  third-party notices and the NOTICE of text-processing-rs are reproduced in THIRD-PARTY-NOTICES.md.
+- Sparkle 2.x (Andy Matuschak and others), bundled framework: MIT, plus the external-code licences
+  in Sparkle's LICENSE file (THIRD-PARTY-NOTICES.md, Appendix C).
+- onnxruntime-swift-package-manager 1.19.2 and ONNX Runtime 1.19.2 (Microsoft), linked: MIT, plus
+  ONNX Runtime's third-party notices (THIRD-PARTY-NOTICES.md, Appendix D).
+
+Speech models (downloaded on first use, not in this repository)
+- NVIDIA Parakeet TDT 0.6B v2, Core ML conversion by FluidInference: CC-BY-4.0.
+  "parakeet-tdt-0.6b-v2" by NVIDIA, https://huggingface.co/nvidia/parakeet-tdt-0.6b-v2,
+  licensed under https://creativecommons.org/licenses/by/4.0/. Converted to Core ML by FluidInference.
+- AI4Bharat IndicConformer 600M multilingual (Telugu subset, quantised to 8-bit): MIT, as stated on
+  https://huggingface.co/ai4bharat/indic-conformer-600m-multilingual.
+
+Bibles bundled in Resources/Bibles (licences checked on each eBible.org copyright page; see ALLOWED.txt)
+- King James Version: public domain (in the United Kingdom, Crown rights apply to printing).
+- World English Bible: public domain. "World English Bible" is a trademark of eBible.org.
+- Berean Standard Bible: public domain.
+- American Standard Version (1901): public domain.
+- Telugu Indian Revised Version (IRV), copyright (c) 2017, 2019 Bridge Connectivity Solutions
+  (https://bridgeconn.com/), licensed under Creative Commons Attribution-ShareAlike 4.0
+  (https://creativecommons.org/licenses/by-sa/4.0/). Source: https://ebible.org/tel2017/.
+  Changed from the source: converted from USFX to Zefania XML; footnotes, cross references and headings
+  are left out.
+
+The meaning index in Resources/Index is made from the KJV text with Apple's NaturalLanguage framework.
+Commercial Bible translations are not included; users load their own.

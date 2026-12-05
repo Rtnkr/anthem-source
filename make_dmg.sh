@@ -8,7 +8,7 @@ VERSION=$(/usr/libexec/PlistBuddy -c "Print CFBundleShortVersionString" Info.pli
 STAGE=$(mktemp -d)
 ditto Anthem.app "$STAGE/Anthem.app"
 ln -s /Applications "$STAGE/Applications"
-cp LICENSE.md THIRD-PARTY-NOTICES.md "$STAGE/"
+cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES.md "$STAGE/"
 cat > "$STAGE/Read Me First.txt" <<TXT
 Anthem $VERSION — shows Bible verses as they are preached (macOS 14 Sonoma or later, Apple silicon or Intel)
 

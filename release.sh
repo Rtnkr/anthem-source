@@ -10,7 +10,7 @@ STAGE=dist/Anthem-$VERSION
 rm -rf "$STAGE" "$STAGE.zip"
 mkdir -p "$STAGE/Anthem Bibles"
 ditto Anthem.app "$STAGE/Anthem.app"
-cp LICENSE.md THIRD-PARTY-NOTICES.md "$STAGE/"
+cp LICENSE-MIT LICENSE-APACHE NOTICE THIRD-PARTY-NOTICES.md "$STAGE/"
 cp "$BIBLES"/*.xml "$BIBLES"/*.SQLite3 "$STAGE/Anthem Bibles/" 2>/dev/null || true
 cat > "$STAGE/Install.txt" <<TXT
 Anthem $VERSION — install on another Mac (macOS 14 Sonoma or later, Apple silicon or Intel)

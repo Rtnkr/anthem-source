@@ -619,24 +619,28 @@ struct HelpSheet: View {
 
 // MARK: - Licence & Acknowledgements
 
-/// Shows LICENSE.md and THIRD-PARTY-NOTICES.md, which build_app.sh copies into Contents/Resources.
+/// Shows NOTICE (licence line, components, Bible credits), both licences and THIRD-PARTY-NOTICES.md,
+/// which build_app.sh copies into Contents/Resources.
 struct LegalSheet: View {
     let close: () -> Void
-    @State private var file = "LICENSE"
+    @State private var file = "NOTICE"
 
     private var text: String {
-        Bundle.main.url(forResource: file, withExtension: "md").flatMap { try? String(contentsOf: $0, encoding: .utf8) }
-            ?? "\(file).md is missing from this build."
+        Bundle.main.url(forResource: file, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) }
+            ?? "\(file) is missing from this build."
     }
 
     var body: some View {
         ModalFrame(title: "Licence & Acknowledgements", close: close) {
             VStack(alignment: .leading, spacing: 12) {
                 Picker("", selection: $file) {
-                    Text("Licence").tag("LICENSE")
-                    Text("Acknowledgements").tag("THIRD-PARTY-NOTICES")
+                    Text("Notice").tag("NOTICE")
+                    Text("MIT").tag("LICENSE-MIT")
+                    Text("Apache-2.0").tag("LICENSE-APACHE")
+                    Text("Acknowledgements").tag("THIRD-PARTY-NOTICES.md")
                 }
-                .pickerStyle(.segmented).labelsHidden().frame(width: 320)
+                .pickerStyle(.segmented).labelsHidden().frame(width: 480)
+                Text("Licensed under MIT or Apache-2.0, at your option.").font(.callout).foregroundStyle(UI.dim)
                 // TextEditor (NSTextView) copes with the ~400 KB notices file; a plain Text would not.
                 TextEditor(text: .constant(text)).font(.callout.monospaced()).scrollContentBackground(.hidden)
             }
