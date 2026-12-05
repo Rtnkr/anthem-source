@@ -671,7 +671,7 @@ struct LegalSheet: View {
                     Text("Acknowledgements").tag("THIRD-PARTY-NOTICES.md")
                 }
                 .pickerStyle(.segmented).labelsHidden().frame(width: 480)
-                Text("Licensed under MIT or Apache-2.0, at your option.").font(.callout).foregroundStyle(UI.dim)
+                Text("Copyright © 2026 the Anthem authors. MIT OR Apache-2.0.").font(.callout).foregroundStyle(UI.dim)
                 // TextEditor (NSTextView) copes with the ~400 KB notices file; a plain Text would not.
                 TextEditor(text: .constant(text)).font(.callout.monospaced()).scrollContentBackground(.hidden)
             }

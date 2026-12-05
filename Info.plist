@@ -46,7 +46,7 @@
 	<key>NSHighResolutionCapable</key>
 	<true/>
 	<key>NSHumanReadableCopyright</key>
-	<string>© 2026 the Anthem authors. Licensed under MIT or Apache-2.0, at your option.</string>
+	<string>Copyright © 2026 the Anthem authors. MIT OR Apache-2.0.</string>
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Anthem finds your other Anthem Macs on this network so they show the same verse.</string>
 	<key>NSMicrophoneUsageDescription</key>
