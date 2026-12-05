@@ -1,0 +1,3 @@
+# Test fixture, not a secret: AnthemTests.testUnknownValueKeepsTheRest sets remoteKey to a placeholder.
+84625e70274722c2382acf6432ecce5ed68cc941:Tests/AnthemTests/AnthemTests.swift:generic-api-key:9
+84625e70274722c2382acf6432ecce5ed68cc941:Tests/AnthemTests/AnthemTests.swift:generic-api-key:15
