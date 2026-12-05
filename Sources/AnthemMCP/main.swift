@@ -88,6 +88,20 @@ let tools: [[String: Any]] = [
          [:], readOnly: true),
     tool("anthem_listen", "Start (on: true) or stop (on: false) listening to the sermon. Returns whether Anthem is listening.",
          ["on": ["type": "boolean", "description": "true to listen, false to stop"]], required: ["on"]),
+    tool("anthem_make_motion_background", """
+    Design a seamlessly looping 1920×1080 motion background (for song lyrics) as one self-contained HTML page, and Anthem \
+    records it to an MP4 video. Use CSS animations, Web Animations or <canvas> with requestAnimationFrame. Every animation's \
+    period must divide `seconds` exactly, so the last frame meets the first. No text; slow, soft motion; dark or low \
+    contrast so white lyrics stay readable on top. Any randomness must be seeded (no Math.random). Takes up to a few \
+    minutes. Returns the video path and a preview frame: check it, and redo if it is busy or bright. With theme, the \
+    video becomes that theme's background; with deck, it is added as a media slide.
+    """, [
+        "html": str("Complete HTML page, <body style=\"margin:0;width:1920px;height:1080px;overflow:hidden\">"),
+        "seconds": ["type": "integer", "description": "Loop length in seconds, 4–30 (default 10)", "minimum": 4, "maximum": 30],
+        "fps": ["type": "integer", "description": "30 (default) or 24", "enum": [24, 30]],
+        "title": str("Name"), "theme": str("Theme name to use it as background (optional)"),
+        "deck": str("Deck id or title to add it to as a slide (optional)"),
+    ], required: ["html"]),
 ]
 
 // MARK: Talking to Anthem
@@ -186,8 +200,41 @@ func runTool(_ name: String, _ args: [String: Any]) -> ([[String: Any]], Bool) {
     case "anthem_verse": return ai(args.merging(["op": "verse"]) { $1 })
     case "anthem_suggestions": return ai(["op": "detections"])
     case "anthem_listen": return ai(["op": "listen", "on": args["on"] as? Bool ?? false])
+    case "anthem_make_motion_background": return motion(remote, args)
     default: return ([["type": "text", "text": "unknown tool \(name)"]], true)
     }
+}
+
+/// Rendering a loop takes longer than one HTTP request may: start a job, then poll it (1 s, up to 180 s).
+func motion(_ remote: Remote, _ args: [String: Any]) -> ([[String: Any]], Bool) {
+    func obj(_ r: Result<Data, Failure>) -> Result<[String: Any], Failure> {
+        r.flatMap { d in
+            guard let o = try? JSONSerialization.jsonObject(with: d) as? [String: Any] else { return .failure(Failure("unreadable answer")) }
+            return o["ok"] as? Bool == false ? .failure(Failure(o["error"] as? String ?? "failed")) : .success(o)
+        }
+    }
+    let job: String
+    switch obj(remote.call("/api/ai", json: args.merging(["op": "motion"]) { $1 })) {
+    case .failure(let e): return ([["type": "text", "text": e.text]], true)
+    case .success(let o):
+        guard let j = o["job"] as? String else { return ([["type": "text", "text": "Anthem didn't start the render"]], true) }
+        job = j
+    }
+    for _ in 0..<180 {
+        Thread.sleep(forTimeInterval: 1)
+        switch obj(remote.call("/api/ai", json: ["op": "motionstatus", "job": job])) {
+        case .failure(let e): return ([["type": "text", "text": e.text]], true)
+        case .success(var o):
+            guard let state = o["state"] as? String, state != "rendering" else { continue }
+            if state == "failed" { return ([["type": "text", "text": o["error"] as? String ?? "render failed"]], true) }
+            let preview = o.removeValue(forKey: "preview") as? String
+            let summary = (try? JSONSerialization.data(withJSONObject: o)).map { String(decoding: $0, as: UTF8.self) } ?? "done"
+            var content: [[String: Any]] = [["type": "text", "text": summary]]
+            if let preview { content.append(["type": "image", "data": preview, "mimeType": "image/jpeg"]) }
+            return (content, false)
+        }
+    }
+    return ([["type": "text", "text": "Still rendering after 3 minutes (job \(job)). Try a shorter clip."]], true)
 }
 
 // MARK: MCP over stdio

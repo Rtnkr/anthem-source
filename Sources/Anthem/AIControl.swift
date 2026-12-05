@@ -1,4 +1,5 @@
 import AppKit
+import AVFoundation
 import WebKit
 
 /// What an AI assistant (Claude, ChatGPT…) does through the `anthem-mcp` helper: `POST /api/ai {"op": …}`.
@@ -9,7 +10,7 @@ extension AppState {
         guard let req = try? JSONSerialization.jsonObject(with: body) as? [String: Any], let op = req["op"] as? String else {
             return done(["ok": false, "error": "send JSON with an \"op\""])
         }
-        if ["song", "deck", "service", "delete", "graphic", "importsong"].contains(op) { AIBackup.take() }
+        if ["song", "deck", "service", "delete", "graphic", "importsong", "motion"].contains(op) { AIBackup.take() }
         switch op {
         case "overview": done(aiOverview(req["date"] as? String))
         case "get":
@@ -69,15 +70,7 @@ extension AppState {
                 guard let self, let url else { return done(["ok": false, "error": error ?? "couldn't draw the graphic"]) }
                 var out: [String: Any] = ["ok": true, "path": url.path]
                 if let deckName = req["deck"] as? String, !deckName.isEmpty {
-                    let slide = Slide(kind: .media, title: title, media: url.path)
-                    if let i = self.library.decks.firstIndex(where: { $0.id.uuidString == deckName || $0.title.lowercased() == deckName.lowercased() }) {
-                        self.library.decks[i].slides.append(slide)
-                        out["deck"] = self.library.decks[i].id.uuidString; out["index"] = self.library.decks[i].slides.count - 1
-                    } else {
-                        let deck = Deck(title: deckName, slides: [slide])
-                        self.library.decks.append(deck)
-                        out["deck"] = deck.id.uuidString; out["index"] = 0
-                    }
+                    out.merge(self.aiAppend(Slide(kind: .media, title: title, media: url.path), toDeck: deckName)) { $1 }
                 }
                 done(out)
             }
@@ -135,6 +128,30 @@ extension AppState {
                 }
                 done(["ok": true, "isListening": speech.isListening, "status": speech.status])
             }
+        case "motion":
+            guard let html = req["html"] as? String, !html.isEmpty else { return done(["ok": false, "error": "motion needs html"]) }
+            let seconds = min(30, max(4, req["seconds"] as? Int ?? 10)), fps = req["fps"] as? Int == 24 ? 24 : 30
+            let title = req["title"] as? String ?? "Motion background"
+            let started = AIMotion.start(html: html, seconds: seconds, fps: fps) { [weak self] url in
+                guard let self else { return [:] }
+                var out: [String: Any] = [:]
+                if let name = req["theme"] as? String, !name.isEmpty {
+                    if let theme = self.themes.all.first(where: { $0.name.lowercased() == name.lowercased() }) {
+                        // A built-in preset can't be changed (it wins over a saved copy with its id): give it a motion twin.
+                        var t = theme.builtIn ? self.themes.duplicate(theme, name: theme.name + " Motion") : theme
+                        t.background = .video; t.videoFile = url.lastPathComponent
+                        self.themes.save(t)
+                        out["theme"] = t.name
+                    } else { out["themeError"] = "no theme named \(name)" }
+                }
+                if let deckName = req["deck"] as? String, !deckName.isEmpty {
+                    out.merge(self.aiAppend(Slide(kind: .media, title: title, media: url.path), toDeck: deckName)) { $1 }
+                }
+                return out
+            }
+            switch started { case .success(let job): done(["ok": true, "job": job]); case .failure(let e): done(["ok": false, "error": e.text]) }
+        case "motionstatus":
+            done(AIMotion.status(req["job"] as? String ?? ""))
         default: done(["ok": false, "error": "unknown op \(op)"])
         }
     }
@@ -161,6 +178,17 @@ extension AppState {
                 "themes": themes.all.map(\.name), "translations": translations.map(\.id),
                 "status": ["live": live, "outputsLive": outputsLive, "blackout": blackout, "translation": selectedID,
                            "theme": outputTheme("main").name]]
+    }
+
+    /// Adds a slide to a deck (by id or title), creating the deck if there is none; returns its id and the slide's index.
+    private func aiAppend(_ slide: Slide, toDeck deckName: String) -> [String: Any] {
+        if let i = library.decks.firstIndex(where: { $0.id.uuidString == deckName || $0.title.lowercased() == deckName.lowercased() }) {
+            library.decks[i].slides.append(slide)
+            return ["deck": library.decks[i].id.uuidString, "index": library.decks[i].slides.count - 1]
+        }
+        let deck = Deck(title: deckName, slides: [slide])
+        library.decks.append(deck)
+        return ["deck": deck.id.uuidString, "index": 0]
     }
 
     private func aiDeck(_ d: Deck) -> [String: Any] {
@@ -320,5 +348,166 @@ final class AIGraphic: NSObject, WKNavigationDelegate {
         done = nil
         d(url, error)
         Self.running.removeAll { $0 === self }
+    }
+}
+
+/// Records a looping HTML animation to a 1920×1080 H.264 MP4 in the Backgrounds folder. Frames are stepped on a virtual
+/// clock (performance.now, Date.now, requestAnimationFrame and every Web/CSS animation), so the loop is exact however
+/// slowly the Mac draws. One render at a time; the assistant polls it as a job (`motionstatus`).
+@MainActor
+final class AIMotion: NSObject, WKNavigationDelegate {
+    struct Job { var state = "rendering", progress = 0.0, path: String?, error: String?, preview: String?, extra: [String: Any] = [:] }
+    static var jobs: [String: Job] = [:]
+    private static var current: AIMotion?
+
+    private let id = UUID().uuidString.prefix(8).lowercased()
+    private let web: WKWebView
+    private let seconds: Int, fps: Int
+    private var started = false
+    private var then: ((URL) -> [String: Any])?
+
+    private static let clock = """
+    (() => {
+      let now = 0, cbs = [], next = 0;
+      const t0 = Date.now();
+      performance.now = () => now;
+      Date.now = () => t0 + now;
+      window.requestAnimationFrame = cb => { cbs.push([++next, cb]); return next; };
+      window.cancelAnimationFrame = h => { cbs = cbs.filter(c => c[0] !== h); };
+      window.__anthemStep = t => {
+        now = t;
+        const run = cbs; cbs = [];
+        run.forEach(c => { try { c[1](t); } catch (e) {} });
+        document.getAnimations().forEach(a => { a.pause(); a.currentTime = t; });
+        return true;
+      };
+    })();
+    """
+
+    /// Starts a render and returns its job id, or "busy" while another one runs. `then` runs once the file is written.
+    static func start(html: String, seconds: Int, fps: Int, then: @escaping (URL) -> [String: Any]) -> Result<String, AIError> {
+        if let c = current { return .failure(AIError("busy, job \(c.id) rendering")) }
+        let m = AIMotion(seconds: seconds, fps: fps)
+        m.then = then
+        current = m
+        jobs[m.id] = Job()
+        m.web.navigationDelegate = m
+        m.web.loadHTMLString(html, baseURL: nil)
+        // shortcut: a page whose pictures never finish loading is recorded as-is after 15 s.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 15) { MainActor.assumeIsolated { m.begin() } }
+        return .success(m.id)
+    }
+
+    static func status(_ job: String) -> [String: Any] {
+        guard let j = jobs[job] else { return ["ok": false, "error": "no motion job \(job)"] }
+        var o: [String: Any] = ["ok": true, "job": job, "state": j.state, "progress": (j.progress * 100).rounded() / 100]
+        o["path"] = j.path; o["error"] = j.error; o["preview"] = j.preview
+        return o.merging(j.extra) { a, _ in a }
+    }
+
+    private init(seconds: Int, fps: Int) {
+        self.seconds = seconds; self.fps = fps
+        let config = WKWebViewConfiguration()
+        config.userContentController.addUserScript(WKUserScript(source: Self.clock, injectionTime: .atDocumentStart, forMainFrameOnly: true))
+        web = WKWebView(frame: NSRect(x: 0, y: 0, width: 1920, height: 1080), configuration: config)
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
+        // Web fonts and pictures settle a moment after the page says it has loaded.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) { MainActor.assumeIsolated { self.begin() } }
+    }
+
+    nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
+        let text = error.localizedDescription
+        DispatchQueue.main.async { MainActor.assumeIsolated { if !self.started { self.started = true; self.fail(text) } } }
+    }
+
+    private func begin() {
+        guard !started else { return }
+        started = true
+        Task { await record() }
+    }
+
+    private func record() async {
+        let url = AppPaths.backgroundURL("motion-\(id).mp4")
+        do {
+            let writer = try AVAssetWriter(outputURL: url, fileType: .mp4)
+            let input = AVAssetWriterInput(mediaType: .video, outputSettings: [
+                AVVideoCodecKey: AVVideoCodecType.h264, AVVideoWidthKey: 1920, AVVideoHeightKey: 1080,
+                AVVideoCompressionPropertiesKey: [AVVideoAverageBitRateKey: 12_000_000],
+            ])
+            input.expectsMediaDataInRealTime = false
+            let adaptor = AVAssetWriterInputPixelBufferAdaptor(assetWriterInput: input, sourcePixelBufferAttributes: [
+                kCVPixelBufferPixelFormatTypeKey as String: kCVPixelFormatType_32BGRA,
+                kCVPixelBufferWidthKey as String: 1920, kCVPixelBufferHeightKey as String: 1080,
+            ])
+            writer.add(input)
+            guard writer.startWriting() else { throw AIError(writer.error?.localizedDescription ?? "couldn't start the video") }
+            writer.startSession(atSourceTime: .zero)
+            let frames = seconds * fps
+            for i in 0..<frames {
+                _ = try await web.evaluateJavaScript("__anthemStep(\(Double(i) * 1000 / Double(fps)))")
+                let image = try await snapshot()
+                guard let pool = adaptor.pixelBufferPool, let buffer = Self.pixelBuffer(image, pool: pool) else { throw AIError("couldn't make a video frame") }
+                while !input.isReadyForMoreMediaData { try await Task.sleep(for: .milliseconds(5)) }
+                guard adaptor.append(buffer, withPresentationTime: CMTime(value: CMTimeValue(i), timescale: CMTimeScale(fps))) else {
+                    throw AIError(writer.error?.localizedDescription ?? "couldn't write frame \(i)")
+                }
+                if i == frames / 2 { Self.jobs[id]?.preview = Self.jpeg(image, width: 960) }
+                Self.jobs[id]?.progress = Double(i + 1) / Double(frames)
+            }
+            input.markAsFinished()
+            await writer.finishWriting()
+            guard writer.status == .completed else { throw AIError(writer.error?.localizedDescription ?? "couldn't finish the video") }
+            Self.jobs[id]?.path = url.path
+            Self.jobs[id]?.extra = then?(url) ?? [:]
+            Self.jobs[id]?.state = "done"
+            Self.current = nil
+            Log.write("AI motion background: \(url.lastPathComponent), \(seconds) s at \(fps) fps")
+        } catch {
+            try? FileManager.default.removeItem(at: url)
+            fail((error as? AIError)?.text ?? error.localizedDescription)
+        }
+    }
+
+    private func fail(_ text: String) {
+        Self.jobs[id]?.state = "failed"
+        Self.jobs[id]?.error = text
+        Self.current = nil
+    }
+
+    private func snapshot() async throws -> CGImage {
+        let config = WKSnapshotConfiguration()
+        config.rect = web.bounds
+        config.snapshotWidth = 1920
+        return try await withCheckedThrowingContinuation { cont in
+            web.takeSnapshot(with: config) { image, error in
+                if let cg = image?.cgImage(forProposedRect: nil, context: nil, hints: nil) { cont.resume(returning: cg) }
+                else { cont.resume(throwing: AIError(error?.localizedDescription ?? "snapshot failed")) }
+            }
+        }
+    }
+
+    /// The snapshot is 2× on a Retina Mac: draw it into exactly 1920×1080.
+    private static func pixelBuffer(_ image: CGImage, pool: CVPixelBufferPool) -> CVPixelBuffer? {
+        var out: CVPixelBuffer?
+        guard CVPixelBufferPoolCreatePixelBuffer(nil, pool, &out) == kCVReturnSuccess, let buffer = out else { return nil }
+        CVPixelBufferLockBaseAddress(buffer, [])
+        defer { CVPixelBufferUnlockBaseAddress(buffer, []) }
+        guard let ctx = CGContext(data: CVPixelBufferGetBaseAddress(buffer), width: 1920, height: 1080, bitsPerComponent: 8,
+                                  bytesPerRow: CVPixelBufferGetBytesPerRow(buffer), space: CGColorSpace(name: CGColorSpace.sRGB)!,
+                                  bitmapInfo: CGImageAlphaInfo.premultipliedFirst.rawValue | CGBitmapInfo.byteOrder32Little.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: 1920, height: 1080))
+        return buffer
+    }
+
+    private static func jpeg(_ image: CGImage, width: Int) -> String? {
+        let height = width * 9 / 16
+        guard let ctx = CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                  space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
+        ctx.interpolationQuality = .high
+        ctx.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        return ctx.makeImage().flatMap { NSBitmapImageRep(cgImage: $0).representation(using: .jpeg, properties: [.compressionFactor: 0.75]) }?.base64EncodedString()
     }
 }

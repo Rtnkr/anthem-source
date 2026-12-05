@@ -46,6 +46,42 @@ enum DebugSnapshot {
         NSApp.terminate(nil)
     }
 
+    private static func motionTest() async -> Bool {
+        let html = """
+        <body style="margin:0;width:1920px;height:1080px;overflow:hidden">
+        <div style="width:100%;height:100%;background:linear-gradient(90deg,#000,#fff);animation:m 2s linear infinite"></div>
+        <style>@keyframes m { 50% { opacity: 0.1 } }</style></body>
+        """
+        let t0 = Date()
+        guard case .success(let job) = AIMotion.start(html: html, seconds: 2, fps: 24, then: { _ in [:] }) else { print("motiontest: didn't start"); return false }
+        if case .success = AIMotion.start(html: html, seconds: 2, fps: 24, then: { _ in [:] }) { print("motiontest: a second render was not refused"); return false }
+        var status: [String: Any] = [:]
+        for _ in 0..<600 {
+            try? await Task.sleep(for: .milliseconds(200))
+            status = AIMotion.status(job)
+            if status["state"] as? String != "rendering" { break }
+        }
+        guard status["state"] as? String == "done", let path = status["path"] as? String else { print("motiontest:", status["error"] ?? status["state"] ?? "timeout"); return false }
+        defer { try? FileManager.default.removeItem(atPath: path) }
+        let asset = AVURLAsset(url: URL(fileURLWithPath: path))
+        let duration = (try? await asset.load(.duration).seconds) ?? 0
+        let size = (try? await asset.loadTracks(withMediaType: .video).first?.load(.naturalSize)) ?? .zero
+        // The virtual clock really moves the animation: the start and the middle (opacity 1 vs 0.1 over white) differ.
+        func luma(_ t: Double) async -> Int {
+            let gen = AVAssetImageGenerator(asset: asset); gen.requestedTimeToleranceBefore = .zero; gen.requestedTimeToleranceAfter = .zero
+            guard let img = try? await gen.image(at: CMTime(seconds: t, preferredTimescale: 600)).image,
+                  let ctx = CGContext(data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(),
+                                      bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return -1 }
+            ctx.draw(img, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+            return Int(ctx.data!.load(as: UInt8.self))
+        }
+        let (a, b) = (await luma(0), await luma(1))
+        print("motiontest: \(String(format: "%.2f", duration)) s, \(Int(size.width))×\(Int(size.height)), brightness \(a) → \(b),",
+              "preview \(status["preview"] != nil), rendered in \(Int(Date().timeIntervalSince(t0))) s")
+        return FileManager.default.fileExists(atPath: path) && abs(duration - 2) < 0.1 && size == CGSize(width: 1920, height: 1080)
+            && a >= 0 && b >= 0 && abs(a - b) > 40 && status["preview"] != nil
+    }
+
     static func run(state: AppState) async {
         guard let path else { return }
         // `VC_SHARETEST=1` checks .anthem export/import and folder sync in a scratch folder.
@@ -57,6 +93,11 @@ enum DebugSnapshot {
         if let spec = ProcessInfo.processInfo.environment["VC_BIBLETEST"] {
             let dir = spec == "1" ? Bundle.main.resourceURL! : URL(fileURLWithPath: spec)
             print(BibleLoader.allowlistTest(resources: dir) ? "bibletest: all pass" : "bibletest: FAILURES"); fflush(stdout)
+            NSApp.terminate(nil); return
+        }
+        // `VC_MOTIONTEST=1` records a 2 s, 24 fps CSS gradient loop and checks the MP4 (deleted afterwards).
+        if ProcessInfo.processInfo.environment["VC_MOTIONTEST"] != nil {
+            print(await motionTest() ? "motiontest: all pass" : "motiontest: FAILURES"); fflush(stdout)
             NSApp.terminate(nil); return
         }
         var waited = 0
