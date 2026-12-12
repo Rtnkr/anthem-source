@@ -744,6 +744,9 @@ final class AppState: ObservableObject {
         if let h = heldChapter { return VerseContext(book: h.ref.book, chapter: h.ref.chapter) }   // "…30th chapter", then "21st verse"
         // "Colossians chapter one… verse 9 to 10" with Philippians 4:7 still up (Manual, 26 Nov): the passage just named wins.
         if let s = lastSpoken, s.at > shownAt, clock().timeIntervalSince(s.at) < 15 { return VerseContext(book: s.ref.book, chapter: s.ref.chapter) }
+        // A verse quoted word-for-word after the screen last changed (Jeremiah 25:3 while Psalm 104 is still up) is where the
+        // sermon is now: "verse 9" next means that chapter, not the stale one on screen.
+        if let l = lastRef, l.at > shownAt, clock().timeIntervalSince(l.at) < 30 { return VerseContext(book: l.ref.book, chapter: l.ref.chapter) }
         if case .verse(let r)? = live {
             // A preacher returns to the sermon's passage after a cross-reference: "verse 17" a while after John 17:21 is
             // Hosea 2:17 when Hosea 2 is the passage being preached (named 3+ times).
@@ -906,6 +909,10 @@ final class AppState: ObservableObject {
 
     private func applyParakeetRef(_ ref: VerseRef, at time: Double, chapterOnly: Bool = false) -> Bool {
         if repeatsLiveChapter(ref, chapterOnly) { return true }
+        // Just after "Jeremiah 25:3", a lower verse of that chapter ("verse 1" in the repeat or a nearby sentence) flashed
+        // 25:1 before 25:3 came back. The reading is still in Parakeet's window, so a real one is applied once this lapses.
+        if !chapterOnly, case .verse(let l)? = live, l.book == ref.book, l.chapter == ref.chapter, ref.start < l.start,
+           let s = lastSpoken, s.ref.book == ref.book, s.ref.chapter == ref.chapter, clock().timeIntervalSince(s.at) < 6 { return false }
         // Apple already acted on this very reference around now: nothing to add.
         if ledger.contains(where: { $0.key == "ref:\(ref.label)" && abs($0.time - time) < 4 }) { return false }
         // A bare chapter never overrides a verse either recogniser already found in it ("James 5" must not undo "James 5:9").

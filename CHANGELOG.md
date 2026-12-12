@@ -3,6 +3,10 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.3.2
+- "Verse 9" said after a quoted verse now means the chapter just quoted, not the older one still on screen.
+- A lower verse of the same chapter heard just after "Jeremiah 25:3" no longer flashes up before the right verse returns.
+
 ## 1.3.1
 - The About window shows the licence in one short line: "Copyright © 2026 the Anthem authors. MIT OR Apache-2.0."
 
