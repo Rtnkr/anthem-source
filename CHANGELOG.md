@@ -5,6 +5,7 @@ Each version's section is shown in the update window, so keep it short and writt
 
 ## 1.4.1
 - A lower third can use artwork behind the words: a picture or a looping video, see-through around its bar. It shows only while there are words, and the plain bar takes over if the file is missing. Themes that already have artwork show it again.
+- Anthem looks for a new version every time it opens and asks whether you want to update. You can say later, or skip that version.
 
 ## 1.4.0
 - Ask Anthem (the sparkles button): ask for songs, slides, graphics or a whole service order in your own words. Anthem always asks you before the assistant changes the screens, replaces a service or deletes anything. It needs Claude Code on this Mac and is off until you turn it on; what you type and what it reads is sent to Anthropic.

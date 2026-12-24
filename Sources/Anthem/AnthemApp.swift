@@ -71,7 +71,11 @@ struct AnthemApp: App {
     private let updater = SPUStandardUpdaterController(startingUpdater: ProcessInfo.processInfo.environment["VC_SNAP"] == nil,
                                                        updaterDelegate: nil, userDriverDelegate: nil)
 
-    init() { Migration.fromVerseCast() }      // before AppState is created, so it reads the carried-over settings
+    init() {
+        Migration.fromVerseCast()      // before AppState is created, so it reads the carried-over settings
+        // Sparkle's own schedule is once a day; the operator wants to be asked at every opening. Must directly follow the updater's start.
+        if ProcessInfo.processInfo.environment["VC_SNAP"] == nil, updater.updater.automaticallyChecksForUpdates { updater.updater.checkForUpdatesInBackground() }
+    }
 
     var body: some Scene {
         Window("Anthem", id: "operator") {

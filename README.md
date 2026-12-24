@@ -20,7 +20,7 @@ model needs macOS 26). Parakeet, the default, is unchanged; on Intel Macs it run
 
 Download the latest DMG from [Releases](https://github.com/Rtnkr/anthem/releases), drag Anthem to Applications and open it.
 macOS will say it cannot verify the developer: open System Settings → Privacy & Security and click **Open Anyway**.
-That happens once; later versions arrive through **Anthem → Check for Updates…**.
+That happens once; later versions are offered when you open Anthem (or through **Anthem → Check for Updates…**).
 
 The app bundles open-licensed Bibles only: KJV, WEB, BSB and ASV (public domain) and the Telugu IRV (CC BY-SA 4.0).
 Commercial translations (NIV, ESV, NKJV…) are not included: load your own Zefania/OpenSong XML or MyBible SQLite
