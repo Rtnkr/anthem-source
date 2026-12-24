@@ -64,6 +64,7 @@ extension Theme: HasFiles {
         func abs(_ s: String) -> String { s.hasPrefix(SharedFiles.prefix) || s.hasPrefix("/") ? s : AppPaths.backgroundURL(s).path }
         imageFile = imageFile.flatMap { f(abs($0)) }
         videoFile = videoFile.flatMap { f(abs($0)) }
+        panelFile = panelFile.flatMap { f(abs($0)) }
     }
 }
 extension String: HasFiles { mutating func mapFiles(_ f: (String) -> String?) { self = f(self) ?? "" } }

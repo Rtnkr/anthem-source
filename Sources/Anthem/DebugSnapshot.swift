@@ -443,6 +443,31 @@ enum DebugSnapshot {
             try? FileManager.default.removeItem(at: AppPaths.backgroundsDir.appendingPathComponent(name))
             NSApp.terminate(nil); return
         }
+        // `VC_PANELTEST=<theme.json>` checks a lower third's artwork: drawn over the key when there are words, gone when there are none,
+        // the plain bar when the file is missing. Then shows it in a window called PanelTest for a look.
+        if let file = ProcessInfo.processInfo.environment["VC_PANELTEST"] {
+            guard let data = FileManager.default.contents(atPath: file), let theme = try? JSONDecoder().decode(Theme.self, from: data),
+                  let art = theme.panelFile, let bar = theme.panel else { print("paneltest: no theme with artwork"); NSApp.terminate(nil); return }
+            let words = LiveContent.slide(Slide(kind: .lyric, title: "", body: "Open our eyes Lord,\nwe want to see You"))
+            func at(_ x: Double, _ y: Double, _ content: LiveContent?, _ theme: Theme) -> [Int] {
+                let r = ImageRenderer(content: OutputCanvas(content: content, translation: nil, theme: theme, animated: false))
+                guard let cg = r.cgImage, let c = NSBitmapImageRep(cgImage: cg).colorAt(x: Int(x), y: Int(y)) else { return [] }
+                return [c.redComponent, c.greenComponent, c.blueComponent].map { Int(($0 * 255).rounded()) }
+            }
+            _ = VideoBackgrounds.shared.clip(art)
+            try? await Task.sleep(for: .seconds(2))
+            var missing = theme; missing.panelFile = "/nowhere.mov"
+            var bare = theme; bare.panelFile = nil
+            let x = bar.x + bar.w - 200, y = bar.y + bar.h - 12, key = at(x, y, nil, theme)
+            let ok = at(4, 4, words, theme) == key && at(x, y, words, theme) != key && at(x, y, words, theme) != at(x, y, words, bare) && at(x, y, words, missing) == at(x, y, words, bare)
+            print(ok ? "paneltest: all pass" : "paneltest: FAILURES", "key", key, "art", at(x, y, words, theme), "plain", at(x, y, words, bare)); fflush(stdout)
+            let w = NSWindow(contentRect: NSRect(x: 100, y: 100, width: 960, height: 540), styleMask: [.titled], backing: .buffered, defer: false)
+            w.title = "PanelTest"
+            w.contentView = NSHostingView(rootView: ScaledCanvas(content: words, translation: nil, theme: theme))
+            w.orderFrontRegardless(); print("window", w.windowNumber); fflush(stdout)
+            try? await Task.sleep(for: .seconds(8))
+            NSApp.terminate(nil); return
+        }
         // `VC_REMOTE=<seconds>` switches remote control on and keeps running that long, to test it from outside.
         if let secs = ProcessInfo.processInfo.environment["VC_REMOTE"].flatMap(Double.init) {
             state.settings.remoteControl = true

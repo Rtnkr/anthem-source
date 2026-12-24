@@ -37,11 +37,7 @@ struct OutputCanvas: View {
         ZStack {
             ThemeBackground(theme: theme)
             if let panel = theme.panel, content != nil, !isMedia, !isBlank {
-                RoundedRectangle(cornerRadius: theme.panelRadius)
-                    .fill(theme.panelColor.color)
-                    .frame(width: panel.w, height: panel.h)
-                    .position(x: panel.x + panel.w / 2, y: panel.y + panel.h / 2)
-                    .transition(.opacity)
+                panelView(panel).transition(.opacity)
             }
             if let content {
                 Group {
@@ -60,6 +56,26 @@ struct OutputCanvas: View {
         .frame(width: Self.size.width, height: Self.size.height)
         .clipped()
         .animation(animated ? .easeInOut(duration: theme.transitionDuration) : nil, value: content?.key)
+    }
+
+    /// The bar behind a lower third: the theme's artwork, or the plain colour when it has none or the file can't be shown.
+    @ViewBuilder
+    private func panelView(_ panel: Box) -> some View {
+        if let file = theme.panelFile, VideoBackgrounds.isVideo(AppPaths.backgroundURL(file)), VideoBackgrounds.shared.clip(file) != nil {
+            if animated { VideoLayerView(file: file) }
+            // shortcut: off-screen renders (NDI, phone) show one still of the video, or the plain bar until it has a frame; draw it in NDIOutput.pump if NDI needs it moving
+            else if let still = VideoBackgrounds.shared.frame(file) { Image(decorative: still, scale: 1).resizable() }
+            else { plainPanel(panel) }
+        } else if let file = theme.panelFile, let image = BackgroundImages.image(file) {
+            Image(nsImage: image).resizable()
+        } else { plainPanel(panel) }
+    }
+
+    private func plainPanel(_ panel: Box) -> some View {
+        RoundedRectangle(cornerRadius: theme.panelRadius)
+            .fill(theme.panelColor.color)
+            .frame(width: panel.w, height: panel.h)
+            .position(x: panel.x + panel.w / 2, y: panel.y + panel.h / 2)
     }
 
     private var transition: AnyTransition {

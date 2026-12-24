@@ -104,6 +104,9 @@ struct Theme: Codable, Identifiable, Equatable {
     var panel: Box?
     var panelColor = RGBA(0, 0, 0, 0.75)
     var panelRadius = 0.0
+    /// Artwork shown instead of the plain panel: a full-frame picture or looping video, see-through around its bar.
+    /// Named like `imageFile`. Optional so themes saved before it still load.
+    var panelFile: String?
 
     // Optional coloured box hugging the words themselves (optionals so themes saved before it still load)
     var textBox: RGBA?                  // nil = no box
@@ -247,6 +250,7 @@ final class ThemeStore: ObservableObject {
         func unsafe(_ f: String?) -> Bool { f.map { $0.contains("/") || $0.hasPrefix(".") } ?? false }
         if unsafe(t.imageFile) { t.imageFile = nil }
         if unsafe(t.videoFile) { t.videoFile = nil }
+        if unsafe(t.panelFile) { t.panelFile = nil }
         custom.append(t); persist(); return t
     }
 
