@@ -5,14 +5,16 @@ preached. Native macOS app, built with SwiftUI for macOS 14 Sonoma or later (App
 On macOS 14–15, Apple's speech engine is its older recogniser and sermon notes are a basic summary (the on-device
 model needs macOS 26). Parakeet, the default, is unchanged; on Intel Macs it runs on the CPU (no Neural Engine).
 
-- Speech runs on the Mac (Apple SpeechTranscriber, optionally NVIDIA Parakeet via Core ML). Nothing leaves the room.
+- Speech runs on the Mac (Apple SpeechTranscriber, optionally NVIDIA Parakeet via Core ML). Audio never leaves the room.
 - Spoken references ("turn to John 3:16", "verse 9", "from 8 onwards"), word-for-word quotes and paraphrases are detected.
 - Preview and Program monitors, one Live button, queue, suggestions, read-along in the open chapter.
 - Up to four outputs: projector displays, floating windows or NDI; themes with image and video backgrounds; a Media
   gallery for live backgrounds; a confidence monitor for the preacher (current verse, next verse, timer, clock);
   a green-key lower third for ATEM/vMix.
 - Two Macs on one network link so both show the same verse.
-- Sermon notes and slides (on-device model), songs, alerts, phone remote and OSC.
+- Sermon notes and slides (phone remote and OSC.
+- Ask Anthem (optional, off until you turn it on): prepare songs, slides and services by asking, through the Claude Code on
+  your Mac. What you type and what it reads is sent to Anthropic; Anthem asks you before it changes the screens., alerts, phone remote and OSC.
 
 ## Install
 

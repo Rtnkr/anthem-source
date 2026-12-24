@@ -36,6 +36,7 @@ struct MainView: View {
                     .modifier(LiveControlsBar())
             }
         }
+        .overlay(alignment: .bottom) { OutsideApprovalCard(approvals: state.approvals) }
         .toolbar { toolbarItems }
         .modifier(NoToolbarTitle())   // the bar needs the room for Quick Screens, Logo and Blank screen on a laptop
         .onAppear {
@@ -80,6 +81,10 @@ struct MainView: View {
                 Button { openWindow(id: "themes") } label: { Label("Themes", systemImage: "paintpalette") }.help("Theme Designer (⇧⌘T)")
                 Button { state.sheet = .outputs } label: { Label("Outputs", systemImage: "display.2") }.help("Outputs")
                 Button { state.sheet = .alerts } label: { Label("Alerts", systemImage: "exclamationmark.bubble") }.help("Alerts")
+                Button {
+                    state.showAssistant = !(state.showAssistant && state.showInspector)
+                    if state.showAssistant { state.showInspector = true }
+                } label: { Label("Ask Anthem", systemImage: "sparkles") }.help("Ask Anthem: prepare songs, slides and services")
             }
             .labelStyle(.iconOnly)   // icons keep Logo and Blank screen in the bar on a laptop; names show on hover
         }
@@ -143,6 +148,10 @@ struct ScripturesView: View {
 struct InspectorColumn: View {
     @EnvironmentObject var state: AppState
     var body: some View {
+        if state.showAssistant { AssistantPanel(assistant: state.assistant).padding(8) } else { panels }
+    }
+
+    private var panels: some View {
         VStack(spacing: 8) {
             if state.tab == .scriptures {
                 SuggestionsPanel().fixedSize(horizontal: false, vertical: true)

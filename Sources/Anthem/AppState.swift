@@ -48,6 +48,10 @@ final class AppState: ObservableObject {
     private var heldCleared = false
     @Published var sheet: Sheet?               // the quick-task sheet a menu or toolbar item asked for
     @Published var showInspector = true        // Suggestions / Queue / Transcript column
+    /// Ask Anthem has the right-hand column. Closed at launch: on a Sunday the operator needs Suggestions there.
+    @Published var showAssistant = DebugSnapshot.path != nil && ProcessInfo.processInfo.environment["VC_ASSISTANT"] != nil
+    let assistant = Assistant()
+    let approvals = OutsideApprovals()
     @Published var tab: Tab = .scriptures      // the library view under the monitors (top-bar picker)
     @Published var songID: UUID?               // the song open on the Songs view
     @Published var deckID: UUID?               // the deck open on the Slides view
@@ -418,6 +422,10 @@ final class AppState: ObservableObject {
         remote.perform = { [weak self] action, value in
             guard let self else { return "not ready" }
             return self.remoteAction(action, value)
+        }
+        remote.approve = { [weak self] op, input, done in
+            guard let self else { return done("not ready") }
+            if let q = AssistantPolicy.question(op: op, input, title: { self.assistantTitle($0) }) { approvals.ask(q, done: done) } else { done(nil) }
         }
         remote.status = { [weak self] in self?.remoteStatus() ?? [:] }
         remote.data = { [weak self] path, query in self?.remoteData(path, query) }
@@ -1278,6 +1286,10 @@ final class AppState: ObservableObject {
             if let editor = window.firstResponder as? NSText { typing = !editor.string.isEmpty; inField = true }
             // Escape in a text field just leaves the field, rather than clearing the screen mid-search.
             if event.keyCode == 53, inField { window.makeFirstResponder(nil); return nil }
+            // Nothing typed in the Ask Anthem box may reach the screens (Return in an empty field goes live elsewhere).
+            if inField, MainActor.assumeIsolated({ self.assistant.composing }) {
+                return event.keyCode == 48 ? nil : event      // Tab would leave the box, and the next Return would go live
+            }
             let chars = event.charactersIgnoringModifiers?.lowercased() ?? ""
             return MainActor.assumeIsolated { self.handleKey(code: event.keyCode, chars: chars, textEditing: typing, inField: inField) } ? nil : event
         }

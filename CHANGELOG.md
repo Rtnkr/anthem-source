@@ -3,6 +3,12 @@
 Each version's section is shown in the update window, so keep it short and written for the operator.
 `publish_release.sh` takes the section whose heading matches the version in Info.plist.
 
+## 1.4.0
+- Ask Anthem (the sparkles button): ask for songs, slides, graphics or a whole service order in your own words. Anthem always asks you before the assistant changes the screens, replaces a service or deletes anything. It needs Claude Code on this Mac and is off until you turn it on; what you type and what it reads is sent to Anthropic.
+- The model menu in Ask Anthem picks Claude Sonnet (everyday work), Opus (harder jobs) or Haiku (quick ones), even in the middle of a chat.
+- Settings › AI Assistant shows whether everything is ready and gives you the line to connect Claude Code, Claude Desktop, Codex, Antigravity, Gemini CLI or any other assistant that supports MCP.
+- Anthem now asks you, in its own window, before any outside assistant (Claude Code, Codex, Gemini…) changes the screens, replaces a service or deletes something. Phones and Stream Decks work as before.
+
 ## 1.3.2
 - "Verse 9" said after a quoted verse now means the chapter just quoted, not the older one still on screen.
 - A lower verse of the same chapter heard just after "Jeremiah 25:3" no longer flashes up before the right verse returns.

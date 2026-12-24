@@ -19,6 +19,11 @@ final class RemoteControl: ObservableObject {
     /// The AI assistant's reads and edits (`POST /api/ai`, see AIControl.swift); answers later when it draws a graphic.
     var ai: (Data, @escaping ([String: Any]) -> Void) -> Void = { _, done in done(["ok": false, "error": "not ready"]) }
 
+    /// Asks the operator about an outside assistant's request (operation, its input): nil = go ahead, else the refusal.
+    var approve: (String, [String: Any], @escaping (String?) -> Void) -> Void = { _, _, done in done("not ready") }
+    /// Known only to Ask Anthem's own process, whose requests the operator has already answered in its column.
+    static let panelToken = UUID().uuidString
+
     @Published private(set) var summary = "Off"
     private var osc: NWListener?
     private var http: NWListener?
@@ -136,7 +141,7 @@ final class RemoteControl: ObservableObject {
         guard openHTTP < 16 else { conn.cancel(); return }
         openHTTP += 1
         conn.stateUpdateHandler = { [weak self] state in
-            if case .cancelled = state { MainActor.assumeIsolated { self?.openHTTP -= 1 } }
+            if case .cancelled = state { MainActor.assumeIsolated { self?.openHTTP -= 1; self?.slow.remove(ObjectIdentifier(conn)) } }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 5) { [weak self] in
             MainActor.assumeIsolated { if self?.slow.contains(ObjectIdentifier(conn)) != true { conn.cancel() } }
@@ -198,21 +203,26 @@ final class RemoteControl: ObservableObject {
             }
             let action = req.path == "/api/mode" ? "mode" : req.path == "/api/theme" ? "theme" : params["action"] ?? ""
             let value = (params["value"] ?? params["mode"] ?? params["theme"] ?? params["ref"]).map { String($0.prefix(200)) }
-            if let err = perform(action.lowercased(), value) { code = 400; body = json(["ok": false, "error": err]) }
-            else { body = json(["ok": true]) }
+            let act = { [weak self] in
+                guard let self else { return }
+                let err = perform(action.lowercased(), value)
+                send(conn, code: err == nil ? 200 : 400, type: "application/json", body: json(err.map { ["ok": false, "error": $0] } ?? ["ok": true]), cache: "no-store")
+            }
+            // A phone, Stream Deck or desk is a person pressing a button; an assistant has to be allowed.
+            if Self.isAssistant(req) { ask(conn, req, "control", ["action": action, "value": value ?? ""], then: act) } else { act() }
+            return
         case ("GET", "/api/library"), ("GET", "/api/slides"), ("GET", "/api/chapter"):
             if let obj = data(req.path, req.query) { body = json(obj) } else { code = 404; body = json(["ok": false, "error": "not found"]) }
         case ("POST", "/api/ai") where !Self.isLoopback(conn.endpoint):
             // The assistant's edits (create, delete, replace the service, render HTML) come only from anthem-mcp on this Mac.
             code = 403; body = json(["ok": false, "error": "the AI connector works only from this Mac"])
         case ("POST", "/api/ai"):
-            let id = ObjectIdentifier(conn)
-            slow.insert(id)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 30) { [weak self] in MainActor.assumeIsolated { self?.slow.remove(id); conn.cancel() } }
-            ai(req.body) { [weak self] obj in
-                guard let self else { return }
-                self.slow.remove(id)
-                self.send(conn, code: obj["ok"] as? Bool == false ? 400 : 200, type: "application/json", body: self.json(obj), cache: "no-store")
+            let input = (try? JSONSerialization.jsonObject(with: req.body) as? [String: Any]) ?? [:]
+            ask(conn, req, input["op"] as? String ?? "overview", input) { [weak self] in      // no op: aiRequest explains the mistake
+                self?.ai(req.body) { [weak self] obj in
+                    guard let self else { return }
+                    self.send(conn, code: obj["ok"] as? Bool == false ? 400 : 200, type: "application/json", body: self.json(obj), cache: "no-store")
+                }
             }
             return
         case ("GET", "/api/screen.jpg"), ("GET", "/api/thumb.jpg"):
@@ -223,6 +233,24 @@ final class RemoteControl: ObservableObject {
         }
         send(conn, code: code, type: type, body: body,
              cache: req.path == "/api/thumb.jpg" && req.query["v"] != nil ? "private, max-age=86400" : "no-store")
+    }
+
+    /// Runs `then` once the operator allows it (at once for Ask Anthem's own process, or when nothing needs asking).
+    private func ask(_ conn: NWConnection, _ req: HTTPRequest, _ op: String, _ input: [String: Any], then: @escaping () -> Void) {
+        let id = ObjectIdentifier(conn)
+        slow.insert(id)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 70) { [weak self] in MainActor.assumeIsolated { self?.slow.remove(id); conn.cancel() } }
+        if req.headers["x-anthem-panel"] == Self.panelToken { return then() }
+        approve(op, input) { [weak self] refusal in
+            guard let self else { return }
+            if let refusal { send(conn, code: 400, type: "application/json", body: json(["ok": false, "error": refusal]), cache: "no-store") } else { then() }
+        }
+    }
+
+    /// The connector says so; versions up to 1.3.2 are known by the name macOS gave their requests.
+    nonisolated static func isAssistant(_ req: HTTPRequest) -> Bool {
+        let agent = req.headers["user-agent"] ?? ""
+        return req.headers["x-anthem-client"] == "assistant" || agent.hasPrefix("Anthem/") || agent.hasPrefix("anthem-mcp")
     }
 
     static func isLoopback(_ endpoint: NWEndpoint) -> Bool {

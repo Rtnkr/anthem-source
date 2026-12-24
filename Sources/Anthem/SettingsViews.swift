@@ -17,6 +17,7 @@ struct SettingsView: View {
             tab("Linked Macs", "link") { LinkSettings() }
             tab("Sync", "arrow.triangle.2.circlepath") { SyncSettings() }
             tab("Remote control", "dot.radiowaves.left.and.right") { RemoteSettings() }
+            tab("AI Assistant", "sparkles") { AssistantSettings() }
             tab("Data", "externaldrive") { DataSettings() }
         }
         .frame(width: 760, height: 560)

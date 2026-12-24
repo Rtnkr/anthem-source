@@ -130,8 +130,10 @@ struct Remote {
         parts.path = path
         if !query.isEmpty { parts.queryItems = query.sorted { $0.key < $1.key }.map { URLQueryItem(name: $0.key, value: $0.value) } }
         guard let url = parts.url else { return .failure(Failure("bad Anthem address \(base)\(path)")) }
-        var req = URLRequest(url: url, timeoutInterval: 40)
+        var req = URLRequest(url: url, timeoutInterval: 60)      // longer than Anthem waits for the operator's click
         req.setValue(key, forHTTPHeaderField: "X-Anthem-Key")
+        req.setValue("assistant", forHTTPHeaderField: "X-Anthem-Client")
+        if let panel = ProcessInfo.processInfo.environment["ANTHEM_PANEL"] { req.setValue(panel, forHTTPHeaderField: "X-Anthem-Panel") }
         if let json {
             req.httpMethod = "POST"
             req.httpBody = try? JSONSerialization.data(withJSONObject: json)
@@ -258,7 +260,7 @@ while let line = readLine(strippingNewline: true) {
         reply(id, result: ["protocolVersion": ["2025-06-18", "2025-03-26", "2024-11-05"].contains(asked) ? asked : "2025-06-18",
                            "capabilities": ["tools": [:]],
                            "serverInfo": ["name": "anthem", "version": version],
-                           "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call anthem_overview first."])
+                           "instructions": "Anthem is the church's presentation app (Bible verses, songs, slides, service order). Call anthem_overview first. Anthem asks the operator, in its own window, before anything changes the screens, replaces a service or is deleted; if they decline or don't answer, tell them and wait."])
     case "ping": reply(id, result: [:])
     case "tools/list": reply(id, result: ["tools": tools])
     case "tools/call":
