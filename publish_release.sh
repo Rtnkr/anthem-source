@@ -26,5 +26,7 @@ NOTES_MD=$(awk -v v="## $VERSION" '$0==v{on=1;next} /^## /{on=0} on' CHANGELOG.m
 print -r -- "<h3>What's new in Anthem $VERSION</h3><ul>$(print -r -- "$NOTES_MD" | sed -E 's/^- (.*)$/<li>\1<\/li>/; s/\*\*([^*]+)\*\*/<b>\1<\/b>/g' | tr -d '\n')</ul>" > "$STAGE/Anthem-$VERSION.html"
 # Signs the DMG with the EdDSA key and writes the feed Sparkle reads (the feed URL in Info.plist points at the latest release's copy).
 "$TOOLS/bin/generate_appcast" --embed-release-notes --download-url-prefix "https://github.com/$REPO/releases/download/v$VERSION/" -o "$STAGE/appcast.xml" "$STAGE"
-gh release create "v$VERSION" "$STAGE/Anthem-$VERSION.dmg" "$STAGE/appcast.xml" --repo "$REPO" --title "Anthem $VERSION" --notes "${NOTES:-$NOTES_MD}"
+# The website's download link always asks for this name. Added after the appcast, which must list the DMG only once.
+cp "$STAGE/Anthem-$VERSION.dmg" "$STAGE/Anthem-Mac.dmg"
+gh release create "v$VERSION" "$STAGE/Anthem-$VERSION.dmg" "$STAGE/Anthem-Mac.dmg" "$STAGE/appcast.xml" --repo "$REPO" --title "Anthem $VERSION" --notes "${NOTES:-$NOTES_MD}"
 echo "Published https://github.com/$REPO/releases/tag/v$VERSION"
